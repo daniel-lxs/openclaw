@@ -1,0 +1,35 @@
+{
+  "id": "screen-watch",
+  "name": "Screen Watch",
+  "description": "Watches one app window on a paired Mac and wakes the agent only when a described event appears.",
+  "categories": [
+    "productivity"
+  ],
+  "enabledByDefault": false,
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "screen_watch",
+      "screen_watch_read",
+      "screen_watch_draft"
+    ]
+  },
+  "uiHints": {
+    "allowScreenshotEgress": {
+      "label": "Send Screenshots To The Decision Model",
+      "help": "Required before any check can classify a frame. Changed window crops go to the agent's selected Decision provider. Use a local Decision model to keep them on this machine."
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "allowScreenshotEgress": {
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}
