@@ -123,11 +123,11 @@ export async function handleCapture(params: CaptureParams): Promise<CapturePaylo
   const captureDir = path.join(resolvePreferredOpenClawTmpDir(), "screen-watch");
   await mkdir(captureDir, { recursive: true, mode: 0o700 });
   await chmod(captureDir, 0o700);
-  await removeLeftoverFrames(captureDir);
   const stem = path.join(captureDir, randomUUID());
   const framePath = `${stem}.frame`;
   const fingerprintPath = `${stem}.tiles`;
   try {
+    await removeLeftoverFrames(captureDir);
     await writeFile(framePath, "", { mode: 0o600 });
     await writeFile(fingerprintPath, "", { mode: 0o600 });
     const result = (await runHelper([

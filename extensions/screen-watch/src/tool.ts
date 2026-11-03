@@ -137,8 +137,15 @@ export async function runScreenWatchAction(
       return await service.remove(requireField(params.id, "id", action));
     case "status":
       return service.status(params.id);
-    case "drafts":
-      return await service.listDrafts(owner.ownWatchesOnly ? owner.agentId : undefined);
+    case "drafts": {
+      if (!owner.ownWatchesOnly) {
+        return await service.listDrafts();
+      }
+      // A stranger's message steered this text, and this model may hold send tools. The owner
+      // reads drafts in the session notice or through the operator method.
+      const { drafts } = await service.listDrafts(owner.agentId);
+      return { drafts: drafts.map(({ text: _text, ...draft }) => draft) };
+    }
   }
 }
 
@@ -198,10 +205,27 @@ const draftParameters = Type.Object(
   { additionalProperties: false },
 );
 
-function requireOwnWatch(service: ScreenWatchService, watchId: string, agentId: string): void {
-  if ((service.status(watchId) as { agentId: string }).agentId !== agentId) {
+/**
+ * A picture of the window holds whatever a stranger typed, so it may only enter the run built
+ * for it, whose only other tool is this draft store. Any other session could hold `message` or
+ * `exec`. The key names the Automation; the job check covers a job edited and run by the host.
+ * A second job aimed at this exact `:run:` key would pass. Only an operator can create one, and
+ * the tool list of a run is not visible here. That operator already holds every send tool.
+ */
+async function requireDraftRun(
+  service: ScreenWatchService,
+  context: OpenClawPluginToolContext,
+  watchId: string,
+): Promise<void> {
+  const watch = service.status(watchId) as { agentId: string; draftJobId?: string };
+  if (watch.agentId !== context.agentId) {
     throw new Error(`No screen watch named ${watchId}`);
   }
+  const runPrefix = `agent:${watch.agentId}:cron:${watch.draftJobId}:run:`;
+  if (!watch.draftJobId || !context.sessionKey?.startsWith(runPrefix)) {
+    throw new Error("This tool only runs in this watch's own draft Automation");
+  }
+  await service.assertDraftJobSafe(watch.draftJobId, watchId);
 }
 
 /** The only two tools a draft run gets. Neither can reach anyone but the owner. */
@@ -212,7 +236,7 @@ export function createDraftTools(
   if (!context.agentId) {
     return null;
   }
-  const agentId = context.agentId;
+  let draftSaved = false;
   return [
     {
       name: SCREEN_WATCH_READ_TOOL,
@@ -224,7 +248,7 @@ export function createDraftTools(
         requireOwnerTurn(context);
         const { watchId } = args as Static<typeof readParameters>;
         const service = getService();
-        requireOwnWatch(service, watchId, agentId);
+        await requireDraftRun(service, context, watchId);
         const frame = await service.readFrame(watchId, signal ?? AbortSignal.timeout(30_000));
         const summary = { watch: frame.name, event: frame.condition };
         return {
@@ -246,7 +270,11 @@ export function createDraftTools(
         requireOwnerTurn(context);
         const { watchId, text } = args as Static<typeof draftParameters>;
         const service = getService();
-        requireOwnWatch(service, watchId, agentId);
+        await requireDraftRun(service, context, watchId);
+        if (draftSaved) {
+          throw new Error("A draft is already saved for this run");
+        }
+        draftSaved = true;
         const { draft, noticePosted } = await service.saveDraft(watchId, text);
         return jsonToolResult({ saved: draft.id, noticePosted, sent: false });
       },

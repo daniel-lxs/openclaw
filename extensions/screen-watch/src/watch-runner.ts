@@ -52,6 +52,11 @@ type RecentCheck = {
   detail?: string;
 };
 
+function withOwedEvent(record: WatchRecord, eventId: string | undefined): WatchRecord {
+  const { owedEventId: _settled, ...rest } = record;
+  return eventId === undefined ? rest : { ...rest, owedEventId: eventId };
+}
+
 export function unwrapNodePayload(raw: unknown): unknown {
   const envelope = raw as { payload?: unknown; payloadJSON?: string | null } | null | undefined;
   if (envelope?.payload && typeof envelope.payload === "object") {
@@ -74,9 +79,9 @@ class WatchRunner {
   /** Set by one reliable `absent` while holding; a second confirms the condition cleared. */
   private clearing = false;
   /** A transition whose wake was refused. It survives a rebaseline until delivered. */
-  private wakeOwed = false;
-  /** Keeps one id across retries of a refused event; counters restart with the process. */
-  private owedEventId: string | undefined;
+  private get wakeOwed(): boolean {
+    return this.record.owedEventId !== undefined;
+  }
   private refusals = 0;
   /** Bumped by every rebaseline, so an answer about the old condition is dropped. */
   private baselineEpoch = 0;
@@ -136,8 +141,7 @@ class WatchRunner {
 
   /** A new condition is a new question, so a wake owed to the old one is dropped. */
   rebaselineForNewCondition(): void {
-    this.wakeOwed = false;
-    this.owedEventId = undefined;
+    this.record = withOwedEvent(this.record, undefined);
     this.refusals = 0;
     this.rebaseline();
   }
@@ -233,6 +237,9 @@ class WatchRunner {
   /** The frame a draft run reads. It takes no baseline, so it never affects detection. */
   async readFrame(signal: AbortSignal): Promise<{ mime: string; base64: string }> {
     const { record } = this;
+    if (record.paused) {
+      throw new Error("This watch is paused");
+    }
     if (!this.deps.config().allowScreenshotEgress) {
       throw new Error("Sending screenshots to a model is not allowed on this Gateway");
     }
@@ -315,6 +322,8 @@ class WatchRunner {
     this.markAvailable();
     this.lastObservationAtMs = this.deps.scheduler.now();
     if (!frame.changed) {
+      // The change that started a clear went away, so that answer was about nothing lasting.
+      this.clearing = false;
       this.counters.unchanged += 1;
       return { outcome: "unchanged", changedTiles: 0 };
     }
@@ -387,13 +396,14 @@ class WatchRunner {
       }
       if (!delivered) {
         // Both baselines stay put, so the next check sees this transition again.
-        this.wakeOwed = true;
         this.refusals += 1;
         return { outcome: "delivery_failed", changedTiles, classification };
       }
     }
-    this.wakeOwed = false;
-    this.owedEventId = undefined;
+    if (this.wakeOwed && !holdsNow) {
+      this.lastDelivery = "dropped: the condition cleared before it could be handed over";
+    }
+    await this.settleOwedEvent(undefined);
     this.refusals = 0;
     this.baseline = frame.next;
     this.holds = holdsNow;
@@ -412,7 +422,9 @@ class WatchRunner {
 
   private async fire(signal: AbortSignal): Promise<boolean> {
     const { record } = this;
-    const eventId = (this.owedEventId ??= `${record.id}-${this.deps.scheduler.now()}`);
+    // Stored until delivered: one id across retries, and a restart cannot lose the event.
+    const eventId = record.owedEventId ?? `${record.id}-${this.deps.scheduler.now()}`;
+    await this.settleOwedEvent(eventId);
     // Built only from what the subscriber wrote: the decision model returns labels, and
     // the app's own name is left out, so nothing from the watched app reaches the prompt.
     const text = [
@@ -459,6 +471,18 @@ class WatchRunner {
   }
 
   /** Same retry contract as a wake: a refused hand-off keeps the transition owed. */
+  private async settleOwedEvent(eventId: string | undefined): Promise<void> {
+    if (this.record.owedEventId !== eventId) {
+      this.record = withOwedEvent(this.record, eventId);
+      await this.deps.store.register(this.record.id, this.record);
+    }
+  }
+
+  noteDraftRefused(problem: string): void {
+    this.counters.deliveryFailures += 1;
+    this.lastDelivery = `refused: ${problem}`;
+  }
+
   private async fireDraft(jobId: string, eventId: string, signal: AbortSignal): Promise<boolean> {
     const { id } = this.record;
     try {
@@ -494,7 +518,7 @@ class WatchRunner {
       nodeId: record.nodeId,
       agentId: record.agentId,
       condition: record.condition,
-      drafting: record.draftJobId !== undefined,
+      ...(record.draftJobId ? { draftJobId: record.draftJobId } : {}),
       captureHidden: record.captureHidden === true,
       state: record.paused
         ? "paused"

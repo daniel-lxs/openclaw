@@ -11,6 +11,7 @@ import {
   type OpenClawPluginApi,
   type OpenClawPluginNodeHostCommand,
 } from "openclaw/plugin-sdk/plugin-entry";
+import { Value } from "typebox/value";
 import { createCapturePolicy } from "./src/capture-policy.js";
 import { resolveScreenWatchConfig } from "./src/config.js";
 import {
@@ -30,6 +31,7 @@ import {
   createDraftTools,
   createScreenWatchTool,
   runScreenWatchAction,
+  screenWatchParameters,
   type ScreenWatchParams,
 } from "./src/tool.js";
 
@@ -99,8 +101,9 @@ export default definePluginEntry({
         const automation = new DraftAutomation({
           state: api.runtime.state,
           getCron: () => getCron?.(),
-          gatewayRequest: (method, params) =>
-            api.runtime.gateway.request(method, params, { scopes: ["operator.admin"] }),
+          gatewayRequest: (method, params, scope) =>
+            api.runtime.gateway.request(method, params, { scopes: [scope] }),
+          onRefused: (watchId, problem) => service?.noteDraftRefused(watchId, problem),
           scheduler,
           logger: api.logger,
         });
@@ -126,6 +129,7 @@ export default definePluginEntry({
           triggerDraft: (params) => automation.trigger(params),
           createDraftJob: (params) => automation.create(params),
           removeDraftJob: (jobId) => automation.remove(jobId),
+          assertDraftJobSafe: (jobId, watchId) => automation.assertSafe(jobId, watchId),
           drafts: api.runtime.state.openKeyedStoreV2<Draft>({
             namespace: "drafts",
             maxEntries: MAX_DRAFTS,
@@ -137,7 +141,7 @@ export default definePluginEntry({
             runInDetachedAsyncContext(async () => {
               const generation = await api.runtime.system.captureSessionGeneration({
                 agentId: draft.agentId,
-                sessionKey: `agent:${draft.agentId}:main`,
+                sessionKey: `agent:${draft.agentId}:${api.runtime.config.current().session?.mainKey ?? "main"}`,
               });
               if (!generation) {
                 return false;
@@ -180,6 +184,10 @@ export default definePluginEntry({
       async ({ params, respond }: GatewayRequestHandlerOptions) => {
         try {
           const { agentId, ...rest } = params as ScreenWatchParams & { agentId?: string };
+          // The agent tool's schema is checked by the host; Gateway methods arrive raw.
+          if (!Value.Check(screenWatchParameters, { ...rest, action })) {
+            throw new Error(`Invalid ${action} parameters`);
+          }
           respond(
             true,
             await runScreenWatchAction(

@@ -8,6 +8,7 @@ import { resolveScreenWatchConfig, type ScreenWatchConfig } from "./config.js";
 import type { Draft } from "./drafts.js";
 import type { CaptureParams, CapturePayload } from "./protocol.js";
 import { ScreenWatchService, type WatchRecord, type WatchStore } from "./service.js";
+import { createDraftTools } from "./tool.js";
 
 type Answer = "holds" | "absent" | "unsure" | "low-confidence";
 
@@ -131,6 +132,7 @@ function harness(
       return "job-1";
     },
     removeDraftJob,
+    assertDraftJobSafe: async () => {},
     drafts: draftStore,
     notifyDraft: async () => true,
     note: (text) => {
@@ -829,6 +831,112 @@ describe("ScreenWatchService", () => {
     const run = harness();
     await run.service.stop();
     await expect(run.service.create(createInput)).rejects.toThrow("next Gateway start");
+  });
+
+  it("will not read a paused watch's window", async () => {
+    const run = harness();
+    await run.service.create(createInput);
+    await run.service.pause("general-unread");
+    await expect(
+      run.service.readFrame("general-unread", new AbortController().signal),
+    ).rejects.toThrow("paused");
+  });
+
+  it("forgets a half-confirmed clear when the window goes back, so misreads cannot add up", async () => {
+    const run = harness();
+    await run.service.create(createInput);
+    await tick(3000);
+    run.screen.tiles = "B";
+    run.screen.answer = "holds";
+    await tick(3000);
+    for (const tiles of ["C", "D"]) {
+      run.screen.tiles = tiles;
+      run.screen.answer = "absent";
+      await tick(3000);
+      run.screen.tiles = "B";
+      await tick(3000);
+    }
+    run.screen.tiles = "E";
+    run.screen.answer = "holds";
+    await tick(9000);
+    expect(run.wakes).toHaveLength(1);
+    await run.service.stop();
+  });
+
+  it("keeps an owed event across a restart", async () => {
+    const run = harness();
+    await run.service.create({ ...createInput, draft: {} });
+    await tick(3000);
+    run.triggerDraft.mockRejectedValueOnce(new Error("gateway busy"));
+    run.screen.tiles = "B";
+    run.screen.answer = "holds";
+    await tick(3000);
+    await run.service.stop();
+    const stored = run.rows.get("general-unread");
+    expect(stored?.owedEventId).toBeDefined();
+
+    const restarted = harness({ records: [stored!] });
+    restarted.screen.tiles = "B";
+    restarted.screen.answer = "holds";
+    await restarted.service.start();
+    await tick(0);
+    expect(restarted.triggerDraft.mock.calls[0]?.[0].eventId).toBe(stored?.owedEventId);
+    await restarted.service.stop();
+  });
+
+  it("drops an owed event when the condition changes, also across a restart", async () => {
+    const run = harness();
+    await run.service.create({ ...createInput, draft: {} });
+    await tick(3000);
+    run.triggerDraft.mockRejectedValueOnce(new Error("gateway busy"));
+    run.screen.tiles = "B";
+    run.screen.answer = "holds";
+    await tick(3000);
+    expect(run.rows.get("general-unread")?.owedEventId).toBeDefined();
+    await run.service.update("general-unread", { condition: "a build failed" });
+    expect(run.rows.get("general-unread")?.owedEventId).toBeUndefined();
+    await run.service.stop();
+  });
+
+  it("shows a run refused after queuing", async () => {
+    const run = harness();
+    await run.service.create({ ...createInput, draft: {} });
+    run.service.noteDraftRefused("general-unread", "its tools changed");
+    expect(run.service.status("general-unread")).toMatchObject({
+      lastDelivery: "refused: its tools changed",
+    });
+    await run.service.stop();
+  });
+
+  it("keeps the watch when its Automation cannot be removed, so delete can be retried", async () => {
+    const run = harness();
+    await run.service.create({ ...createInput, draft: {} });
+    run.removeDraftJob.mockRejectedValueOnce(new Error("gateway busy"));
+    await expect(run.service.remove("general-unread")).rejects.toThrow("gateway busy");
+    expect(run.service.status("general-unread")).toMatchObject({ id: "general-unread" });
+    await run.service.stop();
+  });
+
+  it("lets the watch's own draft run use its tools, and no other run, through the real service", async () => {
+    const run = harness();
+    await run.service.create({ ...createInput, draft: {} });
+    const inRun = createDraftTools(
+      { agentId: "main", sessionKey: "agent:main:cron:job-1:run:session-1" },
+      () => run.service,
+    );
+    await expect(
+      inRun?.[1]?.execute("call", { watchId: "general-unread", text: "Looks good." }),
+    ).resolves.toBeDefined();
+    expect(run.savedDrafts.size).toBe(1);
+
+    const elsewhere = createDraftTools(
+      { agentId: "main", sessionKey: "agent:main:main" },
+      () => run.service,
+    );
+    await expect(
+      elsewhere?.[1]?.execute("call", { watchId: "general-unread", text: "Looks good." }),
+    ).rejects.toThrow("only runs in this watch's own draft Automation");
+    await run.service.stop();
   });
 
   it("refuses an interval under the configured floor", async () => {

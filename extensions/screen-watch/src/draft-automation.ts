@@ -6,6 +6,7 @@ export const SCREEN_WATCH_READ_TOOL = "screen_watch_read";
 export const SCREEN_WATCH_DRAFT_TOOL = "screen_watch_draft";
 /** All a draft run can do. It has no way to send, so a bad draft is the worst outcome. */
 const DRAFT_TOOLS = [SCREEN_WATCH_DRAFT_TOOL, SCREEN_WATCH_READ_TOOL];
+const DRAFT_PAYLOAD_FIELDS = new Set(["kind", "message", "toolsAllow"]);
 const EVENT_SOURCE = "screen-watch";
 const QUEUE_ACCOUNT = "draft-runs";
 const DRAIN_RETRY_MS = 1000;
@@ -40,7 +41,12 @@ export type DraftAutomationDeps = {
   state: OpenClawPluginApi["runtime"]["state"];
   getCron: () => CronHandle | undefined;
   /** In-process Gateway methods: these carry the full job shape the typed handle omits. */
-  gatewayRequest: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+  gatewayRequest: (
+    method: string,
+    params: Record<string, unknown>,
+    scope: "operator.read" | "operator.admin",
+  ) => Promise<unknown>;
+  onRefused: (watchId: string, problem: string) => void;
   scheduler: PluginServiceSchedulerV1;
   logger: { warn(message: string): void };
 };
@@ -71,17 +77,26 @@ export function buildDraftJob(params: {
       toolsAllow: DRAFT_TOOLS,
     },
     delivery: { mode: "none" },
+    // A failed run must not reach a channel through the Gateway's global failure alerts.
+    failureAlert: false,
   };
 }
 
 /**
- * Automations can be edited after creation, so this runs before every draft run. Any tool
- * beyond the two above, or any delivery, could put words in front of someone else.
+ * Automations can be edited after creation, so this runs before every draft run and again
+ * inside read and draft, because the host can start an edited job on its own. `payload` and
+ * `delivery` are the fields that decide tools and sending, so those allow exact keys: a host
+ * field it has never heard of, like `toolsAllowIsDefault` turning the list into "all tools",
+ * must refuse the run. The job's top level also carries run results that vary, so it only
+ * names the one setting that can add to a run.
+ * An edit between this read and the run's commit is not fenced. That takes an operator.admin
+ * caller inside a moment, and the read tool checks again before any pixels enter the run.
  */
 export function findDraftJobProblem(job: unknown, watchId: string): string | undefined {
   const record = asRecord(job);
   const schedule = asRecord(record.schedule);
   const payload = asRecord(record.payload);
+  const delivery = asRecord(record.delivery);
   const tools = Array.isArray(payload.toolsAllow) ? payload.toolsAllow.map(String) : undefined;
   if (
     schedule.kind !== "event" ||
@@ -90,14 +105,23 @@ export function findDraftJobProblem(job: unknown, watchId: string): string | und
   ) {
     return "its schedule no longer belongs to this watch";
   }
+  if (record.trigger !== undefined) {
+    return "it now runs a trigger script";
+  }
   if (record.sessionTarget !== "isolated") {
     return "it no longer runs in an isolated session";
   }
-  if (tools?.toSorted().join(",") !== DRAFT_TOOLS.join(",")) {
+  if (
+    tools?.toSorted().join(",") !== DRAFT_TOOLS.join(",") ||
+    Object.keys(payload).some((key) => !DRAFT_PAYLOAD_FIELDS.has(key))
+  ) {
     return "its tools changed";
   }
-  if (asRecord(record.delivery).mode !== "none") {
+  if (delivery.mode !== "none" || Object.keys(delivery).length !== 1) {
     return "it now delivers its output";
+  }
+  if (record.failureAlert !== false) {
+    return "it now sends failure alerts";
   }
   return undefined;
 }
@@ -131,6 +155,7 @@ export class DraftAutomation {
         const { jobId, ...input } = claim.payload;
         const problem = await this.findProblem(jobId, input.payload.watchId);
         if (problem) {
+          deps.onRefused(input.payload.watchId, problem);
           throw new Error(`Refusing draft run: ${problem}`);
         }
         const result = await this.requireRunEvent()(jobId, {
@@ -155,25 +180,31 @@ export class DraftAutomation {
   }
 
   async create(params: Parameters<typeof buildDraftJob>[0]): Promise<string> {
-    return readJobId(await this.deps.gatewayRequest("cron.add", buildDraftJob(params)));
+    return readJobId(
+      await this.deps.gatewayRequest("cron.add", buildDraftJob(params), "operator.admin"),
+    );
   }
 
   async remove(jobId: string): Promise<void> {
-    await this.deps.gatewayRequest("cron.remove", { id: jobId });
+    await this.deps.gatewayRequest("cron.remove", { id: jobId }, "operator.admin");
   }
 
-  private async findProblem(jobId: string, watchId: string): Promise<string | undefined> {
-    const job = await this.deps.gatewayRequest("cron.get", { id: jobId });
-    return findDraftJobProblem(job, watchId);
-  }
-
-  /** Accepted once durable: a restart or a busy Automation delays the run, never loses it. */
-  async trigger(params: { jobId: string; watchId: string; eventId: string }): Promise<void> {
-    const { jobId, watchId, eventId } = params;
+  async assertSafe(jobId: string, watchId: string): Promise<void> {
     const problem = await this.findProblem(jobId, watchId);
     if (problem) {
       throw new Error(`Draft Automation refused: ${problem}`);
     }
+  }
+
+  private async findProblem(jobId: string, watchId: string): Promise<string | undefined> {
+    const job = await this.deps.gatewayRequest("cron.get", { id: jobId }, "operator.read");
+    return findDraftJobProblem(job, watchId);
+  }
+
+  /** Once queued, a restart or a busy Automation delays the run but does not lose it. */
+  async trigger(params: { jobId: string; watchId: string; eventId: string }): Promise<void> {
+    const { jobId, watchId, eventId } = params;
+    await this.assertSafe(jobId, watchId);
     const sources = await this.deps.getCron()?.readEventSources?.();
     const source = sources?.find((candidate) => candidate.jobId === jobId);
     if (!source?.enabled) {

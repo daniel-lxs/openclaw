@@ -38,6 +38,8 @@ export type WatchRecord = {
   captureHidden?: boolean;
   /** Its isolated Automation. Events start this instead of waking the main session. */
   draftJobId?: string;
+  /** An event detected but not yet handed over. Its id stays the same across retries. */
+  owedEventId?: string;
   createdAtMs: number;
   lastEventAtMs?: number;
 };
@@ -85,6 +87,7 @@ export type ScreenWatchDeps = {
     instructions?: string;
   }) => Promise<string>;
   removeDraftJob: (jobId: string) => Promise<void>;
+  assertDraftJobSafe: (jobId: string, watchId: string) => Promise<void>;
   drafts: DraftStore;
   /** Transcript-only notice for the owner, so a draft is seen without any send. */
   notifyDraft: DraftNotifier;
@@ -293,8 +296,11 @@ export class ScreenWatchService {
       if (patch.windowId !== undefined) {
         await this.requireSameAppWindow(runner.record, patch.windowId);
       }
+      const newQuestion = patch.condition !== undefined || patch.windowId !== undefined;
+      const { owedEventId, ...current } = runner.record;
       const next: WatchRecord = {
-        ...runner.record,
+        ...current,
+        ...(owedEventId && !newQuestion ? { owedEventId } : {}),
         ...(patch.windowId === undefined ? {} : { windowId: patch.windowId }),
         ...(intervalMs === undefined ? {} : { intervalMs }),
         ...(patch.condition === undefined ? {} : { condition: patch.condition }),
@@ -302,7 +308,7 @@ export class ScreenWatchService {
       // Saved first, then published in one step: a running check sees all of it or none.
       await this.deps.store.register(id, next);
       runner.record = next;
-      if (patch.condition !== undefined || patch.windowId !== undefined) {
+      if (newQuestion) {
         runner.rebaselineForNewCondition();
       }
       runner.retime();
@@ -344,16 +350,17 @@ export class ScreenWatchService {
     return await this.mutations.enqueue(id, async () => {
       const runner = this.requireRunner(id);
       await runner.close();
+      // The Automation goes first: a failure here leaves a watch that delete can retry.
       try {
+        if (runner.record.draftJobId) {
+          await this.deps.removeDraftJob(runner.record.draftJobId);
+        }
         await this.deps.store.delete(id);
       } catch (err) {
         runner.start();
         throw err;
       }
       this.runners.delete(id);
-      if (runner.record.draftJobId) {
-        await this.deps.removeDraftJob(runner.record.draftJobId);
-      }
       return { id, deleted: true };
     });
   }
@@ -373,6 +380,14 @@ export class ScreenWatchService {
       text,
       now: this.deps.scheduler.now(),
     });
+  }
+
+  assertDraftJobSafe(jobId: string, watchId: string): Promise<void> {
+    return this.deps.assertDraftJobSafe(jobId, watchId);
+  }
+
+  noteDraftRefused(id: string, problem: string): void {
+    this.runners.get(id)?.noteDraftRefused(problem);
   }
 
   async listDrafts(agentId?: string) {

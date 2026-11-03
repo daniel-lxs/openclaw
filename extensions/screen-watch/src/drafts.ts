@@ -24,9 +24,14 @@ export type DraftNotice = {
 };
 
 export function buildDraftNotice(draft: Draft): DraftNotice {
+  // A model wrote this from a stranger's message, and transcripts render markdown. A link
+  // or image could make the client fetch a URL carrying private text, so it stays literal.
+  const longestRun = Math.max(0, ...(draft.text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  const name = draft.watchName.replace(/\s+/g, " ");
   return {
     type: DRAFT_NOTICE_TYPE,
-    text: `Draft reply from Screen Watch "${draft.watchName}". Nothing was sent; send it yourself if you want it.\n\n${draft.text}`,
+    text: `Draft reply from Screen Watch "${name}". Nothing was sent; send it yourself if you want it.\n\n${fence}\n${draft.text}\n${fence}`,
     data: { draftId: draft.id, watchId: draft.watchId },
   };
 }

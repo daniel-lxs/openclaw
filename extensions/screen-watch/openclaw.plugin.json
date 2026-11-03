@@ -19,7 +19,7 @@
   "uiHints": {
     "allowScreenshotEgress": {
       "label": "Send Screenshots To The Decision Model",
-      "help": "Required before any check can classify a frame. Changed window crops go to the agent's selected Decision provider. Use a local Decision model to keep them on this machine."
+      "help": "Required before any check can classify a frame. Changed window crops go to the agent's Decision provider, and a draft run's picture of the window goes to the agent's chat model. A local Decision model does not cover the chat model."
     }
   },
   "configSchema": {

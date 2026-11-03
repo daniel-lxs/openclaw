@@ -49,8 +49,9 @@ a window of the same app.
 ## Drafting Discord replies
 
 A watch with `draft` starts an isolated Automation on each event. That run gets two tools and
-nothing else: `screen_watch_read` for a picture of the window and `screen_watch_draft` to save a
-reply. The Automation has `delivery: none`, and the plugin checks both before every run, refusing
+nothing else: `screen_watch_read` for a picture of the window and `screen_watch_draft` to save one
+reply. Both work only inside that run. The Automation has `delivery: none` and no failure alerts,
+and the plugin checks all of it before every run, refusing
 it if either was edited. Nothing in this path can send a message. The owner sends the reply themselves.
 
 ```sh
@@ -62,7 +63,9 @@ openclaw gateway call screen-watch.create --params '{"name":"Hannes DM","windowI
 openclaw gateway call screen-watch.drafts --params '{}'
 ```
 
-Each draft also appears as a notice in the agent's main session, in the transcript only.
+Each draft also appears as a notice in the agent's main session, in the transcript only, as a literal
+code block. The agent's `drafts` action returns ids and times but never the text, because a stranger's
+message steered it and that agent may hold send tools. Use the operator method above.
 
 Limits to know about:
 
@@ -75,7 +78,8 @@ Limits to know about:
 - `crop` keeps other conversations out of frames sent to the Decision model, and `readCrop` decides
   what the chat model sees. Images need a hosted route: custom endpoints refuse them.
 - A locked screen stops capture, so messages that arrive while locked are noticed after unlock.
-- A screenshot of the window can remain in the run's session transcript.
+- `allowScreenshotEgress` covers two destinations: the Decision model and, for a draft run, the chat
+  model. The window's picture can also remain in that run's session transcript.
 
 ## How a check runs
 
