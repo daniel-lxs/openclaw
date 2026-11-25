@@ -180,9 +180,7 @@ export async function runPreparedEmbeddedLoop(
   const turnTaintState = createAgentTurnTaintState(params.initialTurnTainted === true);
   let taskTurn: Awaited<ReturnType<typeof prepareSessionTaskTurn>>;
   const observeToolOutcome = (observation: ToolOutcomeObservation): void => {
-    if (!observation.presentationOnly && !observation.codeModeControl) {
-      taskTurn?.observeTool(observation.toolName);
-    }
+    taskTurn?.observeTool(observation);
     terminalToolPresentation.observe(observation);
     turnTaintState.observe(observation);
     if (observation.presentationOnly) {

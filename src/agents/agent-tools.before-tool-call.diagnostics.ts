@@ -65,6 +65,7 @@ import { normalizeToolPolicyName } from "./tool-policy.js";
 import { resolveToolResultFailureKind } from "./tool-result-error.js";
 import { getToolTerminalPresentation } from "./tool-terminal-presentation.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import { didSaveSessionTask } from "./tools/progress-card-tool-outcome.js";
 import { canonicalizePath } from "./utils/paths.js";
 
 export const beforeToolCallLog = createSubsystemLogger("agents/tools");
@@ -693,13 +694,13 @@ export async function recordLoopOutcome(args: {
       existingOnly: true,
     });
     if (record?.resultHash && args.ctx.onToolOutcome) {
-      const codeModeControl =
-        typeof args.result === "object" &&
-        args.result !== null &&
-        getCodeModeToolOutcome(args.result) !== undefined;
+      const result =
+        typeof args.result === "object" && args.result !== null ? args.result : undefined;
+      const codeModeControl = result && getCodeModeToolOutcome(result) !== undefined;
       recordedOutcome = {
         toolName: record.toolName,
         ...(codeModeControl ? { codeModeControl: true } : {}),
+        ...(result && didSaveSessionTask(result) ? { statusOnly: true } : {}),
         argsHash: record.argsHash,
         resultHash: record.resultHash,
         ...(args.resultContentSource ? { resultContentSource: args.resultContentSource } : {}),

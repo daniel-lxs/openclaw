@@ -45,6 +45,7 @@ import {
   type ToolSearchToolContext,
 } from "./tool-search-types.js";
 import { textResult, ToolInputError, type AnyAgentTool } from "./tools/common.js";
+import { didSaveSessionTask, markSessionTaskSaved } from "./tools/progress-card-tool-outcome.js";
 
 export {
   clearToolSearchCatalog,
@@ -392,10 +393,11 @@ export function createToolSearchTools(ctx: ToolSearchToolContext): AnyAgentTool[
           const failureKind = resolveToolResultFailureKind(callResult.result);
           // Keep the model-visible `{ tool, result }` envelope stable while the
           // outer lifecycle reads its own canonical failure marker from details.
-          return copyInternalToolResultState(controlResult, {
+          const result = copyInternalToolResultState(controlResult, {
             ...controlResult,
             details: failureKind ? { ...callResult, status: failureKind } : callResult,
           });
+          return didSaveSessionTask(callResult.result) ? markSessionTaskSaved(result) : result;
         } catch (error) {
           throw formatToolSearchControlError(error, runtime, toolCallId, signal ?? ctx.abortSignal);
         }

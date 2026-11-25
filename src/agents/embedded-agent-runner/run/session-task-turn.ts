@@ -14,6 +14,7 @@ import {
 import type { StoredSessionTask } from "../../../config/sessions/session-task.js";
 import { stripInvisibleUnicode } from "../../../infra/unicode-visibility.js";
 import { emitSessionLifecycleEvent } from "../../../sessions/session-lifecycle-events.js";
+import type { ToolOutcomeObservation } from "../../agent-tools.before-tool-call.types.js";
 import type { RuntimeContextFragment } from "../../internal-runtime-context.js";
 import type { AgentRunSessionTarget } from "../../run-session-target.types.js";
 import type { RunEmbeddedAgentParamsWithSessionFile } from "./internal-params.js";
@@ -203,8 +204,15 @@ export async function prepareSessionTaskTurn(input: {
         active = false;
       }
     },
-    observeTool: (name: string) => {
-      if (!["progress_card", "session_status", "get_current_time", "tool_search"].includes(name)) {
+    observeTool: (observation: ToolOutcomeObservation) => {
+      if (
+        !observation.presentationOnly &&
+        !observation.codeModeControl &&
+        !observation.statusOnly &&
+        !["progress_card", "session_status", "get_current_time", "tool_search"].includes(
+          observation.toolName,
+        )
+      ) {
         workCount++;
       }
     },

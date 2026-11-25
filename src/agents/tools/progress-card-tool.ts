@@ -18,7 +18,10 @@ import {
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { callInProcessGatewayTool } from "./in-process-gateway.js";
-import { recordProgressCardToolOutcome } from "./progress-card-tool-outcome.js";
+import {
+  markSessionTaskSaved,
+  recordProgressCardToolOutcome,
+} from "./progress-card-tool-outcome.js";
 
 const ProgressCardToolSchema = Type.Object(
   {
@@ -59,7 +62,9 @@ export function createProgressCardTool(options: ProgressCardToolOptions = {}): A
           throw new ToolInputError(String(error));
         }
         const saved = await saveCurrentSessionTask(sessionKey, task, options.agentId);
-        return jsonResult({ state: saved.state, line: saved.line, revision: saved.revision });
+        return markSessionTaskSaved(
+          jsonResult({ state: saved.state, line: saved.line, revision: saved.revision }),
+        );
       }
       if (isTaskLineOnly()) {
         throw new ToolInputError("This turn can only update the task line");

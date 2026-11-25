@@ -28,6 +28,7 @@ export type ToolOutcomeObservation = {
   terminalPresentation?: string;
   presentationOnly?: boolean;
   codeModeControl?: true;
+  statusOnly?: true;
 };
 
 export type ToolOutcomeObserver = (observation: ToolOutcomeObservation) => void;
