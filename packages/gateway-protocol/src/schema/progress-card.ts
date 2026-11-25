@@ -50,6 +50,12 @@ export const ProgressCardPutParamsSchema = closedObject({
   markdown: Type.Optional(Type.String()),
   plan: Type.Optional(Type.Array(ProgressCardStepSchema, { maxItems: PROGRESS_CARD_MAX_STEPS })),
   expectedRevision: Type.Optional(Type.Integer({ minimum: 1 })),
+  seenTask: Type.Optional(
+    closedObject({
+      sessionId: NonEmptyString,
+      revision: Type.Integer({ minimum: 1 }),
+    }),
+  ),
 });
 export type ProgressCardPutParams = Static<typeof ProgressCardPutParamsSchema>;
 

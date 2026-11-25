@@ -599,6 +599,20 @@ export function startGatewayMaintenanceTimers(params: {
     return stopMediaCleanupPromise;
   };
 
+  const resolveTaskSweepContext = params.resolveGatewayContext;
+  if (resolveTaskSweepContext) {
+    schedulePeriodic("workboard-tasks", 60_000, async () => {
+      const { sweepStalledSessionTasks } = await import("./session-task-stall-sweep.js");
+      await sweepStalledSessionTasks({
+        getConfig: params.getRuntimeConfig,
+        resolveContext: resolveTaskSweepContext,
+        now: scheduler.now(),
+        signal: scheduler.signal,
+        onError: (message) => params.logHealth.error(`Workboard wake failed: ${message}`),
+      });
+    });
+  }
+
   const sessionColdStorageMaintenance = startSessionColdStorageMaintenance({
     scheduler: params.scheduler,
     getRuntimeConfig: params.getRuntimeConfig,

@@ -194,7 +194,8 @@ export function shouldPreserveUserFacingSessionStateForInputProvenance(value: un
   const provenance = normalizeInputProvenance(value);
   if (
     isProgressCardRefreshInputProvenance(provenance) ||
-    isCronExecutionInputProvenance(provenance)
+    isCronExecutionInputProvenance(provenance) ||
+    (provenance?.kind === "internal_system" && provenance.sourceTool === "workboard_task")
   ) {
     return true;
   }

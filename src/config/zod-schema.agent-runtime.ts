@@ -690,6 +690,7 @@ export const ToolsSchema = z
       .optional(),
     /** Unified progress_card status tool for parent sessions; enabled by default. False opts out. */
     updatePlan: z.boolean().optional(),
+    taskTurnCheck: z.boolean().optional(),
   })
   .superRefine(
     createAllowAlsoAllowConflictValidator(

@@ -26,7 +26,7 @@ export const page = definePage({
       renderSolid: (props: SolidRouteProps<WorkboardRouteData>) => (
         <module.PluginPage
           pluginId="workboard"
-          tabId="workboard"
+          tabId={props.data?.view === "tasks" ? "tasks" : "workboard"}
           params={{ boardId: props.data?.boardFilter ?? "__all__" }}
         />
       ),

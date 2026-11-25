@@ -437,6 +437,9 @@ export function filterSessionEntries(
     ) {
       continue;
     }
+    if (opts.taskOnly && (!entry.task || entry.task.seen || entry.task.state === "dropped")) {
+      continue;
+    }
     if ((label && entry.label !== label) || (boardFace && entry.boardFace !== boardFace)) {
       continue;
     }

@@ -303,6 +303,23 @@ export async function createEmbeddedRunSessionPromptState(input: {
     recordCommittedCompactionSuccessor,
     notifyCompactionSessionAdopted,
     activateInternalPrompt,
+    withInternalPrompt: async <T>(prompt: string, run: () => Promise<T>): Promise<T> => {
+      const previous = {
+        basePromptOverride,
+        persisted: activePrompt.persisted,
+        internal: activePrompt.internal,
+        suppressNextUserMessagePersistence,
+      };
+      activateInternalPrompt(prompt);
+      try {
+        return await run();
+      } finally {
+        basePromptOverride = previous.basePromptOverride;
+        activePrompt.persisted = previous.persisted;
+        activePrompt.internal = previous.internal;
+        suppressNextUserMessagePersistence = previous.suppressNextUserMessagePersistence;
+      }
+    },
     activateCompactionContinuation,
     clearCompactionContinuation,
     markOwnedTranscriptRetry: () => {

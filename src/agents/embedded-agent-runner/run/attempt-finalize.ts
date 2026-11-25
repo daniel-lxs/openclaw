@@ -339,6 +339,7 @@ export async function completeEmbeddedAttemptAfterTurn(
   // Firing agent_end would expose maintenance as a normal turn and schedule successor work.
   if (
     attempt.operation !== "settled-tool-finalization" &&
+    !attempt.taskLineOnly &&
     attempt.sessionPersistence !== "detached" &&
     !beforeAgentFinalizeRevisionReason &&
     // A refresh continues this logical turn; agent_end fires once, after its final attempt.

@@ -51,6 +51,12 @@ import { prepareAndDispatchEmbeddedRunAttempt } from "./run/run-attempt-dispatch
 import { settleEmbeddedRun } from "./run/run-settlement.js";
 import { prepareEmbeddedRunRuntime } from "./run/runtime.js";
 import { createEmbeddedRunSessionPromptState } from "./run/session-prompt-state.js";
+import { settleSessionTaskTurn } from "./run/session-task-continuation.js";
+import {
+  isWorkboardTaskWake,
+  prepareSessionTaskTurn,
+  withTaskLineOnly,
+} from "./run/session-task-turn.js";
 import {
   prepareTerminalWithSettledTurnFinalization,
   requestSettledTurnFinalizationContext,
@@ -172,7 +178,11 @@ export async function runPreparedEmbeddedLoop(
   // Presentation survives retry attempts, but a newer tool result must clear stale text.
   const terminalToolPresentation = createTerminalToolPresentationTracker();
   const turnTaintState = createAgentTurnTaintState(params.initialTurnTainted === true);
+  let taskTurn: Awaited<ReturnType<typeof prepareSessionTaskTurn>>;
   const observeToolOutcome = (observation: ToolOutcomeObservation): void => {
+    if (!observation.presentationOnly && !observation.codeModeControl) {
+      taskTurn?.observeTool(observation.toolName);
+    }
     terminalToolPresentation.observe(observation);
     turnTaintState.observe(observation);
     if (observation.presentationOnly) {
@@ -222,6 +232,16 @@ export async function runPreparedEmbeddedLoop(
     startupStages.mark("context-engine");
     notifyExecutionPhase("context_engine", { provider, model: modelId });
     await providerReview.admit();
+    taskTurn =
+      assertAdmittedActive &&
+      (await prepareSessionTaskTurn({
+        params,
+        target: () => sessionPromptState.sessionTarget,
+        assertCurrent: assertAdmittedActive,
+      }).catch((error: unknown) => {
+        log.warn(`Could not prepare the session task: ${String(error)}`);
+        return undefined;
+      }));
     const compactionRuntime = createEmbeddedRunCompactionRuntime({
       runParams: params,
       contextEngine,
@@ -306,6 +326,15 @@ export async function runPreparedEmbeddedLoop(
         ...admittedRunInput,
         runParams: {
           ...params,
+          ...(isWorkboardTaskWake(params.inputProvenance) ? { taskLineOnly: true } : {}),
+          ...(taskTurn
+            ? {
+                runtimeContextFragments: [
+                  ...(params.runtimeContextFragments ?? []),
+                  ...taskTurn.context,
+                ],
+              }
+            : {}),
           onCompactionRequestBudget: accounting.onCompactionRequestBudget,
           onContextAccountingEvent: accounting.onContextAccountingEvent,
         },
@@ -325,13 +354,15 @@ export async function runPreparedEmbeddedLoop(
         contextRecoveryState,
         resolvedToolResultFormat: input.resolvedToolResultFormat,
       });
-      let dispatch: Awaited<ReturnType<typeof prepareAndDispatchEmbeddedRunAttempt>>;
-      try {
-        const dispatchAttempt = () =>
+      const dispatchAttempt = (
+        runInput: PreparedEmbeddedRunInput,
+        onSettled?: Parameters<typeof prepareAndDispatchEmbeddedRunAttempt>[1],
+      ) => {
+        const runAttempt = () =>
           prepareAndDispatchEmbeddedRunAttempt(
             {
               permissionChange: permissionChanges.forAttempt(),
-              runInput: attemptRunInput,
+              runInput,
               preparedRuntime,
               contextEngine,
               sessionPromptState,
@@ -345,46 +376,53 @@ export async function runPreparedEmbeddedLoop(
               allocateToolOutcomeOrdinal: terminalToolPresentation.allocateOrdinal,
               getPostCompactionAbortError: () => postCompactionAbortError,
             },
-            async (attempt, captureContext) => {
-              const assistant = resolveCurrentAttemptAssistant(attempt);
-              refresh.applyDeliveryState(attempt);
-              attempt.sourceReplyDeliveryState = resolveSourceReplyDelivery(
-                attempt,
-                params.replyOperation?.sourceReplyDelivered ? "delivered" : "missing",
-              );
-              await requestSettledTurnFinalizationContext(
-                {
-                  ...terminalBase(
-                    resolveReportedModelRef({
-                      provider,
-                      model: modelId,
-                      assistant,
-                    }),
-                  ),
-                  attempt,
-                  currentAttemptCompletedAssistant: attempt.currentAttemptCompletedAssistant,
-                  sessionIdUsed: attempt.sessionIdUsed,
-                  sessionFileUsed: attempt.sessionFileUsed,
-                  lastRunPromptUsage,
-                  terminalState: resolveEmbeddedRunAttemptTerminalState({
-                    attempt,
-                    assistant,
-                    abortSignal: input.laneController.abortSignal,
-                  }),
-                },
-                {
-                  harness: agentHarness,
-                  modelApi: effectiveModel.api,
-                  executionContract,
-                  hasTerminalToolPresentation: Boolean(terminalToolPresentation.read()),
-                },
-                captureContext,
-              );
-            },
+            onSettled,
           );
+        const runWithTask = () => (taskTurn ? taskTurn.run(runAttempt) : runAttempt());
+        return runInput.runParams.taskLineOnly ? withTaskLineOnly(runWithTask) : runWithTask();
+      };
+      let dispatch: Awaited<ReturnType<typeof prepareAndDispatchEmbeddedRunAttempt>>;
+      try {
+        const dispatchOriginalAttempt = () =>
+          dispatchAttempt(attemptRunInput, async (attempt, captureContext) => {
+            const assistant = resolveCurrentAttemptAssistant(attempt);
+            refresh.applyDeliveryState(attempt);
+            attempt.sourceReplyDeliveryState = resolveSourceReplyDelivery(
+              attempt,
+              params.replyOperation?.sourceReplyDelivered ? "delivered" : "missing",
+            );
+            await requestSettledTurnFinalizationContext(
+              {
+                ...terminalBase(
+                  resolveReportedModelRef({
+                    provider,
+                    model: modelId,
+                    assistant,
+                  }),
+                ),
+                attempt,
+                currentAttemptCompletedAssistant: attempt.currentAttemptCompletedAssistant,
+                sessionIdUsed: attempt.sessionIdUsed,
+                sessionFileUsed: attempt.sessionFileUsed,
+                lastRunPromptUsage,
+                terminalState: resolveEmbeddedRunAttemptTerminalState({
+                  attempt,
+                  assistant,
+                  abortSignal: input.laneController.abortSignal,
+                }),
+              },
+              {
+                harness: agentHarness,
+                modelApi: effectiveModel.api,
+                executionContract,
+                hasTerminalToolPresentation: Boolean(terminalToolPresentation.read()),
+              },
+              captureContext,
+            );
+          });
         dispatch = await withProviderRateLimitRetryDeadline(
           failoverRetryController.sharedTpmRetryDeadline,
-          () => sessionPromptState.withSessionWriterContext(dispatchAttempt),
+          () => sessionPromptState.withSessionWriterContext(dispatchOriginalAttempt),
         );
       } catch (error) {
         accounting.close();
@@ -592,6 +630,20 @@ export async function runPreparedEmbeddedLoop(
         });
         if (terminalTimeoutResult) {
           return providerReview.finish(terminalTimeoutResult);
+        }
+
+        if (
+          taskTurn &&
+          resolvedTerminalState.outcome.status === "ok" &&
+          refusal?.category !== "misalignment"
+        ) {
+          await settleSessionTaskTurn({
+            task: taskTurn,
+            runInput: attemptRunInput,
+            sessionPromptState,
+            dispatchAttempt,
+            usageAccumulator,
+          });
         }
 
         const terminalAuthPlan = preparedRuntime.snapshot().activePreparedAuthPlan;

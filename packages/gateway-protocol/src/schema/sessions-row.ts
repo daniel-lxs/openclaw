@@ -9,6 +9,7 @@ import {
   SessionParticipantSchema,
   SessionParticipantIdentitySchema,
 } from "./session-participant.js";
+import { SessionTaskSchema } from "./session-task.js";
 import { SessionActivitySummarySchema } from "./sessions-activity-summary.js";
 import {
   SessionCommunicationPolicySchema,
@@ -127,6 +128,7 @@ export const SessionRowSchema = Type.Object(
     /** Response-local indexes into the list's sharedFacts; expand before merging rows. */
     sharedFacts: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
     sessionId: Type.Optional(Type.String()),
+    task: Type.Optional(SessionTaskSchema),
     /** Incarnation revision for invalidating session-scoped client caches after resets. */
     lifecycleRevision: Type.Optional(NonEmptyString),
     /** Opaque saved model-selection inputs, unaffected by activity or display updates. */

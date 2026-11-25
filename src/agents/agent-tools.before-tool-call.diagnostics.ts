@@ -56,6 +56,7 @@ import type {
 import { normalizeFileToolPathParam } from "./agent-tools.params.js";
 import { getBeforeToolCallSourceTool } from "./before-tool-call-metadata.js";
 import { getChannelAgentToolMeta } from "./channel-tool-metadata.js";
+import { getCodeModeToolOutcome } from "./code-mode-tool-outcome.js";
 import { resolveAgentRunAbortLifecycleFields } from "./run-termination.js";
 import { getSkillInstructionFingerprint } from "./skill-instruction-result.js";
 import { resolveToolExecutionErrorKind } from "./tool-execution-error.js";
@@ -692,8 +693,13 @@ export async function recordLoopOutcome(args: {
       existingOnly: true,
     });
     if (record?.resultHash && args.ctx.onToolOutcome) {
+      const codeModeControl =
+        typeof args.result === "object" &&
+        args.result !== null &&
+        getCodeModeToolOutcome(args.result) !== undefined;
       recordedOutcome = {
         toolName: record.toolName,
+        ...(codeModeControl ? { codeModeControl: true } : {}),
         argsHash: record.argsHash,
         resultHash: record.resultHash,
         ...(args.resultContentSource ? { resultContentSource: args.resultContentSource } : {}),

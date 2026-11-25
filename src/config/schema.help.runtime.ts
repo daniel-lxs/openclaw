@@ -128,6 +128,8 @@ export const RUNTIME_FIELD_HELP: Record<string, string> = {
     "Agent ids or * patterns that may take part in cross-agent calls; the requesting and target agent must both match. Cross-agent access is on by default, and omitted or empty allow permits every pair. Set an explicit list to restrict access; blank entries deny.",
   "tools.updatePlan":
     "Unified `progress_card` status tool for durable plans and narrative notes in parent sessions. Enabled by default; set false to opt out. Always unavailable to subagents.",
+  "tools.taskTurnCheck":
+    "Checks for a current session task line after a working turn (default: true). The host asks once for a missing line, then records an inferred line if needed.",
   "tools.toolSearch":
     "Compact large OpenClaw, MCP, and client tool catalogs. OpenClaw runtimes use structured Tool Search automatically when unset; engaged Code Mode takes precedence and Codex uses its native search. Set false to disable it, true for structured search, or use the object form to choose a mode.",
   "tools.toolSearch.enabled":

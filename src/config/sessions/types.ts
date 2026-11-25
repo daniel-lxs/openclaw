@@ -419,6 +419,7 @@ type SessionEntryCore = SessionEntryProvenance &
     quotaSuspension?: QuotaSuspension;
     /** Core-owned durable goal state for this thread/session. */
     goal?: SessionGoal;
+    task?: import("./session-task.js").StoredSessionTask;
     /** Timestamp (ms) when the current sessionId first became active. */
     sessionStartedAt?: number;
     /** Stable usage lineage key for transcript-backed rollups across sessionId rotations. */

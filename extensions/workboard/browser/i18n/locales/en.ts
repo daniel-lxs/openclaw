@@ -13,6 +13,18 @@ export default {
     statusQueued: "Queued",
   },
   workboard: {
+    tasks: {
+      title: "Tasks",
+      needsYou: "Needs you",
+      readyForYou: "Ready for you",
+      active: "Active",
+      parked: "Parked",
+      empty: "Nothing here",
+      inferred: "Inferred by OpenClaw",
+      markSeen: "Mark seen",
+      openSession: "Open session",
+      question: "Open question",
+    },
     partialCards:
       "{count} cards loaded. Search and filters apply to loaded cards. Load all cards to reorder them.",
     loadMoreCards: "Load more cards",

@@ -107,6 +107,21 @@ export default defineControlUiPlugin({
     const catalog = new WorkboardCatalog(syncBoardNavigation, workboard);
     const registrations = [
       host.ui.registerPage({
+        id: "tasks",
+        label: t("workboard.tasks.title"),
+        mount: createLazyWorkboardPage(
+          async () => (await import("./pages/workboard/tasks-page.tsx")).createTasksPage,
+        ),
+      }),
+      host.ui.registerNavigation({
+        id: "tasks",
+        parent: "workboard",
+        label: t("workboard.tasks.title"),
+        page: { id: "workboard", params: { view: "tasks" } },
+        icon: "listChecks",
+        order: 15,
+      }),
+      host.ui.registerPage({
         id: "workboard",
         label: "Workboard",
         mount: createLazyWorkboardPage(async () => {

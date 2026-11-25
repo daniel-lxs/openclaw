@@ -12,6 +12,7 @@ const WORKBOARD_ALL_BOARDS_FILTER = "__all__";
 
 export type WorkboardRouteData = {
   boardFilter: string;
+  view?: "tasks";
   canonicalLocation?: RouteLocation;
   search: string;
 };
@@ -30,6 +31,9 @@ export function resolveWorkboardRouteLocation(
   const pathBoardId = workboardBoardIdFromPath(location.pathname, basePath);
   const params = new URLSearchParams(location.search);
   const hadLegacyBoard = params.has("board");
+  if (!pathBoardId && !hadLegacyBoard && params.get("view") === "tasks") {
+    return { boardFilter: WORKBOARD_ALL_BOARDS_FILTER, view: "tasks", search: location.search };
+  }
   if (!pathBoardId && !hadLegacyBoard) {
     return { boardFilter: WORKBOARD_ALL_BOARDS_FILTER, search: location.search };
   }

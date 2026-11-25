@@ -31,6 +31,7 @@ export { TALK_VOICE_CHANGE_TIMEOUT_MS } from "./schema/talk-voice.js";
 export * from "./schema/board.js";
 export * from "./schema/canvas.js";
 export * from "./schema/progress-card.js";
+export type { QuestionListResult } from "./schema/questions.js";
 export * from "./schema/transcripts.js";
 export {
   SessionCreatedActorSchema,

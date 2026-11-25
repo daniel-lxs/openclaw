@@ -31,6 +31,7 @@ import {
   MAX_SESSION_PARTICIPANTS,
 } from "../config/sessions/session-entry-provenance.js";
 import { isPinnableSessionEntry } from "../config/sessions/session-pin-policy.js";
+import { presentSessionTask } from "../config/sessions/session-task.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import {
   buildProjectedAgentRunIndex,
@@ -685,6 +686,7 @@ export function presentSessionRow(
   row.agentStatus = resolveActiveSessionAgentStatus(entry?.agentStatus, now);
   row.spawnedBy = entry?.spawnedBy;
   row.controlOwnerSessionKey = entry ? resolveSessionChildController(row.key, entry) : undefined;
+  row.task = entry?.task ? presentSessionTask(entry.task) : undefined;
   row.goal = resolveGatewaySessionGoal(entry, now, {
     totalTokens: row.totalTokens,
     totalTokensFresh: row.totalTokensFresh,

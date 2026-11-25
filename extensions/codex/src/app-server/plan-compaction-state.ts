@@ -64,7 +64,7 @@ export class CodexCompactionPlanState {
 
   /** Retains markdown that migration-only plan events intentionally omit. */
   recordProgressCardInput(value: unknown): void {
-    if (!isJsonObject(value)) {
+    if (!isJsonObject(value) || value.task !== undefined) {
       return;
     }
     this.latestPlan = readBoundedPlan(value.markdown, value.plan);

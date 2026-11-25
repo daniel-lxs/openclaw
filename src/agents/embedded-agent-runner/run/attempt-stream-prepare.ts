@@ -92,6 +92,7 @@ function prepareStream(
   const isSteeringAdmissionOpen = () => {
     const state = input.getRunState();
     return (
+      !attempt.taskLineOnly &&
       admission.accepting &&
       !state.aborted &&
       !state.yieldDetected &&
@@ -99,6 +100,7 @@ function prepareStream(
     );
   };
   const shouldRunBeforeAgentFinalize =
+    !attempt.taskLineOnly &&
     attempt.operation !== "settled-tool-finalization" &&
     hookRunner?.hasHooks("before_agent_finalize");
   const completionCheck =

@@ -24,6 +24,7 @@ import {
   type SessionLifecyclePatchEffects,
 } from "./session-run-lifecycle-projection.js";
 import { mergeSessionSnapshotChanges } from "./session-snapshot-merge.js";
+import { projectSessionTask, type SessionTaskChange } from "./session-task.js";
 import {
   mergeSessionEntry,
   mergeSessionEntryPreserveActivity,
@@ -63,6 +64,7 @@ export type SessionEntryBookkeepingReducer =
 /** Closed internal operations; arbitrary updater callbacks retain prepare/CAS. */
 type SessionEntryPatchStep = (
   | { kind: "fields"; patch: Partial<SessionEntry> }
+  | { kind: "session-task"; change: SessionTaskChange }
   | { kind: "writer-revoke"; runId: string; terminalAtMs?: number }
   | {
       kind: "cron-session";
@@ -239,6 +241,19 @@ export function reduceSessionEntryPatch(
     return null;
   }
   switch (operation.kind) {
+    case "session-task": {
+      if (
+        operation.change.kind === "wake" &&
+        (entry.archivedAt ||
+          entry.incognito ||
+          entry.visibility === "draft" ||
+          (entry.lastInteractionAt ?? 0) > operation.change.idleBefore)
+      ) {
+        return null;
+      }
+      const task = existingEntry && projectSessionTask(existingEntry.task, operation.change);
+      return task ? { task } : null;
+    }
     case "writer-revoke":
       return {
         activeWriterRunId: undefined,

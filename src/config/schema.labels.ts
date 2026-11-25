@@ -198,6 +198,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "tools.exec.reviewer.timeoutMs": "Exec Reviewer Timeout (ms)",
   "tools.exec.node": "Exec Node Binding",
   "tools.updatePlan": "Enable Structured Plan Tool",
+  "tools.taskTurnCheck": "Check Task Line at Turn End",
   "tools.toolSearch": "Tool Search",
   "tools.toolSearch.enabled": "Enable Tool Search",
   "tools.toolSearch.mode": "Tool Search Surface",

@@ -594,3 +594,48 @@ it("retains typed source and conversation authority when updating the last route
     expect(f.read()).toEqual(accepted);
   });
 });
+
+it("keeps the latest task through a stale wake, stale pickup, and same-turn inference", async () => {
+  await withFixture(async (f) => {
+    const initial = f.read()!;
+    const writeTask = (
+      change: import("./session-task.js").SessionTaskChange,
+      sessionId = initial.sessionId,
+    ) =>
+      applySessionEntryOperation(
+        f.scope,
+        { kind: "session-task", expected: { sessionId }, change },
+        { preserveActivity: true, skipMaintenance: true },
+      );
+    await writeTask({
+      kind: "line",
+      task: { state: "active", line: "Draft the cue sheet. The agent will check the times." },
+      runId: "first",
+      now: 100,
+    });
+    await writeTask({
+      kind: "line",
+      task: { state: "done", line: "The cue sheet is ready. Review the timing." },
+      runId: "second",
+      now: 200,
+    });
+    await writeTask({ kind: "wake", revision: 1, idleBefore: 200 });
+    await writeTask({ kind: "seen", revision: 1 });
+    await writeTask({
+      kind: "line",
+      task: { state: "active", line: "Review chat." },
+      runId: "second",
+      now: 201,
+      inferred: true,
+    });
+    await writeTask({ kind: "seen", revision: 2 }, "different-incarnation");
+    expect(f.read()).toMatchObject({
+      updatedAt: initial.updatedAt,
+      task: { state: "done", revision: 2, updatedAt: 200 },
+    });
+    expect(f.read()?.task).not.toHaveProperty("seen");
+    expect(f.read()?.task).not.toHaveProperty("wakeRevision");
+    await writeTask({ kind: "seen", revision: 2 });
+    expect(f.read()?.task?.seen).toBe(true);
+  });
+});

@@ -47,6 +47,29 @@ openclaw dashboard
 Enablement applies to a running Gateway automatically. If it is offline, start
 it before opening the dashboard. See [Apply changes and inspect](/plugins/manage-plugins#apply-changes-and-inspect).
 
+## Session tasks
+
+Open **Workboard → Tasks** to see the current task for each session. **Needs you**
+shows unanswered agent questions and tasks waiting for you. **Ready for you**
+keeps completed work visible until you select **Mark seen**. **Active** shows
+work the agent can advance. **Parked** holds paused work and external
+dependencies. Dropped tasks leave the view.
+
+With the embedded agent runtime, a substantial turn uses `progress_card` to
+record one line naming the task, its current state, and who acts next. Detailed
+progress cards can still carry a checklist or notes. A session carries one
+current task, and an agent can use `suggest_task` to propose a separate session
+for unrelated work. The core session record persists even with Workboard disabled.
+
+The turn-end check is on by default. When a turn used work tools or already had
+an open task, the host asks once for a missing task line. If the line is still
+missing, OpenClaw records an inferred line and labels it in Tasks. Set
+`tools.taskTurnCheck: false` to skip this check.
+
+An enabled Workboard checks active tasks for stalls. After five minutes with no
+session activity, an idle session can receive a wake for its current task
+revision. The wake has task-line access only and leaves its result in the session.
+
 ## Configuration
 
 Workboard has no plugin-specific config. Enable/disable it with the standard

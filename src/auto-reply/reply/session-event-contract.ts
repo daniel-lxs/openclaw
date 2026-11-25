@@ -84,6 +84,7 @@ export type SessionEventOptions = {
     | "exec"
     | "node"
     | "task"
+    | "workboard_task"
     | "hook"
     | "restart"
     | "session"

@@ -7,10 +7,13 @@ import {
   type ProgressCard,
   type ProgressCardGetParams,
 } from "../../../packages/gateway-protocol/src/index.js";
+import { resolveSessionStorePathCore } from "../../config/sessions/paths.js";
+import { applySessionEntryOperation } from "../../config/sessions/session-accessor.sqlite-entry.js";
 import {
   normalizeProgressCardInput,
   ProgressCardInputError,
 } from "../../session-cards/progress-card-input.js";
+import { emitSessionLifecycleEvent } from "../../sessions/session-lifecycle-events.js";
 import { progressCardStore } from "../progress-card-store.js";
 import { SessionMutationAuthorizationChangedError } from "../session-mutation-authorization-error.js";
 import { sessionObserverScopeKey } from "../session-observer-model.js";
@@ -104,6 +107,76 @@ export const progressCardHandlers: GatewayRequestHandlers = {
   "progressCard.put": async (invocation) => {
     const { params, respond, context, sessionMutationAuthorization } = invocation;
     if (!assertValidParams(params, validateProgressCardPutParams, "progressCard.put", respond)) {
+      return;
+    }
+    if (params.seenTask) {
+      const seen = params.seenTask;
+      if (
+        params.markdown !== undefined ||
+        params.plan !== undefined ||
+        params.expectedRevision !== undefined
+      ) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Mark the task seen separately from a card update.",
+          ),
+        );
+        return;
+      }
+      const session = resolveProgressCardSession(params, context, respond);
+      if (!session) {
+        return;
+      }
+      const assertCurrent = () => {
+        invocation.signal?.throwIfAborted();
+        invocation.sessionMutationCommitGuard?.();
+        sessionMutationAuthorization?.assertCurrent();
+      };
+      assertCurrent();
+      const entry = await applySessionEntryOperation(
+        {
+          sessionKey: session.sessionKey,
+          agentId: session.agentId,
+          storePath: resolveSessionStorePathCore(context.getRuntimeConfig().session?.store, {
+            agentId: session.agentId,
+          }),
+        },
+        {
+          kind: "session-task",
+          expected: { sessionId: seen.sessionId },
+          change: { kind: "seen", revision: seen.revision },
+        },
+        {
+          assertCommitAllowed: assertCurrent,
+          preserveActivity: true,
+          onCommitted: () =>
+            emitSessionLifecycleEvent({
+              agentId: session.agentId,
+              sessionKey: session.sessionKey,
+              reason: "task",
+              scope: "session-entry",
+            }),
+        },
+      );
+      assertCurrent();
+      if (
+        entry?.sessionId !== seen.sessionId ||
+        entry.task?.revision !== seen.revision ||
+        !entry.task.seen
+      ) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "Task changed. Refresh to see its current line."),
+        );
+        return;
+      }
+      const card = await progressCardStore.get(session.sessionKey, session.agentId);
+      assertCurrent();
+      respond(true, { card: projectProgressCard(card, session.scopeKey) }, undefined);
       return;
     }
     let input;

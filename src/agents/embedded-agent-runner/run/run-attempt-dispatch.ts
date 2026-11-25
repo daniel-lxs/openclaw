@@ -670,6 +670,7 @@ export async function prepareAndDispatchEmbeddedRunAttempt(
     },
     prepareAssistantTranscriptMessage: params.prepareAssistantTranscriptMessage,
     privateCompletion: params.privateCompletion,
+    taskLineOnly: params.taskLineOnly,
     ...continuationRetryCount.capability,
   };
   // Recovery changes execution IDs without changing the original admitted input source.

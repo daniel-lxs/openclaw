@@ -5,7 +5,7 @@ import { normalizeProgressCardInput, ProgressCardInputError } from "./progress-c
 /** Projects checklist counts or readable notes through the shared Markdown owner. */
 export function projectProgressCardChannelUpdate(input: unknown) {
   const record = asOptionalRecord(input);
-  if (!record) {
+  if (!record || record.task !== undefined) {
     return undefined;
   }
   try {
