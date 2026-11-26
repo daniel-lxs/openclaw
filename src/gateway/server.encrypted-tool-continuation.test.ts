@@ -203,6 +203,7 @@ it(
             },
           },
           plugins: { slots: { memory: "none" } },
+          tools: { taskTurnCheck: false },
           logging: { file: path.join(home.tempHome, "gateway.log") },
           gateway: { auth: { mode: "token", token } },
         },

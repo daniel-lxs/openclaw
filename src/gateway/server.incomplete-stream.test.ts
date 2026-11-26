@@ -153,6 +153,7 @@ it(
               },
             },
           },
+          tools: { taskTurnCheck: false },
           gateway: { auth: { mode: "token", token: gateway.gatewayToken } },
         });
         await gateway.startGateway();

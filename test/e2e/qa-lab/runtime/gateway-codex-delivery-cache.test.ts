@@ -42,7 +42,7 @@ it(
           controlUiEnabled: false,
           mutateConfig: (config) => ({
             ...config,
-            tools: { ...config.tools, alsoAllow: ["message"] },
+            tools: { ...config.tools, alsoAllow: ["message"], taskTurnCheck: false },
           }),
         });
         await transport.waitReady({ gateway });

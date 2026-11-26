@@ -157,7 +157,12 @@ it("retains session clocks on host refreshes and updates timestamps, titles and 
   Object.assign(page.fixture.host, { locale: "de" });
   page.fixture.notify();
   await vi.advanceTimersByTimeAsync(0);
-  expect(time.textContent).toBe("vor 1 Min.");
+  const germanMinute = new Intl.NumberFormat("de", {
+    style: "unit",
+    unit: "minute",
+    unitDisplay: "narrow",
+  }).format(1);
+  expect(time.textContent).toBe(`vor ${germanMinute}`);
   page.dispose();
 });
 

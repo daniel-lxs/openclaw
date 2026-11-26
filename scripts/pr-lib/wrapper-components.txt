@@ -2519,6 +2519,7 @@ packages/gateway-protocol/src/schema/model-catalog.ts
 packages/gateway-protocol/src/schema/model-runtime-options.ts
 packages/gateway-protocol/src/schema/secrets.ts
 packages/gateway-protocol/src/schema/session-classification.ts
+packages/gateway-protocol/src/schema/session-task.ts
 packages/gateway-protocol/src/schema/sessions-activity-summary.ts
 packages/gateway-protocol/src/schema/sessions-communication.ts
 packages/gateway-protocol/src/schema/sessions-provider-review.ts
@@ -2664,6 +2665,7 @@ src/config/sessions/session-bounded-context-selection.ts
 src/config/sessions/session-cache-ttl-prefix-values.ts
 src/config/sessions/session-entry-lineage.ts
 src/config/sessions/session-entry-patch-operation.ts
+src/config/sessions/session-task.ts
 src/config/sessions/session-snapshot-merge.ts
 src/config/sessions/session-entry-projection.ts
 src/config/sessions/session-entry-provenance.ts

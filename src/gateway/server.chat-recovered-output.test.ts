@@ -173,6 +173,7 @@ beforeAll(async () => {
         },
       },
     },
+    tools: { taskTurnCheck: false },
   };
   gateway = await startGatewayWithClient({
     cfg: config,

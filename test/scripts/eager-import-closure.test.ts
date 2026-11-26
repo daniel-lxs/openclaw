@@ -202,6 +202,7 @@ it("acquires wrapper leases and manages templates without the application comman
       env: {
         PATH: process.env.PATH,
         HOME: root,
+        OPENCLAW_SQLITE_LIBRARY: process.env.OPENCLAW_SQLITE_LIBRARY,
         OPENCLAW_STATE_DIR: join(root, "state"),
         TSX_TSCONFIG_PATH: join(root, "tsconfig.json"),
         NODE_OPTIONS: "",
