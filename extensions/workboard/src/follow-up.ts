@@ -67,9 +67,15 @@ export function decideWorkboardFollow(input: {
   now: number;
   followerActivityAt: number;
   worker?: { active: boolean; activityAt: number };
+  /** The person marked the waiting session's finished task as seen. */
+  seen?: boolean;
 }): { wake?: { key: string; reason: "deadline" | "unheard" | "never-started" }; settled?: true } {
   const { follow, closedAt, now, worker } = input;
   const woke = follow.woke ?? [];
+  // A wake now would rewrite the task line and put seen work back in front of them.
+  if (input.seen) {
+    return { settled: true };
+  }
   if (closedAt === undefined && now >= follow.deadlineAt && !woke.includes("deadline")) {
     return { wake: { key: "deadline", reason: "deadline" } };
   }
@@ -105,9 +111,17 @@ const clause = (value: string, max: number) => oneLine(value, max).replace(/[.!]
 function taskLine(card: WorkboardCard, follow: WorkboardFollow, stillOpen: number) {
   const title = `"${oneLine(card.title, 60)}"`;
   const others = stillOpen === 1 ? "1 other assignment" : `${stillOpen} other assignments`;
-  const outcome = card.metadata?.notifications?.findLast(
+  const message = card.metadata?.notifications?.findLast(
     (event) => event.kind === (card.status === "done" ? "completed" : "failed"),
   )?.message;
+  // The store fills in its own sentence when nobody gave a result or reason.
+  const outcome = [
+    "Workboard card completed.",
+    "Workboard card blocked.",
+    `Workboard card moved to ${card.status}.`,
+  ].includes(message ?? "")
+    ? undefined
+    : message;
   if (card.status === "blocked") {
     return {
       state: "waiting" as const,
@@ -142,7 +156,7 @@ function taskLine(card: WorkboardCard, follow: WorkboardFollow, stillOpen: numbe
 
 export function createWorkboardFollowUps(params: {
   store: WorkboardStore;
-  runtime: () => Pick<OpenClawPluginApi["runtime"], "system" | "gateway">;
+  runtime: () => Pick<OpenClawPluginApi["runtime"], "agent" | "config" | "system" | "gateway">;
 }) {
   const { store } = params;
   const state = sharedState();
@@ -188,6 +202,17 @@ export function createWorkboardFollowUps(params: {
     await patchFollow(card.id, follow.startedAt, (current) =>
       recorded ? { ...current, line } : null,
     );
+  };
+
+  const seenByPerson = async (follow: WorkboardFollow) => {
+    const { agent, config } = params.runtime();
+    const { agentId, sessionKey, sessionId } = follow;
+    const entry = await agent.session.getSessionEntryAsync({
+      agentId,
+      sessionKey,
+      storePath: agent.session.resolveStorePath(config.current().session?.store, { agentId }),
+    });
+    return entry?.sessionId === sessionId && entry.task?.state === "done" && entry.task.seen;
   };
 
   /** Apply a card change now; the waiting session closing its own card ends the follow-up. */
@@ -343,6 +368,7 @@ export function createWorkboardFollowUps(params: {
         }
         const decision = decideWorkboardFollow({
           follow,
+          ...(current.status === "done" ? { seen: await seenByPerson(follow) } : {}),
           ...(isClosed(current) ? { closedAt: current.updatedAt } : {}),
           now,
           followerActivityAt: follower.lastActivityAt,

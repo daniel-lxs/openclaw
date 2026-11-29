@@ -2,6 +2,12 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createPluginRuntimeMock } from "openclaw/plugin-sdk/plugin-test-runtime";
+import {
+  getSessionEntryAsync,
+  resolveStorePath,
+  upsertSessionEntry,
+} from "openclaw/plugin-sdk/session-store-runtime";
+import { withStateDirEnv } from "openclaw/plugin-sdk/test-env";
 import { expect, it, vi } from "vitest";
 import type { OpenClawPluginApi } from "../api.js";
 import { createWorkboardFollowUps } from "./follow-up.js";
@@ -26,12 +32,14 @@ async function setup() {
   );
   const runtime = {
     system,
+    agent: { session: { getSessionEntryAsync, resolveStorePath } },
+    config: { current: () => ({}) },
     gateway: {
       readSessionFacts: async ({ sessionKeys }: { sessionKeys: readonly string[] }) => ({
         sessions: sessionKeys.flatMap((key) => sessions.get(key) ?? []),
       }),
     },
-  } as unknown as Pick<OpenClawPluginApi["runtime"], "system" | "gateway">;
+  } as unknown as Pick<OpenClawPluginApi["runtime"], "agent" | "config" | "system" | "gateway">;
   const start = () => {
     const followUps = createWorkboardFollowUps({ store, runtime: () => runtime });
     void followUps.service.start({
@@ -145,4 +153,76 @@ it("checks the worker's receipt without a model turn and drops it on closure", a
     workerKey,
     coordinator.sessionKey,
   ]);
+});
+
+it.each([
+  { seen: true, wakeCount: 0 },
+  { seen: false, wakeCount: 1 },
+])(
+  "after a restart, a worker-closed card with seen=$seen wakes $wakeCount time(s)",
+  async ({ seen, wakeCount }) => {
+    await withStateDirEnv("workboard-seen-", async () => {
+      const { store, sessions, start, followUps, tool, wakes } = await setup();
+      const card = await store.create({ title: "Compatibility run" });
+      await tool(coordinator, "workboard_follow").execute("follow", {
+        id: card.id,
+        workerSessionKey: workerKey,
+      });
+      const worker = { agentId: "worker", sessionKey: workerKey, sessionId: "worker-1" };
+      await tool(worker, "workboard_move").execute("close", { id: card.id, status: "done" });
+      const startedAt = Date.now();
+      sessions.get(coordinator.sessionKey)!.lastActivityAt = startedAt + MINUTE;
+      sessions.get(workerKey)!.lastActivityAt = startedAt + 2 * MINUTE;
+      await upsertSessionEntry({
+        agentId: coordinator.agentId,
+        sessionKey: coordinator.sessionKey,
+        storePath: resolveStorePath(undefined, { agentId: coordinator.agentId }),
+        entry: {
+          sessionId: coordinator.sessionId,
+          updatedAt: startedAt,
+          task: {
+            state: "done",
+            line: "Compatibility run is done. Ready for you.",
+            revision: 10,
+            updatedAt: startedAt,
+            runId: "host:session-task",
+            ...(seen ? { seen: true } : {}),
+          },
+        },
+      });
+
+      followUps.service.stop();
+      await start().sweep(startedAt + 5 * MINUTE);
+      expect(wakes()).toHaveLength(wakeCount);
+      if (seen) {
+        expect((await store.get(card.id))?.metadata?.automation?.follow).toBeUndefined();
+      }
+    });
+  },
+);
+
+it("does not quote the store's own filler message as the result", async () => {
+  const { store, followUps, tool, lines } = await setup();
+  const card = await store.create({ title: "Compatibility run" });
+  await tool(coordinator, "workboard_follow").execute("follow", {
+    id: card.id,
+    workerSessionKey: workerKey,
+  });
+  await store.update(card.id, {
+    execution: {
+      id: "run-1",
+      kind: "agent-session",
+      mode: "autonomous",
+      status: "running",
+      sessionKey: workerKey,
+      startedAt: 1,
+      updatedAt: 1,
+    },
+  });
+  await store.update(card.id, { status: "done" });
+  await followUps.sweep();
+  expect(lines().at(-1)).toEqual({
+    state: "done",
+    line: '"Compatibility run" is done. Ready for you.',
+  });
 });

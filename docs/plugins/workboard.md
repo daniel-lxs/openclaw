@@ -539,7 +539,8 @@ and sets the coordinator's task line. It then wakes the coordinator once when:
 - the card is still open at the deadline (`deadlineMinutes`, default 60)
 
 The worker's reply normally reaches the coordinator first, which makes the
-silence wake unnecessary. Closing the card cancels the follow-up, and the
+silence wake unnecessary. A `done` card whose task you marked **seen** ends the
+follow-up without a wake. Closing the card cancels the follow-up, and the
 follow-up survives a Gateway restart. The check runs once a minute. A card that
 reaches `done` or `blocked` updates the coordinator's task line.
 
