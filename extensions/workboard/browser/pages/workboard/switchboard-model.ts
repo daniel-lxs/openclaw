@@ -77,12 +77,15 @@ export function buildSwitchboard(
       card.sessionKey,
       card.execution?.sessionKey,
       automation?.follow?.workerSessionKey,
+      automation?.assignment?.workerSessionKey,
+      // A replaced or failed worker is still this card's work, not a second item.
+      ...(card.metadata?.attempts?.map((attempt) => attempt.sessionKey) ?? []),
     ]) {
       if (key) {
         covered.add(key);
       }
     }
-    const orchestrator = automation?.report?.by.sessionKey;
+    const orchestrator = automation?.report?.by.sessionKey ?? automation?.assignment?.sessionKey;
     if (orchestrator) {
       orchestrators.add(orchestrator);
     }

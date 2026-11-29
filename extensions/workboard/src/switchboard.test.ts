@@ -159,6 +159,50 @@ describe("Switchboard view", () => {
     expect(await column()).toEqual(["done"]);
   });
 
+  it("counts every recorded worker of a managed card as its worker", async () => {
+    const coordinator = "agent:main:main";
+    const first = "agent:worker:first";
+    const second = "agent:worker:second";
+    const managed = card("managed", {
+      sessionKey: second,
+      metadata: {
+        attempts: [{ id: "1", status: "failed", startedAt: 1, sessionKey: first, runId: "r1" }],
+        automation: {
+          assignment: {
+            sessionKey: coordinator,
+            sessionId: "s",
+            agentId: "main",
+            workerSessionKey: second,
+          },
+        },
+      },
+    });
+    const rows = [coordinator, first, second].map((key) => ({
+      key,
+      task: { state: "done", line: "Ready.", revision: 1, updatedAt: 1 },
+    }));
+    const { columns } = buildSwitchboard([managed], rows as never, []);
+    expect(
+      Object.values(columns)
+        .flat()
+        .map((entry) => entry.key),
+    ).toEqual(["card:managed"]);
+
+    const store = {
+      updateReport: async (_id: string, next: (c: WorkboardCard) => unknown) => next(managed),
+    };
+    for (const sessionKey of [first, second]) {
+      await expect(
+        reportWorkboardCard({
+          store: store as unknown as WorkboardStore,
+          id: "managed",
+          input: { verified: ["x"] },
+          caller: { sessionKey, agentId: "worker" },
+        }),
+      ).rejects.toThrow(/worker cannot report/);
+    }
+  });
+
   it("lands only the commit the person was shown, never by rebase", async () => {
     const target = card("land", {
       status: "done",

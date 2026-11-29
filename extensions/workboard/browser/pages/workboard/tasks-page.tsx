@@ -382,7 +382,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
       );
     const landable = () => openPulls().filter((pull) => !pull.blocker);
     const reading = () => access().write && prs().length > 0 && !pulls()[card().id];
-    const worker = () => card().execution?.sessionKey ?? card().sessionKey;
+    const worker = () => card().sessionKey ?? card().execution?.sessionKey;
     const finished = () => card().status === "done" || card().status === "review";
     const hasProof = () => {
       const proof = cardProof(card());

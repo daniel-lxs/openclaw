@@ -713,11 +713,14 @@ and who moves next. Put a question only the person can answer, or a decision to
 merge, ship or post, in `ask`, one line each. Before closing a card, open its
 proof with `workboard_attachment_read`, check it, and list the ids you checked in
 `verified`. Set `next` when the person has a step: `try` with a URL, or
-`merge_branch`. Give each worker that changes code its own git worktree and branch.
+`merge_branch`. `workboard_assign` already gives each worker that changes code its
+own worktree and branch.
 
 A yes to a merge, ship or post is not a new assignment, and its card is already
-reopened. Never create a card for it. Send that card's id to a worker and follow
-the same card. Close it as done only after you verify the result. If it fails,
+reopened. Never create a card for it. If the card has a worker, send the brief to
+that same key and call `workboard_follow` with the card's id. If it has none, call
+`workboard_assign` with `action: "start"` and that card's id. Name the checkout and
+branch to merge into. Close the card as done only after you verify the result. If it fails,
 block the card, set `line` to what failed, and `ask` what to do when there is a
 choice to make.
 ```

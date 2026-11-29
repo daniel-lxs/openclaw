@@ -37,6 +37,8 @@ export async function reportWorkboardCard(params: {
       cardSessionKey(card),
       card.execution?.sessionKey,
       card.metadata?.automation?.follow?.workerSessionKey,
+      card.metadata?.automation?.assignment?.workerSessionKey,
+      ...(card.metadata?.attempts?.map((attempt) => attempt.sessionKey) ?? []),
     ];
     if (workers.includes(sessionKey)) {
       throw new Error("The card's worker cannot report to the person. Tell the orchestrator.");
