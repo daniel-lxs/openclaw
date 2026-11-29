@@ -76,8 +76,10 @@ source URL counts only when none of those name one.
 ### What the orchestrator writes
 
 `workboard_report` sets a card's status line, asks, next step and verified proof
-ids. Answering an ask updates the status line, and saying yes to a merge or ship
-ask removes an earlier next step. The card's worker cannot call it, and once a session reports a card, other
+ids. Answering an ask updates the status line. Saying yes to a merge, ship or post
+ask, or pressing **Merge the branch**, reopens the same card and shows it under
+**In progress** until it is done again. A blocked card moves to **Needs you**.
+Saying yes to a merge or ship also removes an earlier next step. The card's worker cannot call it, and once a session reports a card, other
 sessions cannot. `workboard_attachment_read` returns a screenshot as an image so
 the orchestrator can look before it marks it verified. The mark is the
 orchestrator's statement; Workboard does not check that the file was opened.
@@ -711,6 +713,12 @@ merge, ship or post, in `ask`, one line each. Before closing a card, open its
 proof with `workboard_attachment_read`, check it, and list the ids you checked in
 `verified`. Set `next` when the person has a step: `try` with a URL, or
 `merge_branch`. Give each worker that changes code its own git worktree and branch.
+
+A yes to a merge, ship or post is not a new assignment, and its card is already
+reopened. Never create a card for it. Send that card's id to a worker and follow
+the same card. Close it as done only after you verify the result. If it fails,
+block the card, set `line` to what failed, and `ask` what to do when there is a
+choice to make.
 ```
 
 For the worker:

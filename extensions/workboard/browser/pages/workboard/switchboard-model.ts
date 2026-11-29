@@ -21,6 +21,10 @@ function columnFor(card: WorkboardCard): SwitchboardColumn | undefined {
     // While the orchestrator still follows it, the next move is not the person's.
     return follow ? "progress" : "needs";
   }
+  // An approved merge, ship or post stays in progress until the card is closed again.
+  if (card.metadata?.automation?.report?.acting && card.status !== "done") {
+    return "progress";
+  }
   if (card.status === "done" || (card.status === "review" && !follow)) {
     return "done";
   }

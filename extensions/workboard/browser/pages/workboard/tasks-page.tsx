@@ -24,6 +24,7 @@ import {
 } from "./switchboard-model.ts";
 
 const COLUMNS = ["needs", "progress", "done"] as const;
+const SAME_CARD = "This is not a new request: keep it on that card.";
 export const createTasksPage: ControlUiView = (container, initialContext) => {
   const host = initialContext.host;
   let context = initialContext;
@@ -281,7 +282,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
     act(key, t("workboard.tasks.answerSent"), async () => {
       await sendToOrchestrator(
         card,
-        `About "${card.title}": ${ask}\nMy answer: ${reply}`,
+        `About "${card.title}": ${ask}\nMy answer: ${reply}${accepted ? `\n${SAME_CARD}` : ""}`,
         `switchboard:${askId}:${reply}`,
       );
       await host.request("workboard.cards.answered", {
@@ -524,7 +525,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
                   void act(key(), t("workboard.tasks.mergeAsked"), async () => {
                     await sendToOrchestrator(
                       card(),
-                      `Merge the branch for "${card().title}".`,
+                      `Merge the branch for "${card().title}". ${SAME_CARD}`,
                       `switchboard:merge:${card().id}`,
                     );
                     await host.request("workboard.cards.answered", {

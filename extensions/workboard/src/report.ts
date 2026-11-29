@@ -78,9 +78,14 @@ export async function reportWorkboardCard(params: {
       ...(asks.length ? { asks } : {}),
       ...(step ? { next: step } : {}),
       ...(verified.length ? { verified } : {}),
+      ...(previous?.acting ? { acting: true as const } : {}),
     };
   });
 }
+
+/** Asks whose yes hands the orchestrator something to carry out. */
+const isGoAhead = (kind: WorkboardAskKind | undefined) =>
+  kind === "merge" || kind === "ship" || kind === "post";
 
 /** The person answered an ask, or used the next-step button when there is no ask id. */
 export async function recordWorkboardAnswer(params: {
@@ -90,23 +95,33 @@ export async function recordWorkboardAnswer(params: {
   answer: string;
   accepted: boolean;
 }): Promise<WorkboardCard> {
-  const { askId } = params;
-  return await params.store.updateReport(params.id, (card) => {
-    const report = card.metadata?.automation?.report;
-    if (!report) {
-      throw new Error("Nothing is waiting on an answer for this item.");
-    }
-    const asked = report.asks?.find((ask) => ask.id === askId);
-    const { next, asks: previous, ...rest } = report;
-    const asks = previous?.filter((ask) => ask.id !== askId);
-    // An approved merge or ship makes an earlier "merge the branch" offer stale.
-    const spent =
-      !askId || (params.accepted && (asked?.kind === "merge" || asked?.kind === "ship"));
-    return {
-      ...rest,
-      line: oneLine(`You answered "${params.answer}". The orchestrator moves next.`, 240),
-      ...(asks?.length ? { asks } : {}),
-      ...(next && !spent ? { next } : {}),
-    };
-  });
+  const { askId, accepted } = params;
+  const kindOf = (card: WorkboardCard) =>
+    card.metadata?.automation?.report?.asks?.find((ask) => ask.id === askId)?.kind;
+  const goesAhead = (card: WorkboardCard) => !askId || (accepted && isGoAhead(kindOf(card)));
+  return await params.store.updateReport(
+    params.id,
+    (card) => {
+      const report = card.metadata?.automation?.report;
+      if (!report) {
+        throw new Error("Nothing is waiting on an answer for this item.");
+      }
+      const { next, asks: previous, ...rest } = report;
+      const asks = previous?.filter((ask) => ask.id !== askId);
+      const declined = !accepted && isGoAhead(kindOf(card));
+      return {
+        ...rest,
+        line: oneLine(
+          `You answered "${params.answer}". ${declined ? "Nothing happens until you ask." : "The orchestrator moves next."}`,
+          240,
+        ),
+        ...(asks?.length ? { asks } : {}),
+        // An approved merge or ship makes an earlier "merge the branch" offer stale.
+        ...(next && !goesAhead(card) ? { next } : {}),
+        ...(goesAhead(card) ? { acting: true as const } : {}),
+      };
+    },
+    // A finished card cannot be handed to a worker, so the same card is reopened for the work.
+    (card) => (goesAhead(card) && card.status === "done" ? { status: "review" } : {}),
+  );
 }

@@ -378,6 +378,8 @@ export type WorkboardReport = {
   next?: { kind: "try"; url: string } | { kind: "merge_branch" };
   /** Ids of proof and attachments the orchestrator looked at itself. */
   verified?: string[];
+  /** The person said yes to work that has not finished yet. */
+  acting?: true;
 };
 
 export type WorkboardPullRequest = {

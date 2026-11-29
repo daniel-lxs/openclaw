@@ -114,10 +114,11 @@ export class WorkboardNotificationStore extends WorkboardWorkflowStore {
   async updateReport(
     id: string,
     next: (card: WorkboardCard) => WorkboardReport,
+    patch: (card: WorkboardCard) => Pick<WorkboardCardPatch, "status"> = () => ({}),
   ): Promise<WorkboardCard> {
     return await this.enqueueMutation(async () => {
       const card = await this.requireCard(id);
-      return await this.updateCard(card, {}, { automationReport: next(card) });
+      return await this.updateCard(card, patch(card), { automationReport: next(card) });
     });
   }
 
