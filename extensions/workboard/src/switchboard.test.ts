@@ -1,11 +1,15 @@
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { WorkboardCard } from "@openclaw/workboard-contract";
 import { workboardCardPullRequestUrls } from "@openclaw/workboard-contract";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { buildSwitchboard, cardProof } from "../browser/pages/workboard/switchboard-model.js";
 import { finishCardPullRequest } from "./pull-requests.js";
 import { recordWorkboardAnswer, reportWorkboardCard } from "./report.js";
 import type { WorkboardStore } from "./store.js";
 import { createWorkboardSqliteTestStore } from "./test/sqlite-store.js";
+import { createWorkboardTools } from "./tools.js";
 
 const URL = "https://github.com/acme/app/pull/7";
 const card = (id: string, patch: Partial<WorkboardCard> = {}): WorkboardCard => ({
@@ -201,6 +205,30 @@ describe("Switchboard view", () => {
         }),
       ).rejects.toThrow(/worker cannot report/);
     }
+  });
+
+  it("copies a screenshot from the worker's managed worktree", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "sb-home-"));
+    const worktree = await mkdtemp(path.join(tmpdir(), "sb-tree-"));
+    onTestFinished(() =>
+      Promise.all([home, worktree].map((dir) => rm(dir, { recursive: true }))).then(() => {}),
+    );
+    await writeFile(path.join(worktree, "test.log"), "ok 1");
+    const store = createWorkboardSqliteTestStore();
+    const created = await store.create({ title: "Fix" });
+    const proof = createWorkboardTools({
+      context: {
+        workspaceDir: await realpath(home),
+        sessionKey: "agent:worker:a",
+        agentId: "worker",
+      },
+      store,
+      worktreeDir: async () => await realpath(worktree),
+    }).find((tool) => tool.name === "workboard_proof")!;
+    await proof.execute("call", { id: created.id, status: "passed", artifactPath: "test.log" });
+    expect((await store.get(created.id))!.metadata!.attachments?.map((a) => a.fileName)).toEqual([
+      "test.log",
+    ]);
   });
 
   it("lands only the commit the person was shown, never by rebase", async () => {

@@ -68,7 +68,8 @@ the worker supplied it.
 ### Proof
 
 Workers attach proof with `workboard_proof`. A screenshot or log named in
-`artifactPath` is copied to the card if it is inside the worker's workspace.
+`artifactPath` is copied to the card if it is inside the worker's managed worktree
+or workspace.
 Large screenshots are reduced and long logs keep their end. A GitHub pull request
 URL in a proof, artifact or link gives the card a pull request row. The card's
 source URL counts only when none of those name one.

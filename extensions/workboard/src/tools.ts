@@ -294,6 +294,8 @@ export function createWorkboardTools(params: {
   context?: OpenClawPluginToolContext;
   store: WorkboardStore;
   followUps?: WorkboardFollowUps;
+  /** The caller's managed worktree, which its workspace directory does not include. */
+  worktreeDir?: () => Promise<string | undefined>;
 }): AnyAgentTool[] {
   const { store, followUps } = params;
   const ownerId = contextOwner(params.context);
@@ -448,7 +450,8 @@ export function createWorkboardTools(params: {
           return result;
         }
         try {
-          const copy = await readProofFile(params.context?.workspaceDir, file);
+          const worktree = params.context?.sandboxed ? undefined : await params.worktreeDir?.();
+          const copy = await readProofFile([worktree, params.context?.workspaceDir], file);
           const label = typeof record.label === "string" ? record.label : record.note;
           await store.addAttachment(
             id,

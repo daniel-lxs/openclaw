@@ -25,17 +25,20 @@ export const isProofFilePath = (file: string) => {
   return extension in MIME_TYPES || LOG_EXTENSIONS.has(extension);
 };
 
-/** Copy a screenshot or log out of the worker's workspace so it outlives the workspace. */
-export async function readProofFile(workspaceDir: string | undefined, file: string) {
-  if (!workspaceDir) {
+/** Copy a screenshot or log out of the worker's own folders so it outlives them. */
+export async function readProofFile(folders: Array<string | undefined>, file: string) {
+  const roots = folders.filter((folder): folder is string => Boolean(folder));
+  if (!roots[0]) {
     throw new Error("this session has no workspace directory");
   }
-  const target = path.resolve(workspaceDir, file);
-  if (!isPathInside(workspaceDir, target)) {
-    throw new Error(`save it inside your workspace: ${workspaceDir}`);
+  // A relative path means the folder the worker works in, which is listed first.
+  const target = path.resolve(roots[0], file);
+  const root = roots.find((folder) => isPathInside(folder, target));
+  if (!root) {
+    throw new Error(`save it inside your workspace: ${roots.join(" or ")}`);
   }
-  const workspace = await openRoot(workspaceDir);
-  const { buffer } = await workspace.read(path.relative(workspaceDir, target), {
+  const workspace = await openRoot(root);
+  const { buffer } = await workspace.read(path.relative(root, target), {
     hardlinks: "reject",
     symlinks: "reject",
     maxBytes: MAX_SOURCE_BYTES,
