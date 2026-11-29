@@ -299,12 +299,16 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
     pull: WorkboardPullRequest,
     action: "land" | "close",
   ) => {
-    const result = await host.request<{ outcome: "merged" | "closed" | "queued" }>(
-      "workboard.cards.finish",
-      { id: card.id, url: pull.url, action, head: pull.head },
-    );
-    pullReads.delete(card.id);
-    return result.outcome;
+    try {
+      const result = await host.request<{ outcome: "merged" | "closed" | "queued" }>(
+        "workboard.cards.finish",
+        { id: card.id, url: pull.url, action, head: pull.head },
+      );
+      return result.outcome;
+    } finally {
+      // A refusal usually means the pull request moved on, so it is read again either way.
+      pullReads.delete(card.id);
+    }
   };
 
   const land = (

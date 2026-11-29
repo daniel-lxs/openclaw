@@ -128,6 +128,37 @@ describe("Switchboard view", () => {
     expect(await column()).toEqual(["done"]);
   });
 
+  it("takes a failed merge out of Needs you once the person answers", async () => {
+    const store = createWorkboardSqliteTestStore();
+    const column = async () => {
+      const { columns } = buildSwitchboard(await store.list(), [], []);
+      return (["needs", "progress", "done"] as const).filter((name) => columns[name].length);
+    };
+    const created = await store.create({ title: "Sale price", status: "blocked" });
+    const answer = async (kind: "question" | "merge", accepted: boolean) => {
+      const asked = await reportWorkboardCard({
+        store,
+        id: created.id,
+        input: { ask: { kind, text: "What now?" } },
+        caller: { sessionKey: "agent:main:main", agentId: "main" },
+      });
+      return await recordWorkboardAnswer({
+        store,
+        id: created.id,
+        askId: asked.metadata!.automation!.report!.asks![0]!.id,
+        answer: "Keep the sale price",
+        accepted,
+      });
+    };
+
+    await answer("question", true);
+    expect(await column()).toEqual(["progress"]);
+
+    await store.move(created.id, "blocked", undefined);
+    await answer("merge", false);
+    expect(await column()).toEqual(["done"]);
+  });
+
   it("lands only the commit the person was shown, never by rebase", async () => {
     const target = card("land", {
       status: "done",

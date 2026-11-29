@@ -78,7 +78,8 @@ source URL counts only when none of those name one.
 `workboard_report` sets a card's status line, asks, next step and verified proof
 ids. Answering an ask updates the status line. Saying yes to a merge, ship or post
 ask, or pressing **Merge the branch**, reopens the same card and shows it under
-**In progress** until it is done again. A blocked card moves to **Needs you**.
+**In progress** until it is done again. A blocked card moves to **Needs you**, and
+answering its question reopens it the same way.
 Saying yes to a merge or ship also removes an earlier next step. The card's worker cannot call it, and once a session reports a card, other
 sessions cannot. `workboard_attachment_read` returns a screenshot as an image so
 the orchestrator can look before it marks it verified. The mark is the

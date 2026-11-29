@@ -1,0 +1,57 @@
+import "../../test/dom.setup.ts";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { workboardTestHost } from "../../test/host.setup.ts";
+import { createViewContext } from "../../test/host.ts";
+import { createTasksPage } from "./tasks-page.tsx";
+
+it("reads the pull request again after a refused Land", async () => {
+  const url = "https://github.com/acme/app/pull/7";
+  const card = {
+    id: "card",
+    title: "Returns note",
+    status: "done",
+    labels: [],
+    updatedAt: 1,
+    metadata: { proof: [{ id: "p", status: "passed", createdAt: 1, url }] },
+  };
+  let head = "old";
+  const replies: Record<string, (params?: { head?: string }) => unknown> = {
+    "workboard.cards.list": () => ({ cards: [card] }),
+    "sessions.list": () => ({ sessions: [] }),
+    "question.list": () => ({ questions: [] }),
+    "workboard.cards.pullRequests": () => ({
+      pullRequests: [
+        { url, title: "Note", state: "open", head, checks: { passed: 0, failed: 0, pending: 0 } },
+      ],
+    }),
+    "workboard.cards.finish": (params) => {
+      if (params?.head !== "new") {
+        head = "new";
+        throw new Error("The pull request changed since you looked.");
+      }
+      return { outcome: "merged", removed: true };
+    },
+  };
+  const fixture = workboardTestHost();
+  Object.assign(fixture.connection, { connected: true, canWrite: true, canAdmin: true });
+  const request = vi.fn(async (method: string, params?: { head?: string }) =>
+    replies[method]!(params),
+  );
+  fixture.host.request = request as typeof fixture.host.request;
+  const container = document.body.appendChild(document.createElement("div"));
+  const view = createTasksPage(container, createViewContext(fixture.host, {}));
+  onTestFinished(() => view?.dispose?.());
+  const land = () =>
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Land");
+  const finishes = () =>
+    request.mock.calls.filter(([method]) => method === "workboard.cards.finish");
+
+  await vi.waitFor(() => expect(land()).toBeDefined());
+  land()!.click();
+  await vi.waitFor(() => expect(container.textContent).toContain("changed since you looked"));
+  await vi.waitFor(() => {
+    expect(land()?.disabled).toBe(false);
+    land()!.click();
+    expect(finishes().at(-1)?.[1]).toMatchObject({ head: "new" });
+  });
+});

@@ -96,9 +96,14 @@ export async function recordWorkboardAnswer(params: {
   accepted: boolean;
 }): Promise<WorkboardCard> {
   const { askId, accepted } = params;
-  const kindOf = (card: WorkboardCard) =>
-    card.metadata?.automation?.report?.asks?.find((ask) => ask.id === askId)?.kind;
-  const goesAhead = (card: WorkboardCard) => !askId || (accepted && isGoAhead(kindOf(card)));
+  const read = (card: WorkboardCard) => {
+    const kind = card.metadata?.automation?.report?.asks?.find((ask) => ask.id === askId)?.kind;
+    const approved = !askId || (accepted && isGoAhead(kind));
+    const declined = !accepted && isGoAhead(kind);
+    // Answering why work is blocked hands it back, just as approving a step does.
+    const handedBack = approved || (card.status === "blocked" && kind === "question");
+    return { approved, declined, handedBack };
+  };
   return await params.store.updateReport(
     params.id,
     (card) => {
@@ -106,9 +111,9 @@ export async function recordWorkboardAnswer(params: {
       if (!report) {
         throw new Error("Nothing is waiting on an answer for this item.");
       }
-      const { next, asks: previous, ...rest } = report;
+      const { approved, declined, handedBack } = read(card);
+      const { next, asks: previous, acting, ...rest } = report;
       const asks = previous?.filter((ask) => ask.id !== askId);
-      const declined = !accepted && isGoAhead(kindOf(card));
       return {
         ...rest,
         line: oneLine(
@@ -117,11 +122,18 @@ export async function recordWorkboardAnswer(params: {
         ),
         ...(asks?.length ? { asks } : {}),
         // An approved merge or ship makes an earlier "merge the branch" offer stale.
-        ...(next && !goesAhead(card) ? { next } : {}),
-        ...(goesAhead(card) ? { acting: true as const } : {}),
+        ...(next && !approved ? { next } : {}),
+        ...(handedBack || (acting && !declined) ? { acting: true as const } : {}),
       };
     },
     // A finished card cannot be handed to a worker, so the same card is reopened for the work.
-    (card) => (goesAhead(card) && card.status === "done" ? { status: "review" } : {}),
+    // A blocked card whose question was answered no longer waits on the person either.
+    (card) => {
+      const { declined, handedBack } = read(card);
+      return (handedBack && (card.status === "done" || card.status === "blocked")) ||
+        (declined && card.status === "blocked")
+        ? { status: "review" }
+        : {};
+    },
   );
 }
