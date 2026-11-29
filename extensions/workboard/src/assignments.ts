@@ -30,7 +30,7 @@ export class WorkboardAssignments {
   owns(card: WorkboardCard, caller: WorkboardFollowCaller): boolean {
     const item = this.live.get(card.id);
     return (
-      !!item &&
+      item !== undefined &&
       item.coordinatorId === caller.sessionId &&
       item.coordinatorKey === caller.sessionKey &&
       item.grant.worker.sessionKey === cardSessionKey(card)
