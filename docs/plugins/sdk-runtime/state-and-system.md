@@ -95,7 +95,9 @@ keep the existing synchronous fallback.
     `recordSessionTask({ agentId, sessionKey, sessionId, task })` writes the
     session's current task line (`{ state, line }`) from a fact the plugin owns,
     without marking session activity. It returns `false` once that session id has
-    been reset or removed.
+    been reset or removed. Pass `displayNote` in place of `task` to annotate an
+    active or parked task. The displayed line fits the 240-character limit and
+    the original task text is preserved. Pass `null` to remove the annotation.
 
     Pass `{ toolsAllow }` as a third argument when the event is deferred work
     registered by a model: the resulting turn has no owner authority and may call

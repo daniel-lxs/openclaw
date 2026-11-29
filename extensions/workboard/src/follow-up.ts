@@ -4,6 +4,7 @@ import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { isPathInside, root as openRoot } from "openclaw/plugin-sdk/file-access-runtime";
 import { resolveGlobalSingleton } from "openclaw/plugin-sdk/global-singleton";
 import type { OpenClawPluginApi, OpenClawPluginService } from "../api.js";
+import { cardRunId, cardSessionKey } from "./store-card-helpers.js";
 import type { WorkboardStore } from "./store.js";
 
 const SWEEP_MS = 60_000;
@@ -16,7 +17,6 @@ const MAX_WATCH_BYTES = 64 * 1024;
 export const MAX_SESSION_KEY_LENGTH = 512;
 /** A running worker this long without a tool result or model reply is noted on the task line. */
 const QUIET_NOTE_MS = 3 * 60_000;
-const QUIET_NOTE = " · No tool result or model reply since ";
 /** Wake turns carry no owner authority and only what following up needs. */
 const WAKE_TOOLS = [
   "progress_card",
@@ -250,20 +250,17 @@ export function createWorkboardFollowUps(params: {
     if (!task || (task.state !== "active" && task.state !== "parked")) {
       return;
     }
-    const base = task.line.split(QUIET_NOTE)[0]!;
-    const since = Math.min(...quiet.map((entry) => entry.since));
     const note = quiet.length
-      ? `${QUIET_NOTE}${new Date(since).toISOString().slice(11, 16)} UTC: ${oneLine(quiet.map((entry) => `"${oneLine(entry.title, 40)}"`).join(", "), 90)}.`
-      : "";
-    const line = `${note ? oneLine(base, 240 - note.length) : base}${note}`;
-    if (line === task.line) {
+      ? `No tool result or model reply since ${new Date(Math.min(...quiet.map((entry) => entry.since))).toISOString().slice(11, 16)} UTC: ${oneLine(quiet.map((entry) => `"${oneLine(entry.title, 40)}"`).join(", "), 90)}.`
+      : null;
+    if (task.displayNote === (note ?? undefined)) {
       return;
     }
     await params.runtime().system.recordSessionTask({
       agentId: follow.agentId,
       sessionKey: follow.sessionKey,
       sessionId: follow.sessionId,
-      task: { state: task.state, line },
+      displayNote: note,
     });
   };
 
@@ -564,13 +561,19 @@ export function createWorkboardFollowUps(params: {
       const current = await store.get(cardId);
       const before = current?.metadata?.automation?.follow;
       // Closing a card drops its follow-up, so the linked session still counts.
-      const previous = before?.workerSessionKey ?? current?.sessionKey;
+      const previous = before?.workerSessionKey ?? (current && cardSessionKey(current));
       if (previous && previous !== input.workerSessionKey && previous !== sessionKey) {
         // Stopping a session needs authority this turn does not have, so keep one writer.
         const { sessions } = await params
           .runtime()
           .gateway.readSessionFacts({ sessionKeys: [previous] });
-        if (sessions.some((session) => session.run === "active")) {
+        const priorWorker = sessions.find((session) => session.key === previous);
+        if (!priorWorker) {
+          throw new Error(
+            `Workboard cannot verify whether ${previous} can still write. Ask the person to check that worker before assigning its work to someone else.`,
+          );
+        }
+        if (priorWorker.run === "active") {
           throw new Error(
             `${previous} is still running and can still write. Do not hand this card to another worker until that run ends. Wait, or ask the person to stop that session.`,
           );
@@ -588,9 +591,10 @@ export function createWorkboardFollowUps(params: {
           }
           const same = existing?.workerSessionKey === input.workerSessionKey;
           const watch = same ? existing.watch : undefined;
-          const quietWoke = same
-            ? existing.woke?.filter((entry) => entry.startsWith("quiet:"))
-            : [];
+          const quietWoke =
+            same && (!input.runId || input.runId === cardRunId(card))
+              ? existing.woke?.filter((entry) => entry.startsWith("quiet:"))
+              : [];
           return {
             sessionKey,
             sessionId,

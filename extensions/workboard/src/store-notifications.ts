@@ -28,9 +28,16 @@ export class WorkboardNotificationStore extends WorkboardWorkflowStore {
     return await this.enqueueMutation(async () => {
       const card = await this.requireCard(id);
       const follow = next(card);
-      return follow === undefined
-        ? card
-        : await this.updateCard(card, link, { automationFollow: follow });
+      if (follow === undefined) {
+        return card;
+      }
+      const previousWorker = cardSessionKey(card);
+      // A replacement is followed before its send. The prior run remains in the attempt history.
+      const patch =
+        previousWorker && link.sessionKey && previousWorker !== link.sessionKey
+          ? { runId: null, execution: null, ...link }
+          : link;
+      return await this.updateCard(card, patch, { automationFollow: follow });
     });
   }
 

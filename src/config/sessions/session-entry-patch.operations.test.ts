@@ -27,6 +27,7 @@ import { createSessionCompoundWorkerFixture as fixture } from "./session-compoun
 import { readSessionEntryInWorker } from "./session-entry-read-runtime.js";
 import { captureSessionEntrySourceAssertion } from "./session-entry-source-authority.js";
 import { SqliteSessionMutationConflictError } from "./session-mutation-conflict-error.js";
+import { presentSessionTask } from "./session-task.js";
 import type { SessionEntry } from "./types.js";
 
 const { getSessionEntryPatchDelivery } =
@@ -607,12 +608,28 @@ it("keeps the latest task through a stale wake, stale pickup, and same-turn infe
         { kind: "session-task", expected: { sessionId }, change },
         { preserveActivity: true, skipMaintenance: true },
       );
+    const authored = "Check the second release against the approved specifications. "
+      .repeat(4)
+      .slice(0, 240);
     await writeTask({
       kind: "line",
-      task: { state: "active", line: "Draft the cue sheet. The agent will check the times." },
+      task: { state: "active", line: authored },
       runId: "first",
       now: 100,
     });
+    const displayNote = "No tool result or model reply since 12:14 UTC.";
+    await writeTask({ kind: "display-note", note: displayNote });
+    const annotated = f.read()!.task!;
+    expect(annotated).toMatchObject({
+      line: authored,
+      runId: "first",
+      revision: 1,
+      updatedAt: 100,
+    });
+    expect(presentSessionTask(annotated).line).toContain(displayNote);
+    expect(presentSessionTask(annotated).line.length).toBeLessThanOrEqual(240);
+    await writeTask({ kind: "display-note", note: null });
+    expect(presentSessionTask(f.read()!.task!).line).toBe(authored);
     await writeTask({
       kind: "line",
       task: { state: "done", line: "The cue sheet is ready. Review the timing." },

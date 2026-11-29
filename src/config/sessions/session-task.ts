@@ -1,3 +1,4 @@
+import { truncateWithMarker } from "@openclaw/normalization-core/utf16-slice";
 import type {
   SessionTask,
   SessionTaskInput,
@@ -8,6 +9,8 @@ export const HOST_SESSION_TASK_RUN_ID = "host:session-task";
 export type StoredSessionTask = SessionTask & {
   runId: string;
   wakeRevision?: number;
+  /** Temporary annotation on the displayed line. The authored line stays intact. */
+  displayNote?: string;
 };
 
 export type SessionTaskChange =
@@ -20,6 +23,7 @@ export type SessionTaskChange =
       staleRevision?: number;
       wake?: boolean;
     }
+  | { kind: "display-note"; note: string | null }
   | { kind: "seen"; revision: number }
   | { kind: "wake"; revision: number; idleBefore: number };
 
@@ -45,6 +49,17 @@ export function projectSessionTask(
       ...(change.wake ? { wakeRevision: revision } : {}),
     };
   }
+  if (change.kind === "display-note") {
+    if (
+      !current ||
+      (current.state !== "active" && current.state !== "parked") ||
+      current.displayNote === (change.note ?? undefined)
+    ) {
+      return undefined;
+    }
+    const { displayNote: _previous, ...task } = current;
+    return change.note ? { ...task, displayNote: change.note } : task;
+  }
   if (current?.revision !== change.revision) {
     return undefined;
   }
@@ -63,6 +78,15 @@ export function projectSessionTask(
 }
 
 export function presentSessionTask(task: StoredSessionTask): SessionTask {
-  const { runId: _runId, wakeRevision: _wakeRevision, ...visible } = task;
-  return visible;
+  const { runId: _runId, wakeRevision: _wakeRevision, displayNote, ...visible } = task;
+  if (!displayNote) {
+    return visible;
+  }
+  const suffix = ` · ${displayNote}`;
+  const room = 240 - suffix.length;
+  const line =
+    room > 1
+      ? truncateWithMarker(visible.line, room, { marker: "…", reserve: 1, trimEnd: true }) + suffix
+      : displayNote;
+  return { ...visible, line };
 }

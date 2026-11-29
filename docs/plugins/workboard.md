@@ -552,7 +552,10 @@ A card cannot move to another worker while its current worker is running, so two
 workers do not write the same files. A coordinator turn cannot stop an
 independent session: that needs the owner, its creator, or its assigned human.
 Follow the new worker before sending it the brief, and send only if accepted. A
-send that is only queued behind a run is not visible to this check.
+send that is only queued behind a run is not visible to this check. If the
+previous session is unavailable, Workboard also refuses reassignment. Have the
+person verify that the old writer has stopped before moving its unfinished work
+to a new card.
 
 A worker waiting on an external result calls `workboard_follow` with
 `watchPath` (a file in its workspace) and `watchFor` (text that appears only once
