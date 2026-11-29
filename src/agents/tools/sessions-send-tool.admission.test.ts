@@ -20,7 +20,6 @@ import {
   createContext,
   createOperatorClient,
 } from "../../gateway/server-plugin-in-process-dispatch.test-support.js";
-import { readSessionSendDeliveryAdmission } from "../../gateway/session-send-delivery.js";
 import { drainSystemEvents, peekSystemEvents } from "../../infra/system-events.js";
 import { createSessionVisibilityChecker } from "../../plugin-sdk/session-visibility.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
@@ -51,10 +50,6 @@ import { attachActiveEmbeddedRun, detachActiveEmbeddedRun } from "../embedded-ag
 import { createEmbeddedRunHandle } from "../embedded-agent-runner/runs.test-support.js";
 import { withPreparedEmbeddedRunToolAuthority } from "../harness/tool-authority.runtime.js";
 import { createOpenClawTools } from "../openclaw-tools.js";
-import {
-  createSessionsSendTestCaller,
-  setSessionsSendTestActiveRun,
-} from "../openclaw-tools.sessions-steering.test-support.js";
 import "../test-helpers/fast-openclaw-tools-sessions.js";
 import {
   readFollowupRequest,
@@ -551,48 +546,6 @@ describe("sessions_send dispatch admission", () => {
         observeCapture.mockRestore();
         source.release();
       }
-    }
-  });
-
-  it("queues an unsupported durable steer once without injecting volatile guidance", async () => {
-    const context = createContext([], () => config);
-    const caller = createSessionsSendTestCaller(requesterSessionKey);
-    const queueMessage = vi.fn(async () => {});
-    const handle = createEmbeddedRunHandle({
-      guarded: true,
-      queueMessage,
-      supportsTranscriptCommitWait: false,
-    });
-    const close = await setSessionsSendTestActiveRun(
-      "target-session",
-      handle,
-      targetSessionKey,
-      requesterSessionKey,
-      config,
-    );
-    const callGateway = mockAgentGateway(async () => {
-      expect(
-        readSessionSendDeliveryAdmission({ ...targetIdentity, runId })?.delivery,
-      ).toMatchObject({
-        source: { sessionKey: requesterSessionKey, sessionId: "requester-session" },
-        target: { sessionKey: targetSessionKey, sessionId: "target-session" },
-      });
-      return { runId, status: "accepted" };
-    });
-    try {
-      const result = await withGatewayToolCallerIdentity(
-        {
-          ...caller,
-          gatewayContextResolver: () => context,
-          receiptAuthority: () => true,
-        },
-        () => execute(createTool({ callGateway }), "durable-steer-fallback", { mode: "steer" }),
-      );
-      expect(result.details).toMatchObject({ status: "accepted", targetDisposition: "queued" });
-      expect(queueMessage).not.toHaveBeenCalled();
-      expect(requestParams(callGateway, "agent")).toHaveLength(1);
-    } finally {
-      await close();
     }
   });
 
