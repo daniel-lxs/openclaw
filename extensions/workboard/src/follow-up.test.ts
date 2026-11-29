@@ -1,80 +1,11 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createPluginRuntimeMock } from "openclaw/plugin-sdk/plugin-test-runtime";
-import {
-  getSessionEntryAsync,
-  resolveStorePath,
-  upsertSessionEntry,
-} from "openclaw/plugin-sdk/session-store-runtime";
+import { resolveStorePath, upsertSessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
 import { withStateDirEnv } from "openclaw/plugin-sdk/test-env";
 import { expect, it, vi } from "vitest";
-import type { OpenClawPluginApi } from "../api.js";
-import { createWorkboardFollowUps } from "./follow-up.js";
 import { workboardCardMatchesLifecycleLink } from "./session-link.js";
-import { createWorkboardSqliteTestStore } from "./test/sqlite-store.js";
-import { createWorkboardTools } from "./tools.js";
-
-const MINUTE = 60_000;
-const coordinator = { agentId: "main", sessionKey: "agent:main:origin", sessionId: "origin-1" };
-const workerKey = "agent:worker:job";
-
-async function setup(
-  createWorkerAssignment?: OpenClawPluginApi["runtime"]["gateway"]["createWorkerAssignment"],
-) {
-  const store = createWorkboardSqliteTestStore();
-  const { system, events } = createPluginRuntimeMock();
-  const sessions = new Map(
-    [
-      [coordinator.sessionKey, coordinator.sessionId],
-      [workerKey, "worker-1"],
-    ].map(([key, sessionId]) => [
-      key!,
-      { key: key!, sessionId: sessionId!, run: "idle", lastActivityAt: 0, archived: false },
-    ]),
-  );
-  const runtime = {
-    system,
-    events,
-    agent: { session: { getSessionEntryAsync, resolveStorePath } },
-    config: { current: () => ({}) },
-    gateway: {
-      createWorkerAssignment,
-      readSessionFacts: async ({ sessionKeys }: { sessionKeys: readonly string[] }) => ({
-        sessions: sessionKeys.flatMap((key) => sessions.get(key) ?? []),
-      }),
-    },
-  } as unknown as Pick<
-    OpenClawPluginApi["runtime"],
-    "agent" | "config" | "system" | "gateway" | "events"
-  >;
-  const start = () => {
-    const followUps = createWorkboardFollowUps({ store, runtime: () => runtime });
-    void followUps.service.start({
-      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-    } as never);
-    return followUps;
-  };
-  const followUps = start();
-  const tool = (context: typeof coordinator & { workspaceDir?: string }, name: string) =>
-    createWorkboardTools({ store, followUps, context }).find((entry) => entry.name === name)!;
-  const lines = () =>
-    vi
-      .mocked(system.recordSessionTask)
-      .mock.calls.flatMap(([call]) => ("task" in call ? [call.task] : []));
-  const wakes = () => vi.mocked(system.enqueueSessionEvent).mock.calls;
-  return {
-    store,
-    system,
-    sessions,
-    start,
-    followUps,
-    tool,
-    lines,
-    wakes,
-    onAgentEvent: vi.mocked(events.onAgentEvent),
-  };
-}
+import { setup, MINUTE, coordinator, workerKey } from "./test/follow-ups.js";
 
 it("tracks a queued retry and its stopped predecessor as distinct physical attempts", async () => {
   const worker = { sessionKey: workerKey, sessionId: "worker-1" };
@@ -569,7 +500,7 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
       data: { phase, executionSettled },
       sessionKey: workerKey,
     });
-  for (const source of ["peer", "reported", "queued", "independent"]) {
+  for (const source of ["peer", "silent-peer", "reported", "queued", "independent"]) {
     const card = await store.create({ title: source });
     await tool(coordinator, "workboard_follow").execute("follow", {
       id: card.id,
@@ -580,7 +511,7 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
       sessionKey: workerKey,
       sessionId: "worker-1",
       runId: source,
-      ...(source === "peer"
+      ...(source.endsWith("peer")
         ? {
             inputProvenance: {
               kind: "inter_session" as const,
@@ -607,8 +538,8 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
       });
     }
     lifecycle(source, source === "independent" ? "error" : "end", true);
-    if (source === "reported" || source === "queued" || source === "peer") {
-      if (source === "peer") {
+    if (source === "reported" || source === "queued" || source.endsWith("peer")) {
+      if (source.endsWith("peer")) {
         followUps.observePeerReply({
           ...coordinator,
           runId: `report-${source}`,
@@ -630,10 +561,22 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
         data: {
           phase: "end",
           executionSettled: true,
-          terminalReply: { disposition: source === "queued" ? "silent" : "visible" },
+          terminalReply: {
+            disposition: source === "queued" || source === "silent-peer" ? "silent" : "visible",
+          },
         },
       });
-      if (source !== "queued") {
+      if (source === "silent-peer") {
+        await vi.waitFor(async () =>
+          expect((await store.get(card.id))?.metadata?.automation?.follow?.result).toMatchObject({
+            workerRunId: source,
+            recovery: "deferred",
+          }),
+        );
+        expect((await store.get(card.id))?.metadata?.automation?.follow?.result?.reported).not.toBe(
+          true,
+        );
+      } else if (source !== "queued") {
         await vi.waitFor(async () =>
           expect((await store.get(card.id))?.metadata?.automation?.follow?.result?.reported).toBe(
             true,
@@ -659,170 +602,5 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
   // Checking only a finished worker must leave its still-running sibling's silence clock intact.
   await followUps.sweep(progressAt + 11 * MINUTE);
   expect(wakes().filter(([notice]) => notice.includes(quietCard.id))).toHaveLength(1);
-  followUps.service.stop();
-});
-
-it("remembers the delivered card result across a silent worker echo and a restart", async () => {
-  const { store, sessions, followUps, start, tool, onAgentEvent, wakes } = await setup();
-  const { id } = await store.create({ title: "Verify the offline site" });
-  await tool(coordinator, "workboard_follow").execute("follow", {
-    id,
-    workerSessionKey: workerKey,
-  });
-  const worker = {
-    runId: "produce-result",
-    agentId: "worker",
-    sessionKey: workerKey,
-    sessionId: "worker-1",
-  };
-  await tool(worker, "workboard_move").execute("done", { id, status: "done" });
-  const report = { ...coordinator, runId: "handoff" };
-  await followUps.observePeerSend(worker.runId, "followup", {
-    details: { status: "accepted", runId: report.runId, sessionKey: coordinator.sessionKey },
-  });
-  await tool(report, "workboard_read").execute("review", { id });
-  const at = Date.now() + 1000;
-  onAgentEvent.mock.calls.at(-1)![0]({
-    runId: report.runId,
-    sessionKey: coordinator.sessionKey,
-    sessionId: coordinator.sessionId,
-    seq: 1,
-    ts: at,
-    stream: "lifecycle",
-    data: {
-      phase: "end",
-      executionSettled: true,
-      terminalReply: { disposition: "visible", text: "The offline site passed." },
-    },
-  });
-  sessions.get(coordinator.sessionKey)!.lastActivityAt = at;
-  sessions.get(workerKey)!.lastActivityAt = at + 5000;
-  await followUps.sweep(at + 3 * MINUTE);
-  expect(wakes()).toHaveLength(0);
-  followUps.service.stop();
-  const restarted = start();
-  try {
-    await restarted.sweep(at + 5 * MINUTE);
-    expect(wakes()).toHaveLength(0);
-    await store.addComment(id, { body: "The latest verification found a broken link." });
-    // Merely opening this new revision and answering an unrelated turn acknowledges nothing.
-    const unrelated = { ...coordinator, runId: "unrelated" };
-    await tool(unrelated, "workboard_read").execute("inspect", { id });
-    onAgentEvent.mock.calls.at(-1)![0]({
-      runId: unrelated.runId,
-      sessionKey: coordinator.sessionKey,
-      ts: at + 6 * MINUTE,
-      seq: 1,
-      stream: "lifecycle",
-      data: {
-        phase: "end",
-        executionSettled: true,
-        terminalReply: { disposition: "visible", text: "Here is the separate status." },
-      },
-    });
-    await restarted.sweep(at + 7 * MINUTE);
-    expect(wakes()).toHaveLength(1);
-  } finally {
-    restarted.service.stop();
-  }
-});
-
-it("reports sibling closures once as an explicit batch and leaves a revised result unheard", async () => {
-  const { store, sessions, tool, followUps, system, wakes } = await setup();
-  const now = Date.now() + 100_000;
-  const cards = await Promise.all(
-    ["Venues", "Programme", "Tickets"].map((title) => store.create({ title })),
-  );
-  for (const [index, card] of cards.entries()) {
-    const key = `agent:worker:batch-${index}`;
-    const actor = {
-      agentId: "worker",
-      sessionKey: key,
-      sessionId: `worker-${index}`,
-      runId: `producer-${index}`,
-    };
-    sessions.set(key, {
-      key,
-      sessionId: actor.sessionId,
-      run: "idle",
-      archived: false,
-      lastActivityAt: now - (index ? 5_000 : 90_000),
-    });
-    await tool(coordinator, "workboard_follow").execute("follow", {
-      id: card.id,
-      workerSessionKey: key,
-    });
-    await store.addComment(card.id, { body: `Verified ${card.title} in the integrated site.` });
-    await tool(actor, "workboard_move").execute("done", { id: card.id, status: "done" });
-  }
-  const done = Promise.withResolvers<{
-    status: "completed";
-    executionStarted: true;
-    delivered: true;
-    summary: string;
-  }>();
-  const cancelled = Promise.withResolvers<{
-    status: "cancelled";
-    executionStarted: false;
-    delivered: false;
-  }>();
-  const cancel = vi.fn(() => {
-    cancelled.resolve({ status: "cancelled", executionStarted: false, delivered: false });
-    return true;
-  });
-  vi.mocked(system.enqueueSessionEvent)
-    .mockReturnValueOnce({
-      id: "queued-batch",
-      accepted: Promise.resolve({ ok: true }),
-      cancel,
-      settled: cancelled.promise,
-    })
-    .mockReturnValueOnce({
-      id: "batch",
-      accepted: Promise.resolve({ ok: true }),
-      cancel: () => false,
-      settled: done.promise,
-    });
-  await followUps.sweep(now);
-  expect(wakes()).toHaveLength(1);
-  for (const card of cards) {
-    expect(wakes()[0]?.[0]).toContain(card.id);
-  }
-  for (const card of cards) {
-    expect(wakes()[0]?.[0]).toContain(`Verified ${card.title}`);
-  }
-  await followUps.observePeerSend("producer-0", "followup", {
-    details: {
-      sessionKey: coordinator.sessionKey,
-      runId: "venues-report",
-      status: "ok",
-      reply: "Venues verified.",
-    },
-  });
-  expect(cancel).toHaveBeenCalledOnce();
-  await vi.waitFor(async () => {
-    await followUps.sweep(now + MINUTE);
-    expect(wakes()).toHaveLength(2);
-  });
-  expect(wakes()[1]?.[0]).not.toContain(cards[0]!.id);
-  expect(wakes()[1]?.[0]).toContain(cards[1]!.id);
-  expect(wakes()[1]?.[0]).toContain(cards[2]!.id);
-  await store.addComment(cards[2]!.id, { body: "A new Tickets result arrived." });
-  done.resolve({
-    status: "completed",
-    executionStarted: true,
-    delivered: true,
-    summary: "Delivered the two remaining results.",
-  });
-  await vi.waitFor(async () =>
-    expect((await store.get(cards[1]!.id))?.metadata?.automation?.follow?.result?.reported).toBe(
-      true,
-    ),
-  );
-  await followUps.sweep(now + 2 * MINUTE);
-  expect(wakes()).toHaveLength(3);
-  expect(wakes()[2]?.[0]).toContain(cards[2]!.id);
-  expect(wakes()[2]?.[0]).not.toContain(cards[0]!.id);
-  expect(wakes()[2]?.[0]).not.toContain(cards[1]!.id);
   followUps.service.stop();
 });

@@ -330,7 +330,13 @@ export type WorkboardFollow = {
   /** Wake reasons already delivered, so a restart does not repeat them. */
   woke?: string[];
   /** Identity of the closed result, its producing worker run, and confirmed coordinator handoff. */
-  result?: { revision: string; workerRunId?: string; reported?: true };
+  result?: {
+    revision: string;
+    workerRunId?: string;
+    reported?: true;
+    /** An exact terminal handback answered silently, or an undelivered final, may join a separate due notice. */
+    recovery?: "deferred";
+  };
   /** Card state last written to the waiting session's task line. */
   line?: "handoff" | "blocked" | "done";
 };

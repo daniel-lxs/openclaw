@@ -79,6 +79,7 @@ const eventLabelKeys: Record<WorkboardEvent["kind"], string> = {
   heartbeat: "workboard.eventHeartbeat",
   execution_updated: "workboard.eventExecutionUpdated",
   attempt_started: "workboard.eventAttemptStarted",
+  attempt_accepted: "workboard.eventAttemptAccepted",
   attempt_updated: "workboard.eventAttemptUpdated",
   comment_added: "workboard.eventCommentAdded",
   link_added: "workboard.eventLinkAdded",

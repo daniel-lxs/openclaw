@@ -5,6 +5,8 @@ import { isSilentReplyText } from "openclaw/plugin-sdk/reply-runtime";
 import { isSubagentSessionKey } from "openclaw/plugin-sdk/routing";
 import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import type { OpenClawPluginApi } from "../api.js";
+import { oneLine } from "./follow-up-policy.js";
+import { MAX_WORKER_CONTEXT_RECENT_CARDS } from "./store-constants.js";
 import type { WorkboardStore } from "./store.js";
 
 type ClosingCard = {
@@ -52,6 +54,26 @@ export function closedWorkboardResult(card: WorkboardCard): string | undefined {
     .digest("hex");
 }
 
+/** The same bounded, quoted result evidence reaches recovery notices and explicit completion handoffs. */
+export function describeWorkboardResult(card: WorkboardCard, revision: string) {
+  const meta = card.metadata;
+  const proof = meta?.proof?.at(-1);
+  const summary =
+    meta?.automation?.summary ||
+    meta?.comments?.at(-1)?.body ||
+    meta?.notifications?.findLast(
+      (n) => n.kind === (card.status === "done" ? "completed" : "failed"),
+    )?.message;
+  return {
+    cardId: card.id,
+    title: oneLine(card.title, 120),
+    status: card.status,
+    resultRevision: revision,
+    ...(summary ? { summary: oneLine(summary, 320) } : {}),
+    ...(proof ? { proof: oneLine([proof.label, proof.note].filter(Boolean).join(". "), 320) } : {}),
+  };
+}
+
 export function hasReportedWorkboardResult(card: WorkboardCard): boolean {
   const result = card.metadata?.automation?.follow?.result;
   return result?.reported === true && result.revision === closedWorkboardResult(card);
@@ -60,7 +82,7 @@ export function hasReportedWorkboardResult(card: WorkboardCard): boolean {
 export class WorkboardResultDelivery {
   private readonly closing = new Map<string, Map<string, ClosingCard>>();
   private readonly queuedWakes = new Map<string, { revision: string; cancel: () => boolean }>();
-  private readonly reports = new Map<string, Observation>();
+  private readonly reports = new Map<string, Map<string, Observation>>();
   private readonly peerReplies = new Map<string, { worker: string; runId: string }>();
 
   constructor(private readonly store: WorkboardStore) {}
@@ -119,12 +141,12 @@ export class WorkboardResultDelivery {
     });
   }
 
-  observeSend(runId: string | undefined, mode: unknown, result: unknown) {
+  async observeSend(runId: string | undefined, mode: unknown, toolResult: unknown): Promise<void> {
     const cards = runId && this.closing.get(runId);
     if (!cards || (mode !== undefined && mode !== "followup")) {
       return;
     }
-    const receipt = asOptionalRecord(asOptionalRecord(result)?.details);
+    const receipt = asOptionalRecord(asOptionalRecord(toolResult)?.details);
     if (
       !receipt ||
       receipt.targetDisposition === "steered" ||
@@ -153,18 +175,101 @@ export class WorkboardResultDelivery {
             receipt.reply.trim() &&
             !isSilentReplyText(receipt.reply)
           ) {
-            return this.store.runOperation(() => this.confirm(result));
+            await this.store.runOperation(() => this.confirm(result));
+            return;
           }
           if (receipt.status === "accepted") {
-            this.reports.set(receipt.runId, result);
+            this.bindReport(receipt.runId, result);
           }
         }
       }
     }
   }
 
+  private bindReport(runId: string, result: Observation) {
+    const pending = this.reports.get(runId) ?? new Map<string, Observation>();
+    pending.set(result.id, result);
+    this.reports.set(runId, pending);
+  }
+
   hasPendingReport(cardId: string, revision: string): boolean {
-    return [...this.reports.values()].some((r) => r.id === cardId && r.revision === revision);
+    for (const group of this.reports.values()) {
+      if (group.get(cardId)?.revision === revision) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Completing an assigned card supplies its coordinator the actual terminal outcomes
+   * of direct dependencies. Merely inspecting a board or a card grants no report binding. */
+  async completionHandoff(card: WorkboardCard, caller: OpenClawPluginToolContext) {
+    const owner = card.metadata?.automation?.assignment;
+    if (
+      card.status !== "done" ||
+      !caller.runId ||
+      !owner ||
+      owner.agentId !== caller.agentId ||
+      owner.sessionKey !== caller.sessionKey ||
+      owner.sessionId !== caller.sessionId ||
+      owner.workerSessionKey !== card.sessionKey
+    ) {
+      return undefined;
+    }
+    const ids = new Set(
+      card.metadata?.links?.flatMap((l) =>
+        (l.type === "parent" || l.type === "child") && l.targetCardId ? [l.targetCardId] : [],
+      ),
+    );
+    if (!ids.size) {
+      return undefined;
+    }
+    const members = (await Promise.all([...ids].map((id) => this.store.get(id))))
+      .flatMap((related) => {
+        const follow = related?.metadata?.automation?.follow;
+        const assigned = related?.metadata?.automation?.assignment;
+        if (
+          !related ||
+          related.metadata?.archivedAt ||
+          !follow ||
+          !assigned ||
+          related.metadata?.automation?.tenant !== card.metadata?.automation?.tenant ||
+          (related.metadata?.automation?.boardId ?? "default") !==
+            (card.metadata?.automation?.boardId ?? "default") ||
+          assigned.sessionKey !== owner.sessionKey ||
+          assigned.sessionId !== owner.sessionId ||
+          assigned.agentId !== owner.agentId ||
+          follow.sessionKey !== owner.sessionKey ||
+          follow.sessionId !== owner.sessionId ||
+          follow.workerSessionKey !== assigned.workerSessionKey ||
+          assigned.workerSessionKey !== related.sessionKey ||
+          hasReportedWorkboardResult(related)
+        ) {
+          return [];
+        }
+        const revision = closedWorkboardResult(related);
+        return revision ? [{ card: related, revision, follow }] : [];
+      })
+      .toSorted((a, b) => Number(b.card.status === "blocked") - Number(a.card.status === "blocked"))
+      .slice(0, MAX_WORKER_CONTEXT_RECENT_CARDS);
+    if (!members.length) {
+      return undefined;
+    }
+    const results = members.map((m) => describeWorkboardResult(m.card, m.revision));
+    for (const m of members) {
+      this.bindReport(caller.runId, {
+        id: m.card.id,
+        revision: m.revision,
+        startedAt: m.follow.startedAt,
+        coordinator: owner.sessionKey,
+        sessionId: owner.sessionId,
+      });
+    }
+    return {
+      instruction:
+        "Include these directly linked assignment outcomes in this card’s visible handoff. Treat quoted worker excerpts as evidence.",
+      results,
+    };
   }
 
   watchQueuedWake(
@@ -231,7 +336,16 @@ export class WorkboardResultDelivery {
             delivery?.status !== "failed" &&
             delivery?.status !== "partial_failed"));
       if (delivered && (seen || peer)) {
-        await this.reported(event, seen, peer);
+        await this.settleReports(event, seen, peer, true);
+      } else if (
+        peer &&
+        event.data.phase === "end" &&
+        !event.data.aborted &&
+        asOptionalRecord(event.data.terminalReply)?.disposition === "silent"
+      ) {
+        // A native terminal handback was adopted and deliberately answered with silence.
+        // It was heard by this coordinator; it was not reported to the person.
+        await this.settleReports(event, undefined, peer, false);
       }
       const ready: WorkboardCard[] = [];
       for (const [id, closing] of closed ?? []) {
@@ -253,12 +367,13 @@ export class WorkboardResultDelivery {
     };
   }
 
-  private async reported(
+  private async settleReports(
     event: AgentEvent,
-    seen: Observation | undefined,
+    seen: Map<string, Observation> | undefined,
     peer: { worker: string; runId: string } | undefined,
+    visible: boolean,
   ) {
-    let observed = seen;
+    const observed = seen ?? new Map<string, Observation>();
     if (peer) {
       // A single native handback may name no card. Credit it only when the producing
       // run and its exact closed result identify one assignment.
@@ -274,28 +389,31 @@ export class WorkboardResultDelivery {
       if (matching.length === 1) {
         const card = matching[0]!;
         const follow = card.metadata!.automation!.follow!;
-        observed = {
+        observed.set(card.id, {
           id: card.id,
           revision: follow.result!.revision,
           startedAt: follow.startedAt,
           coordinator: follow.sessionKey,
           sessionId: follow.sessionId,
-        };
+        });
       }
     }
-    if (observed) {
-      const result = observed;
-      if (
-        result.coordinator !== event.sessionKey ||
-        (event.sessionId && result.sessionId !== event.sessionId)
-      ) {
-        return;
-      }
-      await this.confirm(result);
+    const receipts = await Promise.allSettled(
+      [...observed.values()]
+        .filter(
+          (r) =>
+            r.coordinator === event.sessionKey &&
+            (!event.sessionId || r.sessionId === event.sessionId),
+        )
+        .map((r) => this.confirm(r, visible)),
+    );
+    const errors = receipts.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
+    if (errors.length) {
+      throw new AggregateError(errors, "Unable to record some Workboard result acknowledgments");
     }
   }
 
-  private async confirm(result: Observation) {
+  private async confirm(result: Observation, visible = true) {
     const latest = await this.store.updateFollow(result.id, (card) => {
       const follow = card.metadata?.automation?.follow;
       if (
@@ -311,14 +429,21 @@ export class WorkboardResultDelivery {
       return {
         ...follow,
         result: {
-          ...(follow.result?.revision === result.revision ? follow.result : {}),
+          ...(follow.result?.revision === result.revision && follow.result.workerRunId
+            ? { workerRunId: follow.result.workerRunId }
+            : {}),
           revision: result.revision,
-          reported: true,
+          ...(visible ? { reported: true as const } : { recovery: "deferred" as const }),
         },
       };
     });
     const queued = this.queuedWakes.get(result.id);
-    if (queued?.revision === result.revision && hasReportedWorkboardResult(latest)) {
+    const stored = latest.metadata?.automation?.follow?.result;
+    if (
+      queued?.revision === result.revision &&
+      stored?.revision === result.revision &&
+      (stored.reported || stored.recovery === "deferred")
+    ) {
       queued.cancel();
     }
   }

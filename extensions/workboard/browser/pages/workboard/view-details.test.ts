@@ -272,6 +272,7 @@ describe("WorkboardView", () => {
               endedAt: 8_640_000_000_000_001,
               error: "Attempt evidence survives invalid dates",
             },
+            { id: "queued-retry", status: "queued", startedAt: 2 },
           ],
           proof: [
             {
@@ -297,6 +298,7 @@ describe("WorkboardView", () => {
       "#workboard-detail-panel-details",
     );
     expect(details.textContent).toContain("Attempt evidence survives invalid dates");
+    expect(details.textContent).toContain("Queued");
     expect(details.textContent).toContain("Proof evidence survives invalid dates");
     expect(details.textContent).not.toContain("Invalid Date");
   });
@@ -472,6 +474,7 @@ describe("WorkboardView", () => {
           { id: "event-5", kind: "moved", at: 5, fromStatus: "ready", toStatus: "running" },
           { id: "event-6", kind: "moved", at: 6, fromStatus: "running", toStatus: "review" },
           { id: "event-7", kind: "moved", at: 7, fromStatus: "review", toStatus: "done" },
+          { id: "receipt", kind: "attempt_accepted", at: 8, runId: "accepted-run" },
         ],
       }),
     ];
@@ -481,6 +484,7 @@ describe("WorkboardView", () => {
     renderView();
     expect(container.querySelector(".workboard-detail")?.textContent).toContain("Moved to Done");
     expect(container.querySelector(".workboard-detail")?.textContent).toContain("Moved to Backlog");
+    expect(container.querySelector(".workboard-detail")?.textContent).toContain("Attempt accepted");
   });
 
   it("renders card metadata badges and hides archived cards", () => {

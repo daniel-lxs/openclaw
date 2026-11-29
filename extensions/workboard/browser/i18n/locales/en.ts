@@ -398,6 +398,7 @@ export default {
     eventHeartbeat: "Heartbeat",
     eventExecutionUpdated: "Agent updated",
     eventAttemptStarted: "Attempt started",
+    eventAttemptAccepted: "Attempt accepted",
     eventAttemptUpdated: "Attempt updated",
     eventCommentAdded: "Comment added",
     eventLinkAdded: "Link added",

@@ -481,12 +481,19 @@ function enqueueSessionEventAttempt(
     });
     delivered ||= result.delivered;
     deliveryAmbiguous ||= result.ambiguous === true;
+    if (kind === "final" && result.suppressed) {
+      deliverySuppressionReason ??= "channel_transform";
+    }
     if (!result.ok) {
-      if (!options.scheduledAutomation) {
-        throw new Error(result.error ?? "Session event delivery failed");
+      const error = result.error ?? "Session event delivery failed";
+      // A producer can distinguish the failure of its completed final payload from
+      // a model error. Cron also records failures delivering intermediate output.
+      if (kind === "final" || options.scheduledAutomation) {
+        deliveryError = error;
       }
-      // Cron records transport failure separately from completed agent work.
-      deliveryError = result.error ?? "Session event delivery failed";
+      if (!options.scheduledAutomation) {
+        throw new Error(error);
+      }
     }
   };
   signal.addEventListener("abort", onAbort, { once: true });

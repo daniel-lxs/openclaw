@@ -175,18 +175,18 @@ export function createWorkboardFollowUps(params: {
     const card = await store.get(cardId);
     const follow = card?.metadata?.automation?.follow;
     if (!card || !follow) {
-      return;
+      return card;
     }
     // A task line that cannot be written must not cost the wake; the next sweep retries it.
     await recordLine(card).catch((error: unknown) =>
       warn(`task line for card ${cardId}: ${formatErrorMessage(error)}`),
     );
     if (!isClosed(card)) {
-      return;
+      return card;
     }
     if (caller?.sessionKey === follow.sessionKey) {
       await patchFollow(cardId, follow.startedAt, () => null);
-      return;
+      return card;
     }
     if (follow.watch) {
       await patchFollow(cardId, follow.startedAt, ({ watch: _watch, ...rest }) => rest);
@@ -194,6 +194,7 @@ export function createWorkboardFollowUps(params: {
     if (caller) {
       await state.owner?.results.closed(card, caller);
     }
+    return card;
   };
 
   const wake = createWorkboardWake({
@@ -396,7 +397,9 @@ export function createWorkboardFollowUps(params: {
       }
     }
     for (const notices of closedBatches.values()) {
-      await wake(notices).catch((error) => warn(`closed results: ${formatErrorMessage(error)}`));
+      await wake(notices).catch((error: unknown) =>
+        warn(`closed results: ${formatErrorMessage(error)}`),
+      );
     }
     for (const { follow, quiet, unknown } of waiting.values()) {
       if (quiet.length || !unknown) {
@@ -634,6 +637,9 @@ export function createWorkboardFollowUps(params: {
         { status: "queued", sessionKey: receipt.sessionKey, runId: receipt.runId, at: Date.now() },
         sender,
       );
+    },
+    completionHandoff(card: WorkboardCard, caller: OpenClawPluginToolContext) {
+      return state.owner?.results.completionHandoff(card, caller);
     },
     observePeerReply(context: Parameters<WorkboardResultDelivery["observePeerReply"]>[0]) {
       state.owner?.results.observePeerReply(context);

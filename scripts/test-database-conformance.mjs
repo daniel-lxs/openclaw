@@ -88,6 +88,7 @@ let targets = explicitTargets
       "src/snapshot/postgres-generation.postgres.test.ts",
       "src/state/openclaw-state-db.postgres.test.ts",
       "src/state/openclaw-state-db-open.postgres.test.ts",
+      "src/session-cards/progress-card-store.postgres.test.ts",
       "src/state/openclaw-agent-db.postgres.test.ts",
       "src/state/openclaw-agent-doctor-media.postgres.test.ts",
       "src/state/openclaw-agent-db-engine.postgres.test.ts",

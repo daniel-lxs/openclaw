@@ -99,6 +99,7 @@ function DetailTime(props: { value: number | undefined }) {
 }
 
 const attemptStatusKeys: Record<WorkboardRunAttempt["status"], string> = {
+  queued: "workboard.sessionStatus.queued",
   running: "workboard.lifecycleRunning",
   succeeded: "workboard.lifecycleDone",
   failed: "workboard.lifecycleFailed",

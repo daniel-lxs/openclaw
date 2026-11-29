@@ -132,6 +132,7 @@ export const databaseWorkerCoreTestFiles = [
   "src/state/openclaw-state-db-open.postgres.test.ts",
   "src/state/openclaw-state.worker.settlement.test.ts",
   "src/state/openclaw-state-read.worker.test.ts",
+  "src/session-cards/progress-card-store.postgres.test.ts",
   "src/state/openclaw-agent-db.postgres.test.ts",
   "src/state/openclaw-agent-doctor-media.postgres.test.ts",
   "src/state/openclaw-agent-db-engine.postgres.test.ts",

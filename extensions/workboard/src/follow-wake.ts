@@ -4,6 +4,7 @@ import { isSilentReplyText } from "openclaw/plugin-sdk/reply-runtime";
 import type { OpenClawPluginApi } from "../api.js";
 import {
   closedWorkboardResult,
+  describeWorkboardResult,
   hasReportedWorkboardResult,
   type WorkboardResultDelivery,
 } from "./follow-result.js";
@@ -37,24 +38,15 @@ export function closedResultNotice(
   due: boolean,
 ): WorkboardNotice {
   const follow = card.metadata!.automation!.follow!;
-  const meta = card.metadata;
-  const proof = meta?.proof?.at(-1);
-  const summary =
-    meta?.automation?.summary ||
-    meta?.comments?.at(-1)?.body ||
-    meta?.notifications?.findLast(
-      (n) => n.kind === (card.status === "done" ? "completed" : "failed"),
-    )?.message;
+  const evidence = describeWorkboardResult(card, revision);
   return {
     card,
     agentId: follow.agentId,
     sessionKey: follow.sessionKey,
     closure: { revision, due },
     text: [
-      ...(summary ? [`Result: ${JSON.stringify(oneLine(summary, 320))}`] : []),
-      ...(proof
-        ? [`Proof: ${oneLine([proof.label, proof.note].filter(Boolean).join(". "), 320)}`]
-        : []),
+      ...(evidence.summary ? [`Result: ${JSON.stringify(evidence.summary)}`] : []),
+      ...(evidence.proof ? [`Proof: ${JSON.stringify(evidence.proof)}`] : []),
       `Worker session: ${follow.workerSessionKey}.`,
     ],
     delivered: (latest) => ({
@@ -85,7 +77,9 @@ export function createWorkboardWake(params: {
     const selected = available
       .toSorted((a, b) => Number(b.closure?.due === true) - Number(a.closure?.due === true))
       .slice(0, MAX_WORKER_CONTEXT_RECENT_CARDS);
-    if (!selected.some((n) => !n.closure || n.closure.due)) return;
+    if (!selected.some((n) => !n.closure || n.closure.due)) {
+      return;
+    }
     const first = selected[0]!;
     selected.forEach((n) => params.waking.add(pendingKey(n)));
     const release = () => selected.forEach((n) => params.waking.delete(pendingKey(n)));
@@ -148,7 +142,9 @@ export function createWorkboardWake(params: {
         contextKey: `workboard:follow:${current[0]!.card.id}`,
       });
       for (const n of current) {
-        if (n.closure) params.results()?.watchQueuedWake(n.card.id, n.closure.revision, receipt);
+        if (n.closure) {
+          params.results()?.watchQueuedWake(n.card.id, n.closure.revision, receipt);
+        }
       }
       void receipt.settled
         .then(async (outcome) => {
@@ -156,7 +152,9 @@ export function createWorkboardWake(params: {
             params.warn(
               `wake for card ${current[0]!.card.id} ${outcome.status}: ${outcome.error ?? "no detail"}`,
             );
-            if (!outcome.executionStarted || outcome.interruptedByRestart) return;
+            if (!outcome.executionStarted || outcome.interruptedByRestart) {
+              return;
+            }
           }
           const hasFinal = outcome.summary && !isSilentReplyText(outcome.summary);
           const reported =
@@ -168,37 +166,64 @@ export function createWorkboardWake(params: {
                 !outcome.deliveryError &&
                 !outcome.deliverySuppressionReason &&
                 (outcome.delivered || !outcome.deliveryAttempted)));
+          const undeliveredFinal =
+            hasFinal &&
+            outcome.deliveryAttempted &&
+            (!outcome.delivered || Boolean(outcome.deliveryError)) &&
+            !outcome.conversationResultCommitted &&
+            !outcome.sourceDeliveryOutcome?.satisfiesSourceDelivery &&
+            !outcome.deliveryAmbiguous &&
+            !outcome.deliverySuppressionReason;
           await params.store.runOperation(async () => {
             for (const n of current) {
               const original = n.card.metadata!.automation!.follow!;
-              await params.store.updateFollow(n.card.id, (latest) => {
-                const follow = latest.metadata?.automation?.follow;
-                if (
-                  !follow ||
-                  follow.startedAt !== original.startedAt ||
-                  follow.sessionId !== original.sessionId ||
-                  follow.sessionKey !== original.sessionKey ||
-                  follow.workerSessionKey !== original.workerSessionKey ||
-                  (n.closure && closedWorkboardResult(latest) !== n.closure.revision)
-                )
-                  return undefined;
-                if (n.closure && reported) {
-                  const revision = n.closure.revision;
-                  return {
-                    ...follow,
-                    result: {
-                      ...(follow.result?.revision === revision ? follow.result : {}),
+              await params.store
+                .updateFollow(n.card.id, (latest) => {
+                  const follow = latest.metadata?.automation?.follow;
+                  if (
+                    !follow ||
+                    follow.startedAt !== original.startedAt ||
+                    follow.sessionId !== original.sessionId ||
+                    follow.sessionKey !== original.sessionKey ||
+                    follow.workerSessionKey !== original.workerSessionKey ||
+                    (n.closure && closedWorkboardResult(latest) !== n.closure.revision)
+                  ) {
+                    return undefined;
+                  }
+                  if (n.closure) {
+                    const revision = n.closure.revision;
+                    const prior = follow.result?.revision === revision ? follow.result : undefined;
+                    const source = {
                       revision,
-                      reported: true,
-                    },
-                  };
-                }
-                return n.delivered(follow);
-              });
+                      ...(prior?.workerRunId ? { workerRunId: prior.workerRunId } : {}),
+                    };
+                    if (prior?.reported) {
+                      return undefined;
+                    }
+                    if (reported) {
+                      return { ...follow, result: { ...source, reported: true } };
+                    }
+                    if (
+                      undeliveredFinal &&
+                      (outcome.deliveryError || outcome.status === "completed")
+                    ) {
+                      // A turn that already ran spent its model budget. Leave a real
+                      // nondelivery available for a later independently due notice;
+                      // it must not cause another paid turn on every sweep or restart.
+                      return { ...follow, result: { ...source, recovery: "deferred" } };
+                    }
+                  }
+                  return n.delivered(follow);
+                })
+                .catch((error: unknown) => {
+                  // A card can be deleted while the combined report is in flight.
+                  // Its sibling receipts still belong to their own current revisions.
+                  params.warn(`settling card ${n.card.id}: ${formatErrorMessage(error)}`);
+                });
             }
           });
         })
-        .catch((error) => params.warn(formatErrorMessage(error)))
+        .catch((error: unknown) => params.warn(formatErrorMessage(error)))
         .finally(release);
     } catch (error) {
       release();

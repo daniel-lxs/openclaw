@@ -2,6 +2,7 @@ import { WORKBOARD_STATUSES, type WorkboardCard } from "@openclaw/workboard-cont
 import { jsonResult, readStringParam } from "openclaw/plugin-sdk/core";
 import { resolveIntegerOption } from "openclaw/plugin-sdk/number-runtime";
 import type { AnyAgentTool, OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
+import { asRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { Type } from "typebox";
 import { redactClaimToken } from "./card-redaction.js";
 import type { WorkboardFollowUps } from "./follow-up.js";
@@ -588,7 +589,18 @@ export function createWorkboardTools(params: {
           const id = readStringParam(args[1] as Record<string, unknown>, "id");
           if (id) {
             // The card change is committed; the sweep retries a follow-up that fails here.
-            await followUps.sync(id, params.context).catch(() => undefined);
+            const card = await followUps.sync(id, params.context).catch(() => undefined);
+            if (
+              params.context &&
+              card?.status === "done" &&
+              (tool.name === "workboard_complete" ||
+                (tool.name === "workboard_move" && asRecord(args[1]).status === "done"))
+            ) {
+              const handoff = await followUps.completionHandoff(card, params.context);
+              if (handoff) {
+                return jsonResult({ ...asRecord(result.details), handoff });
+              }
+            }
           }
         }
         return result;

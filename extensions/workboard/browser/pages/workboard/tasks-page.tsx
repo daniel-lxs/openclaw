@@ -144,7 +144,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
     setTaskError("");
     setQuestionError("");
     setActionError("");
-    setSaving(new Set());
+    setSaving(new Set<string>());
     refreshTasks();
     refreshQuestions();
   }
@@ -204,7 +204,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
     () => (
       <section class="workboard-tasks">
         <header class="workboard-tasks-header">
-          <h1 tabIndex={-1} ref={(element) => (heading = element)}>
+          <h1 tabindex="-1" ref={(element) => (heading = element)}>
             {t("workboard.tasks.title")}
           </h1>
           <button

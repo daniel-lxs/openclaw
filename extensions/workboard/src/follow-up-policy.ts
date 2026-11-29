@@ -44,7 +44,12 @@ export function decideWorkboardFollow(input: {
     return {};
   }
   const key = input.resultRevision ? `result:${input.resultRevision}` : `unheard:${workerAt}`;
-  if (woke.includes(key)) {
+  if (
+    woke.includes(key) ||
+    (input.resultRevision &&
+      follow.result?.revision === input.resultRevision &&
+      follow.result.recovery === "deferred")
+  ) {
     return {};
   }
   if (input.workerFinished && closedAt !== undefined) {
