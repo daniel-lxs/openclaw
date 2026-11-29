@@ -1,0 +1,163 @@
+import { randomUUID } from "node:crypto";
+import type {
+  WorkboardCard,
+  WorkboardExecution,
+  WorkboardRunAttempt,
+} from "@openclaw/workboard-contract";
+import { cardSessionKey } from "./store-card-helpers.js";
+import { MAX_CARD_ATTEMPTS } from "./store-constants.js";
+import type { WorkboardCardPatch } from "./store-inputs.js";
+
+export type AssignmentRunObservation = {
+  sessionKey: string;
+  runId: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "stopped";
+  at: number;
+  startedAt?: number;
+};
+
+export function assignmentLifecycleObservation(
+  runId: string,
+  sessionKey: string,
+  data: Record<string, unknown>,
+  ts: number,
+): AssignmentRunObservation | undefined {
+  if (data.phase === "start") {
+    return { runId, sessionKey, status: "running", at: ts };
+  }
+  if (data.executionSettled !== true || (data.phase !== "end" && data.phase !== "error")) {
+    return undefined;
+  }
+  return {
+    runId,
+    sessionKey,
+    at: typeof data.endedAt === "number" ? data.endedAt : ts,
+    startedAt: typeof data.startedAt === "number" ? data.startedAt : undefined,
+    status: data.aborted === true ? "stopped" : data.phase === "error" ? "failed" : "succeeded",
+  };
+}
+
+/** Apply one host observation to the exact physical run. Card closure is a separate fact. */
+export function assignmentRunPatch(
+  card: WorkboardCard,
+  observation: AssignmentRunObservation,
+): WorkboardCardPatch | undefined {
+  const { runId, sessionKey, status, at } = observation;
+  const attempts = [...(card.metadata?.attempts ?? [])];
+  const index = attempts.findIndex(
+    (attempt) => attempt.sessionKey === sessionKey && attempt.runId === runId,
+  );
+  const old = attempts[index];
+  if (
+    card.metadata?.archivedAt ||
+    card.metadata?.automation?.assignment?.workerSessionKey !== sessionKey ||
+    cardSessionKey(card) !== sessionKey
+  ) {
+    return undefined;
+  }
+  if (status === "queued" && old) {
+    if (
+      card.events?.some(
+        (event) =>
+          event.kind === "attempt_accepted" &&
+          event.runId === runId &&
+          event.sessionKey === sessionKey,
+      )
+    ) {
+      return undefined;
+    }
+    // The first lifecycle event can precede the sender's admission receipt.
+    return {};
+  }
+  if (old && (old.status === status || (old.status !== "queued" && old.status !== "running"))) {
+    return undefined;
+  }
+  const terminal = status !== "queued" && status !== "running";
+  const startedAt = old?.status === "running" ? old.startedAt : (observation.startedAt ?? at);
+  const attempt: WorkboardRunAttempt = {
+    id: old?.id ?? randomUUID(),
+    sessionKey,
+    runId,
+    startedAt,
+    status,
+    ...(terminal ? { endedAt: at } : {}),
+  };
+  if (index < 0) {
+    attempts.push(attempt);
+  } else {
+    attempts[index] = attempt;
+  }
+  const metadata = { attempts: attempts.slice(-MAX_CARD_ATTEMPTS) };
+  // Acceptance alone does not make a writer. A delayed settlement must not
+  // move the card away from a later run already active in the same session.
+  const prior = card.execution;
+  if (
+    status === "queued" ||
+    (prior?.runId !== undefined && prior.runId !== runId && prior.startedAt > startedAt) ||
+    (card.status === "done" && card.runId !== runId)
+  ) {
+    return { metadata };
+  }
+  const execution: WorkboardExecution = {
+    id: attempt.id,
+    kind: "agent-session",
+    mode: prior?.mode ?? "autonomous",
+    sessionKey,
+    runId,
+    startedAt,
+    updatedAt: at,
+    status: (
+      {
+        running: "running",
+        succeeded: card.status === "done" ? "done" : "review",
+        failed: "blocked",
+        stopped: "idle",
+      } as const
+    )[status],
+    ...(prior?.engine ? { engine: prior.engine } : {}),
+    ...(prior?.model ? { model: prior.model } : {}),
+  };
+  const target = status === "running" ? "running" : status === "succeeded" ? "review" : "blocked";
+  // Keep explicit deliverable decisions. A fresh run can resume an automatic
+  // lifecycle block or review of the preceding run.
+  const manualBlock =
+    card.status === "blocked" && card.metadata?.lifecycleStatusSourceUpdatedAt === undefined;
+  const changeStatus = card.status !== "done" && !manualBlock && card.status !== target;
+  // A manual block of this execution already charged the retry budget.
+  const chargeFailure =
+    status === "failed" && card.status !== "done" && !(manualBlock && card.runId === runId);
+  const counters = chargeFailure
+    ? { failureCount: (card.metadata?.failureCount ?? 0) + 1 }
+    : status === "succeeded" && !manualBlock
+      ? { failureCount: 0 }
+      : {};
+  return {
+    sessionKey,
+    runId,
+    execution,
+    ...(changeStatus ? { status: target } : {}),
+    metadata: {
+      ...metadata,
+      ...counters,
+      ...(changeStatus ? { lifecycleStatusSourceUpdatedAt: at } : {}),
+    },
+  };
+}
+
+/** Native stop returned only after the entire old session and its queue settled. */
+export function stopAssignmentAttempts(card: WorkboardCard, sessionKey: string, at: number) {
+  const attempts = card.metadata?.attempts;
+  const isPending = (attempt: WorkboardRunAttempt) =>
+    attempt.sessionKey === sessionKey &&
+    (attempt.status === "queued" || attempt.status === "running");
+  if (!attempts?.some(isPending)) {
+    return undefined;
+  }
+  const retired = [...attempts];
+  for (const [index, attempt] of retired.entries()) {
+    if (isPending(attempt)) {
+      retired[index] = { ...attempt, status: "stopped", endedAt: at };
+    }
+  }
+  return retired;
+}

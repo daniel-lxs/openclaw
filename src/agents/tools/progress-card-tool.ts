@@ -87,9 +87,9 @@ export function createProgressCardTool(options: ProgressCardToolOptions = {}): A
         ...(input.markdown ? { markdown: input.markdown } : {}),
         ...(input.steps ? { plan: input.steps } : {}),
       });
-      const completed =
-        result.card?.steps?.filter((step) => step.status === "completed").length ?? 0;
-      const total = result.card?.steps?.length ?? 0;
+      // Only a newly authored sequential plan can request a completion self-check.
+      const completed = input.steps?.filter((step) => step.status === "completed").length ?? 0;
+      const total = input.steps?.length ?? 0;
       options.onPlanSaved?.(completed < total);
       const payload = {
         revision: result.card?.revision ?? null,

@@ -62,6 +62,23 @@ async function mountTranscript(
 }
 
 describe("renderSessionProgressCard", () => {
+  it("shows an active worker on an assignment checklist while its coordinator is idle", () => {
+    const container = mountCard({
+      card: {
+        ...progressCard,
+        stepsSource: "assignments",
+        hasActiveAssignments: true,
+        steps: [{ step: "Ticket checkout — running", status: "in_progress" }],
+      },
+      runtime: { connected: true, known: true },
+      sessionStatus: "done",
+      hasActiveRun: false,
+    });
+    expect(cardPart(container, "step--in_progress")?.textContent).toContain("Ticket checkout");
+    expect(cardPart(container, "step--paused")).toBeNull();
+    expect(container.textContent).not.toContain("No active work");
+  });
+
   it.each(["board", "composer"] as const)(
     "shows relative activity for %s cards with and without checklist steps",
     (placement) => {

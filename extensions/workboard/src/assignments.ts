@@ -8,7 +8,7 @@ import type { WorkboardStore } from "./store.js";
 type CreateWorker = NonNullable<OpenClawPluginApi["runtime"]["gateway"]["createWorkerAssignment"]>;
 type Grant = Awaited<ReturnType<CreateWorker>>;
 export type WorkboardAssignmentInput =
-  | ({ action: "start"; agentId: string; label?: string } & Pick<
+  | ({ action: "start"; agentId: string; label?: string; permissionMode?: "read-only" } & Pick<
       WorkboardFollowInput,
       "silenceMinutes" | "deadlineMinutes" | "note"
     >)
@@ -121,6 +121,7 @@ export class WorkboardAssignments {
         const grant = await params.create({
           agentId: input.agentId,
           label: input.label,
+          permissionMode: input.permissionMode,
           toolCallId: JSON.stringify([params.toolCallId, id]),
         });
         if (this.retired) {
@@ -151,8 +152,12 @@ export class WorkboardAssignments {
         }
         if (input.action === "stop") {
           await item.grant.stop();
-          const stopped = await store.updateFollow(id, (current) =>
-            cardSessionKey(current) === previous ? null : undefined,
+          const stopped = await store.updateFollow(
+            id,
+            (current) => (cardSessionKey(current) === previous ? null : undefined),
+            {},
+            undefined,
+            previous,
           );
           return { status: "stopped" as const, worker: item.grant.worker, card: stopped };
         }

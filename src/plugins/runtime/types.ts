@@ -210,7 +210,11 @@ export type RuntimeAgentMessage = {
 
 export type RuntimeAgentMessageResult = { messageId: string; replayed: boolean };
 
-type AssignmentWorker = Readonly<{ sessionKey: string; sessionId: string }>;
+type AssignmentWorker = Readonly<{
+  sessionKey: string;
+  sessionId: string;
+  worktree?: { id: string; branch: string; path: string; baseCommit?: string };
+}>;
 
 /** In-process custody of the independent sessions created for one Workboard assignment. */
 export type RuntimeWorkerAssignment = {
@@ -255,6 +259,7 @@ export type PluginRuntime = PluginRuntimeCore & {
     createWorkerAssignment?: (params: {
       agentId: string;
       label?: string;
+      permissionMode?: "read-only";
       toolCallId: string;
     }) => Promise<RuntimeWorkerAssignment>;
     /** Keyed fact invalidations; callers own unsubscribe. Broad store changes are excluded. */

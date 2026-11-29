@@ -275,7 +275,11 @@ export function normalizeWorkspace(
 export function normalizeAutomation(
   value: unknown,
   fallback: WorkboardAutomation = {},
-  options: { launch?: WorkboardLaunchState; follow?: WorkboardFollow | null } = {},
+  options: {
+    launch?: WorkboardLaunchState;
+    follow?: WorkboardFollow | null;
+    assignment?: WorkboardAutomation["assignment"];
+  } = {},
 ): WorkboardAutomation | undefined {
   const record = isRecord(value) ? value : {};
   const timestamp = (key: "scheduledAt" | "dispatchCount" | "lastDispatchAt") =>
@@ -317,6 +321,7 @@ export function normalizeAutomation(
     dispatchCount: timestamp("dispatchCount") || undefined,
     lastDispatchAt: timestamp("lastDispatchAt") || undefined,
     launch: options.launch ?? fallback.launch,
+    assignment: options.assignment ?? fallback.assignment,
     // Only the follow-up owner writes or clears this; client metadata cannot name a session to wake.
     follow: options.follow === null ? undefined : (options.follow ?? fallback.follow),
   };
@@ -718,11 +723,18 @@ export function normalizeMetadata(
     allowArchivedAt?: boolean;
     automationLaunch?: WorkboardLaunchState;
     automationFollow?: WorkboardFollow | null;
+    assignment?: WorkboardAutomation["assignment"];
+    ownsAssignmentAttempts?: true;
     preserveProofId?: string;
     preserveNotificationId?: string;
   } = {},
 ): WorkboardMetadata {
-  if (!isRecord(value) && !options.automationLaunch && options.automationFollow === undefined) {
+  if (
+    !isRecord(value) &&
+    !options.automationLaunch &&
+    !options.assignment &&
+    options.automationFollow === undefined
+  ) {
     return trimMetadataToBudget(fallback, options);
   }
   const record = isRecord(value) ? value : {};
@@ -753,12 +765,10 @@ export function normalizeMetadata(
           })()
         : links.slice(-MAX_CARD_LINKS);
   const normalized = {
-    attempts: normalizeList(
-      record.attempts,
-      normalizeAttempt,
-      MAX_CARD_ATTEMPTS,
-      fallback.attempts,
-    ),
+    attempts:
+      fallback.automation?.assignment && !options.ownsAssignmentAttempts
+        ? fallback.attempts
+        : normalizeList(record.attempts, normalizeAttempt, MAX_CARD_ATTEMPTS, fallback.attempts),
     comments: normalizeList(
       record.comments,
       (entry) => normalizeComment(entry, fallback.comments),
@@ -791,7 +801,11 @@ export function normalizeMetadata(
     automation: normalizeAutomation(
       Object.hasOwn(record, "automation") ? record.automation : {},
       fallback.automation,
-      { launch: options.automationLaunch, follow: options.automationFollow },
+      {
+        launch: options.automationLaunch,
+        follow: options.automationFollow,
+        assignment: options.assignment,
+      },
     ),
     claim: Object.hasOwn(record, "claim")
       ? record.claim

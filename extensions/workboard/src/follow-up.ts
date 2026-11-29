@@ -5,11 +5,17 @@ import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { isPathInside, root as openRoot } from "openclaw/plugin-sdk/file-access-runtime";
 import { resolveGlobalSingleton } from "openclaw/plugin-sdk/global-singleton";
 import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
-import { isSubagentSessionKey } from "openclaw/plugin-sdk/routing";
 import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import type { OpenClawPluginApi, OpenClawPluginService } from "../api.js";
+import { assignmentLifecycleObservation } from "./assignment-attempts.js";
 import { WorkboardAssignments, type WorkboardAssignmentInput } from "./assignments.js";
+import {
+  closedWorkboardResult,
+  hasReportedWorkboardResult,
+  WorkboardResultDelivery,
+} from "./follow-result.js";
 import { decideWorkboardFollow, oneLine, taskLine } from "./follow-up-policy.js";
+import { createWorkboardWake, closedResultNotice, type WorkboardNotice } from "./follow-wake.js";
 import { cardRunId, cardSessionKey } from "./store-card-helpers.js";
 import type { WorkboardStore } from "./store.js";
 
@@ -21,17 +27,6 @@ const MAX_WATCH_BYTES = 64 * 1024;
 export const MAX_SESSION_KEY_LENGTH = 512;
 /** A running worker this long without a tool result or model reply is noted on the task line. */
 const QUIET_NOTE_MS = 3 * 60_000;
-/** Wake turns carry no owner authority and only what following up needs. */
-const WAKE_TOOLS = [
-  "progress_card",
-  "read",
-  "sessions_create",
-  "sessions_history",
-  "sessions_list",
-  "sessions_send",
-  "workboard_*",
-];
-
 type SessionFact = Awaited<
   ReturnType<OpenClawPluginApi["runtime"]["gateway"]["readSessionFacts"]>
 >["sessions"][number];
@@ -52,14 +47,10 @@ export type WorkboardFollowInput = {
   note?: string;
 };
 
-type ClosingCard = {
-  startedAt: number;
-  followerKey: string;
-  reported?: true;
-};
 type Owner = Pick<Parameters<OpenClawPluginService["start"]>[0], "logger"> & {
-  pending: Map<string, Map<string, ClosingCard>>;
+  results: WorkboardResultDelivery;
   assignments: WorkboardAssignments;
+  observe: WorkboardStore["recordAssignmentRun"];
 };
 
 function sharedState() {
@@ -87,6 +78,8 @@ function sharedState() {
 const isClosed = (card: WorkboardCard) => card.status === "done" || card.status === "blocked";
 
 export function createWorkboardFollowUps(params: {
+  reconcileAssignments?: (cards: readonly WorkboardCard[]) => void;
+  mayHaveAssignment?: (sessionKey: string) => boolean;
   store: WorkboardStore;
   runtime: () => Pick<
     OpenClawPluginApi["runtime"],
@@ -98,7 +91,9 @@ export function createWorkboardFollowUps(params: {
   const warn = (message: string) => state.owner?.logger.warn(`workboard follow-up: ${message}`);
 
   const isFollowed = (card: WorkboardCard) =>
-    card.metadata?.automation?.follow && !card.metadata.archivedAt;
+    card.metadata?.automation?.follow &&
+    !card.metadata.archivedAt &&
+    !hasReportedWorkboardResult(card);
 
   const patchFollow = (
     id: string,
@@ -196,73 +191,22 @@ export function createWorkboardFollowUps(params: {
     if (follow.watch) {
       await patchFollow(cardId, follow.startedAt, ({ watch: _watch, ...rest }) => rest);
     }
-    // A peer request already owns its reply, and a supervised child owns its announcement.
-    const owner = state.owner;
-    if (
-      owner &&
-      caller?.runId &&
-      caller.sessionKey === follow.workerSessionKey &&
-      caller.runId !== card.runId &&
-      !isSubagentSessionKey(caller.sessionKey) &&
-      !(
-        caller.inputProvenance?.kind === "inter_session" &&
-        caller.inputProvenance.sourceTool === "sessions_send" &&
-        caller.inputProvenance.sourceSessionKey === follow.sessionKey
-      )
-    ) {
-      const cards = owner.pending.get(caller.runId) ?? new Map<string, ClosingCard>();
-      if (cards.get(cardId)?.startedAt !== follow.startedAt) {
-        cards.set(cardId, { startedAt: follow.startedAt, followerKey: follow.sessionKey });
-      }
-      owner.pending.set(caller.runId, cards);
+    if (caller) {
+      await state.owner?.results.closed(card, caller);
     }
   };
 
-  /** Deliver one wake; record it only once its turn has completed, so a restart retries it. */
-  const wake = async (params_: {
-    card: WorkboardCard;
-    agentId: string;
-    sessionKey: string;
-    text: string[];
-    delivered: (follow: WorkboardFollow) => WorkboardFollow | null;
-  }) => {
-    const { card, agentId, sessionKey } = params_;
-    const { startedAt } = card.metadata!.automation!.follow!;
-    const pending = `${card.id}:${sessionKey}`;
-    if (state.waking.has(pending)) {
-      return;
-    }
-    state.waking.add(pending);
-    try {
-      const { system } = params.runtime();
-      const expectedTarget = await system.captureSessionEventTarget(agentId, sessionKey, {
-        toolsAllow: WAKE_TOOLS,
-      });
-      const receipt = system.enqueueSessionEvent(
-        [
-          `Workboard follow-up for card "${oneLine(card.title, 120)}" (${card.id}), status ${card.status}.`,
-          ...params_.text,
-        ].join("\n"),
-        { agentId, sessionKey, expectedTarget, contextKey: `workboard:follow:${card.id}` },
-      );
-      void receipt.settled
-        .then(async (outcome) => {
-          if (outcome.status !== "completed") {
-            warn(`wake for card ${card.id} ${outcome.status}: ${outcome.error ?? "no detail"}`);
-            // A turn that ran already spent model time: re-sending a failing one never ends.
-            if (!outcome.executionStarted || outcome.interruptedByRestart) {
-              return;
-            }
-          }
-          await store.runOperation(() => patchFollow(card.id, startedAt, params_.delivered));
-        })
-        .catch((error: unknown) => warn(formatErrorMessage(error)))
-        .finally(() => state.waking.delete(pending));
-    } catch (error) {
-      state.waking.delete(pending);
-      throw error;
-    }
-  };
+  const wake = createWorkboardWake({
+    store,
+    runtime: params.runtime,
+    waking: state.waking,
+    results: () => state.owner?.results,
+    warn,
+    seen: async (follow) => {
+      const task = await followerTask(follow);
+      return task?.state === "done" && task.seen === true;
+    },
+  });
 
   const readWatched = async (root: string, file: string) => {
     const workspace = await openRoot(root);
@@ -285,7 +229,8 @@ export function createWorkboardFollowUps(params: {
     }
   };
 
-  const check = async (cards: WorkboardCard[], now: number, workerFinished = false) => {
+  const check = async (cards: WorkboardCard[], now: number, finished?: ReadonlySet<string>) => {
+    const closedBatches = new Map<string, WorkboardNotice[]>();
     /** Per waiting session: its quiet workers, and whether any running one is still unknown. */
     const waiting = new Map<
       string,
@@ -313,6 +258,7 @@ export function createWorkboardFollowUps(params: {
       }
     }
     for (const card of cards) {
+      const workerFinished = finished?.has(card.id) === true;
       try {
         await sync(card.id);
         const current = await store.get(card.id);
@@ -320,13 +266,14 @@ export function createWorkboardFollowUps(params: {
         if (
           !current ||
           !follow ||
+          hasReportedWorkboardResult(current) ||
           follow.startedAt !== card.metadata?.automation?.follow?.startedAt ||
           (workerFinished && !isClosed(current))
         ) {
           continue;
         }
         const seen = facts.get(follow.workerSessionKey);
-        if (!workerFinished && seen && seen.run !== "active") {
+        if (!finished && seen && seen.run !== "active") {
           state.idle.set(follow.workerSessionKey, now);
         }
         const follower = facts.get(follow.sessionKey);
@@ -371,7 +318,7 @@ export function createWorkboardFollowUps(params: {
           running && progressAt !== undefined
             ? Math.max(progressAt, follow.startedAt, state.idle.get(follow.workerSessionKey) ?? 0)
             : undefined;
-        if (!workerFinished) {
+        if (!finished) {
           const entry = waiting.get(follow.sessionKey) ?? { follow, quiet: [], unknown: false };
           waiting.set(follow.sessionKey, entry);
           if (quietSince !== undefined && now - quietSince >= QUIET_NOTE_MS) {
@@ -386,7 +333,9 @@ export function createWorkboardFollowUps(params: {
           workerFinished,
           ...(quietSince === undefined ? {} : { quietSince }),
           ...(task ? { seen: task.state === "done" && task.seen === true } : {}),
-          ...(isClosed(current) ? { closedAt: current.updatedAt } : {}),
+          ...(isClosed(current)
+            ? { closedAt: current.updatedAt, resultRevision: closedWorkboardResult(current) }
+            : {}),
           now,
           followerActivityAt: follower.lastActivityAt,
           ...(worker
@@ -395,6 +344,20 @@ export function createWorkboardFollowUps(params: {
         });
         if (decision.settled) {
           await patchFollow(card.id, follow.startedAt, () => null);
+        } else if (isClosed(current)) {
+          const revision = closedWorkboardResult(current)!;
+          if (
+            !follow.woke?.includes(`result:${revision}`) &&
+            (decision.wake ||
+              (worker &&
+                worker.run !== "active" &&
+                !state.owner?.results.hasPendingReport(current.id, revision)))
+          ) {
+            const ownerKey = JSON.stringify([follow.agentId, follow.sessionKey, follow.sessionId]);
+            const notices = closedBatches.get(ownerKey) ?? [];
+            notices.push(closedResultNotice(current, revision, Boolean(decision.wake)));
+            closedBatches.set(ownerKey, notices);
+          }
         } else if (decision.wake) {
           const { key, reason } = decision.wake;
           await wake({
@@ -419,23 +382,21 @@ export function createWorkboardFollowUps(params: {
                 : ["Check only what is needed, update the card, and end the turn."]),
             ],
             // One entry per reason, so later worker activity never evicts the deadline.
-            delivered: (latest) =>
-              workerFinished
-                ? null
-                : {
-                    ...latest,
-                    woke: [
-                      ...(latest.woke ?? []).filter(
-                        (entry) => entry.split(":")[0] !== key.split(":")[0],
-                      ),
-                      key,
-                    ],
-                  },
+            delivered: (latest) => ({
+              ...latest,
+              woke: [
+                ...(latest.woke ?? []).filter((entry) => entry.split(":")[0] !== key.split(":")[0]),
+                key,
+              ],
+            }),
           });
         }
       } catch (error) {
         warn(`card ${card.id}: ${formatErrorMessage(error)}`);
       }
+    }
+    for (const notices of closedBatches.values()) {
+      await wake(notices).catch((error) => warn(`closed results: ${formatErrorMessage(error)}`));
     }
     for (const { follow, quiet, unknown } of waiting.values()) {
       if (quiet.length || !unknown) {
@@ -448,6 +409,7 @@ export function createWorkboardFollowUps(params: {
 
   const sweep = async (now = Date.now()) => {
     const all = await store.list();
+    params.reconcileAssignments?.(all);
     state.owner?.assignments.prune(all);
     const cards = all.filter(isFollowed);
     const workers = new Set(
@@ -473,53 +435,60 @@ export function createWorkboardFollowUps(params: {
       const current = ++generation;
       const owner: Owner = {
         logger: ctx.logger,
-        pending: new Map(),
+        results: new WorkboardResultDelivery(store),
         assignments: new WorkboardAssignments(),
+        observe: AsyncResource.bind(async (observation, sender) => {
+          if (params.mayHaveAssignment?.(observation.sessionKey) !== false) {
+            await store.recordAssignmentRun(observation, sender);
+          }
+        }),
       };
       state.owner = serviceOwner = owner;
       state.progress.clear();
       state.idle.clear();
       // Event listeners run in the emitter's context. The service owns delivery to subscribers.
-      const finish = AsyncResource.bind((cards: Map<string, ClosingCard>, now: number) => {
+      const finish = AsyncResource.bind((work: () => Promise<WorkboardCard[]>, now: number) => {
         void store
           .runOperation(async () => {
-            const closed: WorkboardCard[] = [];
-            for (const [id, { startedAt, reported }] of cards) {
-              const card = await store.get(id);
-              if (
-                card &&
-                !card.metadata?.archivedAt &&
-                isClosed(card) &&
-                card.metadata?.automation?.follow?.startedAt === startedAt
-              ) {
-                if (reported) {
-                  await patchFollow(id, startedAt, () => null);
-                } else {
-                  closed.push(card);
-                }
-              }
+            const closed = await work();
+            if (closed.length) {
+              const coordinators = new Set(
+                closed.map((c) => c.metadata!.automation!.follow!.sessionKey),
+              );
+              const siblings = (await store.list()).filter(
+                (c) =>
+                  isClosed(c) &&
+                  isFollowed(c) &&
+                  coordinators.has(c.metadata!.automation!.follow!.sessionKey),
+              );
+              await check(siblings, now, new Set(closed.map((c) => c.id)));
             }
-            await check(closed, now, true);
           })
           .catch((error: unknown) => warn(formatErrorMessage(error)));
       });
-      unsubscribe = params
-        .runtime()
-        .events.onAgentEvent(({ runId, sessionKey, stream, data, ts }) => {
-          if (stream === "tool" && data.phase === "result" && sessionKey) {
-            state.progress.set(sessionKey, ts);
-            return;
+      unsubscribe = params.runtime().events.onAgentEvent((event) => {
+        const { runId, sessionKey, stream, data, ts } = event;
+        if (stream === "tool" && data.phase === "result" && sessionKey) {
+          state.progress.set(sessionKey, ts);
+          return;
+        }
+        if (stream === "lifecycle" && sessionKey) {
+          const observation = assignmentLifecycleObservation(runId, sessionKey, data, ts);
+          if (observation) {
+            void owner
+              .observe(observation)
+              .catch((error: unknown) => warn(formatErrorMessage(error)));
           }
-          // An attempt can fail before fallback. Only the outer run publishes execution settlement.
-          if (stream !== "lifecycle" || data.executionSettled !== true) {
-            return;
-          }
-          const closed = owner.pending.get(runId);
-          if (closed) {
-            owner.pending.delete(runId);
-            finish(closed, ts);
-          }
-        });
+        }
+        // An attempt can fail before fallback. Only the outer run publishes execution settlement.
+        if (stream !== "lifecycle" || data.executionSettled !== true) {
+          return;
+        }
+        const work = owner.results.takeSettlement(event);
+        if (work) {
+          finish(work, ts);
+        }
+      });
       const run = async () => {
         try {
           await store.runOperation(() => sweep());
@@ -626,6 +595,9 @@ export function createWorkboardFollowUps(params: {
         sessionKey: input.workerSessionKey,
         ...(input.runId ? { runId: input.runId } : {}),
       },
+      binding
+        ? { sessionKey, sessionId, agentId, workerSessionKey: input.workerSessionKey }
+        : undefined,
     );
     await sync(cardId);
     return (await store.get(cardId))!;
@@ -641,28 +613,33 @@ export function createWorkboardFollowUps(params: {
         state.progress.set(sessionKey, at);
       }
     },
-    observePeerSend(runId: string | undefined, mode: unknown, result: unknown) {
-      const cards = runId && state.owner?.pending.get(runId);
-      if (!cards || (mode !== undefined && mode !== "followup")) {
-        return;
-      }
+    async recordSendAcceptance(sender: WorkboardFollowCaller, mode: unknown, result: unknown) {
       const receipt = asOptionalRecord(asOptionalRecord(result)?.details);
-      if (!receipt || receipt.targetDisposition === "steered") {
-        return;
-      }
-      // After admission the session controller owns delivery, including queued input recovery.
       if (
-        receipt.status !== "ok" &&
-        receipt.status !== "no_reply" &&
-        receipt.status !== "accepted"
+        !sender.sessionId ||
+        !sender.sessionKey ||
+        mode === "notify" ||
+        receipt?.targetDisposition === "steered" ||
+        !receipt ||
+        (receipt.sentBeforeError !== true &&
+          receipt.status !== "accepted" &&
+          receipt.status !== "ok" &&
+          receipt.status !== "no_reply") ||
+        typeof receipt.sessionKey !== "string" ||
+        typeof receipt.runId !== "string"
       ) {
         return;
       }
-      for (const card of cards.values()) {
-        if (card.followerKey === receipt.sessionKey) {
-          card.reported = true;
-        }
-      }
+      await state.owner?.observe(
+        { status: "queued", sessionKey: receipt.sessionKey, runId: receipt.runId, at: Date.now() },
+        sender,
+      );
+    },
+    observePeerReply(context: Parameters<WorkboardResultDelivery["observePeerReply"]>[0]) {
+      state.owner?.results.observePeerReply(context);
+    },
+    observePeerSend(runId: string | undefined, mode: unknown, result: unknown) {
+      return state.owner?.results.observeSend(runId, mode, result);
     },
     follow: followWorker,
     async assign(

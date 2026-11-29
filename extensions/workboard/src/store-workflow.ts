@@ -414,7 +414,9 @@ export class WorkboardWorkflowStore extends WorkboardPromoteStore {
           metadata: {
             ...existing.metadata,
             claim: undefined,
-            attempts: closeRunningAttempts(existing.metadata?.attempts, now, "stopped", reason),
+            attempts: existing.metadata?.automation?.assignment
+              ? existing.metadata.attempts
+              : closeRunningAttempts(existing.metadata?.attempts, now, "stopped", reason),
             comments: appendComment(existing.metadata?.comments, reason, now),
             stale: null,
           },

@@ -62,7 +62,11 @@ export function syncExecutionAttemptMetadata(
   execution: WorkboardExecution | undefined,
   now: number,
 ): WorkboardMetadata {
-  if (!execution) {
+  if (
+    !execution ||
+    (metadata.automation?.assignment &&
+      metadata.automation.assignment.workerSessionKey === execution.sessionKey)
+  ) {
     return metadata;
   }
   const attemptStatus = executionAttemptStatus(execution);

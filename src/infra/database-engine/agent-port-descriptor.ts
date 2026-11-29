@@ -9,6 +9,13 @@ import {
 } from "../../../packages/memory-host-sdk/src/host/memory-search-schema.js";
 import { readTranscriptPayload } from "../../config/sessions/transcript-payload.js";
 import { deriveTranscriptPredicateFields } from "../../config/sessions/transcript-predicate-fields.js";
+import {
+  ASSIGNMENT_CHECKLIST_TABLE,
+  assignmentChecklistSqlite,
+  assignmentChecklistPreData,
+  assignmentChecklistPostData,
+  withoutAssignmentChecklistPostgres,
+} from "../../state/openclaw-agent-assignment-checklist-fragment.js";
 import { withoutAgentPostgresColdArchiveChunks } from "../../state/openclaw-agent-cold-archive-chunks-schema.js";
 import { withoutAgentPostgresColdNavigation } from "../../state/openclaw-agent-cold-navigation-schema.js";
 import { FIRST_USE_ADDITIVE_AGENT_COLUMN_DEFINITIONS } from "../../state/openclaw-agent-db-additive-columns.js";
@@ -203,6 +210,7 @@ export async function loadAgentPortDescriptor(
   const legacyTrajectory = sourceVersion < 30;
   const catalog = agentPostgresRuntime.expectedCatalog.filter(
     (fact) =>
+      (!historical || fact.table !== ASSIGNMENT_CHECKLIST_TABLE) &&
       !(legacyColdArchive && fact.table === "session_transcript_cold_archive_chunks") &&
       (!legacyTrajectory ||
         fact.table !== "trajectory_runtime_events" ||
@@ -213,26 +221,41 @@ export async function loadAgentPortDescriptor(
   const keys = catalog.filter(
     (fact): fact is typeof fact & { value: string[] } => fact.kind === "primaryKey",
   );
+  const portTables = metadata.tables
+    .filter(({ name }) => !(legacyColdArchive && name === "session_transcript_cold_archive_chunks"))
+    .map(({ name, identities }) => ({
+      name,
+      identities,
+      columns: columns
+        .filter((fact) => fact.table === name)
+        .map((fact) => ({ name: fact.value.name, type: fact.value.type })),
+      pk: keys.find((fact) => fact.table === name)?.value ?? [],
+    }));
   const descriptor: PortDescriptor = {
     id: "agent",
     version: OPENCLAW_AGENT_SCHEMA_VERSION,
     minimumPostgresVersion: manifest.minimumPostgresVersion,
-    sqlite: OPENCLAW_AGENT_SCHEMA_SQL.replace(/^INSERT OR IGNORE INTO[^;]+;/gm, ""),
+    sqlite: OPENCLAW_AGENT_SCHEMA_SQL.replace(assignmentChecklistSqlite, "").replace(
+      /^INSERT OR IGNORE INTO[^;]+;/gm,
+      "",
+    ),
     tables: [
-      ...metadata.tables
-        .filter(
-          ({ name }) => !(legacyColdArchive && name === "session_transcript_cold_archive_chunks"),
-        )
-        .map(({ name, identities }) => ({
-          name,
-          identities,
-          columns: columns
-            .filter((fact) => fact.table === name)
-            .map((fact) => ({ name: fact.value.name, type: fact.value.type })),
-          pk: keys.find((fact) => fact.table === name)?.value ?? [],
-        })),
+      ...portTables.filter((table) => table.name !== ASSIGNMENT_CHECKLIST_TABLE),
       ...metadata.sqliteTables,
     ],
+    fragments: historical
+      ? []
+      : [
+          {
+            id: ASSIGNMENT_CHECKLIST_TABLE,
+            dependencies: [],
+            sqlite: assignmentChecklistSqlite,
+            preData: assignmentChecklistPreData,
+            postData: assignmentChecklistPostData,
+            tables: portTables.filter((table) => table.name === ASSIGNMENT_CHECKLIST_TABLE),
+            expectedCatalog: catalog.filter((fact) => fact.table === ASSIGNMENT_CHECKLIST_TABLE),
+          },
+        ],
     triggers: metadata.triggers.map(({ name, table, range }) => ({
       name,
       table,
@@ -240,7 +263,9 @@ export async function loadAgentPortDescriptor(
         .replace("IF NOT EXISTS ", "")
         .replace(/;$/, ""),
     })),
-    preData: agentPostgresRuntime.sql.slice(...metadata.preData) + agentSearchPostgresRuntime.sql,
+    preData:
+      withoutAssignmentChecklistPostgres(agentPostgresRuntime.sql.slice(...metadata.preData)) +
+      agentSearchPostgresRuntime.sql,
     omittedSqliteTriggers: AGENT_SCHEMA_COMPATIBILITY.optionalCanonicalTriggerGroups.flatMap(
       (group) =>
         group.triggers.map((trigger) => ({
@@ -257,7 +282,8 @@ export async function loadAgentPortDescriptor(
       IF FOUND THEN RAISE EXCEPTION 'Agent port refused duplicate-key voice JSON; cache key SHA-256 %',
         encode(sha256(convert_to(cache_key, 'UTF8')), 'hex')
         USING HINT = 'Repair through the voice store owner.'; END IF;
-    END $voice$;\n` + agentPostgresRuntime.sql.slice(...metadata.postData),
+    END $voice$;\n` +
+      withoutAssignmentChecklistPostgres(agentPostgresRuntime.sql.slice(...metadata.postData)),
     postgresPostData: (namespace) =>
       postgresSearchSql(
         agentTranscriptSearchSchema,
@@ -269,7 +295,7 @@ export async function loadAgentPortDescriptor(
       ),
     postgresSourcePostData: agentSourceSearchPostData,
     postgresDerivedTables: ["session_transcript_fts"],
-    expectedCatalog: catalog,
+    expectedCatalog: catalog.filter((fact) => fact.table !== ASSIGNMENT_CHECKLIST_TABLE),
     projections: [
       {
         tables: [

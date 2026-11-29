@@ -269,7 +269,9 @@ var isChatTranscriptMetadata = (() => {
     return (value) => check_0(value);
   })(),
   isProgressCard = (() => {
-    let External = [/(^sessionKey$|^revision$|^updatedAt$|^markdown$|^steps$)/u],
+    let External = [
+        /(^sessionKey$|^revision$|^updatedAt$|^markdown$|^steps$|^stepsSource$|^hasActiveAssignments$)/u,
+      ],
       check_0 = (value) =>
         typeof value == "object" &&
         value !== null &&
@@ -308,7 +310,13 @@ var isChatTranscriptMetadata = (() => {
                   (typeof unique_2.status == "string" && unique_2.status === "in_progress") ||
                   (typeof unique_2.status == "string" && unique_2.status === "completed")),
             ) &&
-            value.steps.length <= 50));
+            value.steps.length <= 50)) &&
+        (value.stepsSource === void 0 ||
+          !("stepsSource" in value) ||
+          (typeof value.stepsSource == "string" && value.stepsSource === "assignments")) &&
+        (value.hasActiveAssignments === void 0 ||
+          !("hasActiveAssignments" in value) ||
+          (typeof value.hasActiveAssignments == "boolean" && value.hasActiveAssignments === !0));
     return (value) => check_0(value);
   })(),
   isMessageReactionSummary = (() => {

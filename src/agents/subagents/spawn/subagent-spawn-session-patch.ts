@@ -28,12 +28,10 @@ import {
   type TrustedGroupMetadata,
 } from "../../../gateway/server-methods/agent-subagent-registration.js";
 import type { PreparedGatewaySessionLifecycle } from "../../../gateway/session-create-service.types.js";
+import { resolveSessionProjectRoot } from "../../../gateway/session-project-source.js";
 import { isSessionVisibilityAllowed } from "../../../gateway/session-sharing-policy.js";
 import type { GatewaySessionStoreTargetWithStore } from "../../../gateway/session-utils-store.types.js";
-import {
-  prepareSessionWorktreeCreation,
-  resolveSessionProjectRoot,
-} from "../../../gateway/session-worktree-preparation.js";
+import { prepareSessionWorktreeCreation } from "../../../gateway/session-worktree-preparation.js";
 import {
   captureSessionTarget,
   type SessionTarget,

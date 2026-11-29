@@ -16,6 +16,7 @@ import { unwrapWorkboardSqliteResult } from "./sqlite-store-errors.js";
 
 type WorkboardSqliteStores = WorkboardPersistence & {
   ready: Promise<void>;
+  cardPublicationScope: string | object;
   readWriteToken(this: void): string | undefined;
   close(this: void): Promise<void>;
   runWithWriteAuthority: WorkboardWriteAuthority;
@@ -106,6 +107,7 @@ export function createWorkboardSqliteStores(options: {
       }
     },
     ready,
+    cardPublicationScope: selectedDatabase ?? databasePath,
     readWriteToken: () => readSqliteDatabaseWriteTokenForPath(databasePath),
     cards: {
       register: bindOperation("cards.register", true),

@@ -619,6 +619,7 @@ it("keeps the latest task through a stale wake, stale pickup, and same-turn infe
     });
     const displayNote = "No tool result or model reply since 12:14 UTC.";
     await writeTask({ kind: "display-note", note: displayNote });
+    await writeTask({ kind: "assignment-note", note: "Assignments: 2 running" });
     const annotated = f.read()!.task!;
     expect(annotated).toMatchObject({
       line: authored,
@@ -627,8 +628,11 @@ it("keeps the latest task through a stale wake, stale pickup, and same-turn infe
       updatedAt: 100,
     });
     expect(presentSessionTask(annotated).line).toContain(displayNote);
+    expect(presentSessionTask(annotated).line).toContain("2 running");
     expect(presentSessionTask(annotated).line.length).toBeLessThanOrEqual(240);
     await writeTask({ kind: "display-note", note: null });
+    expect(presentSessionTask(f.read()!.task!).line).toContain("2 running");
+    await writeTask({ kind: "assignment-note", note: null });
     expect(presentSessionTask(f.read()!.task!).line).toBe(authored);
     await writeTask({
       kind: "line",

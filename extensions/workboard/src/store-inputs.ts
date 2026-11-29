@@ -1,4 +1,5 @@
 import type {
+  WorkboardAutomation,
   WorkboardBoardSummary,
   WorkboardCard,
   WorkboardDiagnostic,
@@ -47,6 +48,8 @@ export type WorkboardOwnedCardPatch = WorkboardCardPatch & {
 export type WorkboardUpdateCardOptions = {
   automationLaunch?: WorkboardLaunchState;
   automationFollow?: WorkboardFollow | null;
+  assignment?: WorkboardAutomation["assignment"];
+  ownsAssignmentAttempts?: true;
   allowMetadataDependencyLinks?: boolean;
   enforceStatusHolds?: boolean;
   event?: Omit<WorkboardEvent, "id" | "at">;

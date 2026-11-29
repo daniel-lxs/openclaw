@@ -423,6 +423,16 @@ CREATE TABLE "session_pending_inputs" (
   UNIQUE ("session_id", "idempotency_key")
 );
 
+CREATE TABLE "session_progress_assignment_checklists" (
+  "session_key" text COLLATE "C" NOT NULL,
+  "session_id" text COLLATE "C" NOT NULL,
+  "steps_json" text COLLATE "C" NOT NULL,
+  "steps_hash" text COLLATE "C" NOT NULL,
+  "dismissed" bigint NOT NULL DEFAULT 0,
+  "source_updated_at" bigint NOT NULL,
+  PRIMARY KEY ("session_key")
+);
+
 CREATE TABLE "session_progress_cards" (
   "session_key" text COLLATE "C" NOT NULL,
   "markdown" text COLLATE "C",
@@ -811,6 +821,8 @@ ALTER TABLE "session_participants" ADD FOREIGN KEY ("session_key") REFERENCES "s
 ALTER TABLE "session_pending_inputs" ADD FOREIGN KEY ("session_id") REFERENCES "session_windows" ("session_id") ON UPDATE NO ACTION ON DELETE CASCADE NOT DEFERRABLE;
 
 ALTER TABLE "session_pending_inputs" ADD FOREIGN KEY ("session_key") REFERENCES "session_nodes" ("session_key") ON UPDATE NO ACTION ON DELETE CASCADE NOT DEFERRABLE;
+
+ALTER TABLE "session_progress_assignment_checklists" ADD FOREIGN KEY ("session_key") REFERENCES "session_progress_cards" ("session_key") ON UPDATE NO ACTION ON DELETE CASCADE NOT DEFERRABLE;
 
 ALTER TABLE "session_progress_cards" ADD FOREIGN KEY ("session_key") REFERENCES "session_nodes" ("session_key") ON UPDATE NO ACTION ON DELETE CASCADE NOT DEFERRABLE;
 

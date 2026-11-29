@@ -201,6 +201,11 @@ const toolSchemas = {
     action: Type.Union([Type.Literal("start"), Type.Literal("stop"), Type.Literal("replace")]),
     agentId: Type.Optional(Type.String({ description: "Worker agent for a new assignment." })),
     label: Type.Optional(Type.String({ description: "Session label for a new assignment." })),
+    permissionMode: Type.Optional(
+      Type.Literal("read-only", {
+        description: "Constrain a read-only worker to inspection in the shared checkout.",
+      }),
+    ),
     expectedWorkerSessionKey: Type.Optional(
       Type.String({
         description: "For stop or replace, copy the current worker key from the card.",
@@ -486,7 +491,7 @@ export function createWorkboardTools(params: {
       name: "workboard_assign",
       label: "Manage Worker Assignment",
       description:
-        "Start a managed assignment on an unassigned card with the original operator's authority. Only its creating coordinator can stop or replace that worker. Replace waits for Stop to settle and returns a fresh idle worker of the same agent. Send the brief to worker.sessionKey with sessions_send after success.",
+        "Start a managed assignment on an unassigned card in the operator turn. Reserve downstream integration and QA workers now; they can stay idle until their inputs are ready. Later worker-reply turns cannot start independent assignments. Only the creating coordinator can stop or replace its worker. Replace waits for Stop to settle and returns a fresh idle worker of the same agent. In a Git project each write-capable worker gets its own branch and checkout. Send the brief to worker.sessionKey with sessions_send after success.",
       parameters: toolSchemas.assign,
       execute: async (toolCallId, rawParams) => {
         const { record, id } = await readScopedCardToolParams(rawParams);
@@ -496,7 +501,7 @@ export function createWorkboardTools(params: {
         }
         if (
           action !== "start" &&
-          ["agentId", "label", "silenceMinutes", "deadlineMinutes", "note"].some(
+          ["agentId", "label", "permissionMode", "silenceMinutes", "deadlineMinutes", "note"].some(
             (key) => record[key] !== undefined,
           )
         ) {
@@ -508,6 +513,7 @@ export function createWorkboardTools(params: {
                 action,
                 agentId: readStringParam(record, "agentId", { required: true }),
                 label: readStringParam(record, "label"),
+                permissionMode: record.permissionMode === "read-only" ? "read-only" : undefined,
                 silenceMinutes: record.silenceMinutes as number | undefined,
                 deadlineMinutes: record.deadlineMinutes as number | undefined,
                 note: readStringParam(record, "note"),

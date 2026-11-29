@@ -20,6 +20,7 @@ export type SessionEntryCurrentFacts = {
   permissionMode?: SessionEntry["permissionMode"];
   toolOverrides?: SessionEntry["toolOverrides"];
   sessionRoot?: SessionEntry["sessionRoot"];
+  projectId?: SessionEntry["projectId"];
   authProfileOverride?: SessionEntry["authProfileOverride"];
   authProfileOverrideSource?: SessionEntry["authProfileOverrideSource"];
   modelOverride?: SessionEntry["modelOverride"];

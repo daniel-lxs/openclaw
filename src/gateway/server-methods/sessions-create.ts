@@ -33,15 +33,13 @@ import {
   validateAgentToolSessionCreation,
 } from "../session-creation-provenance.js";
 import { prepareSessionDeviceFolder } from "../session-device-folder.js";
+import { resolveSessionProjectRoot } from "../session-project-source.js";
 import {
   resolveRequestedSessionAgentId as resolveRequestedGlobalAgentId,
   resolveSessionCreateAgentId,
 } from "../session-request-agent.js";
 import { loadGatewaySessionEntryReadOnlyInWorker } from "../session-utils-store-worker.js";
-import {
-  prepareSessionWorktreeCreation,
-  resolveSessionProjectRoot,
-} from "../session-worktree-preparation.js";
+import { prepareSessionWorktreeCreation } from "../session-worktree-preparation.js";
 import { prepareSkillLibrarySessionCreation } from "../skill-library-session.js";
 import { gatewayClientUploadPolicyError } from "../upload-policy.js";
 import { createAgentRuntimeAuthorityGuard } from "./agent-runtime-authority.js";
@@ -362,14 +360,15 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
     }
     const deferWorktree =
       p.worktree === true && !emptyWorkspace && hasInitialTurn && !existingTargetEntry;
-    let projectRoot: string | undefined;
-    if (requestedProjectId) {
-      const project = await resolveSessionProjectRoot(cfg, requestedProjectId, p.worktree === true);
-      if (!project.ok) {
-        respond(false, undefined, project.error);
-        return;
-      }
-      projectRoot = project.value;
+    const selectedProject = await resolveSessionProjectRoot(
+      cfg,
+      requestedProjectId,
+      p.worktree === true,
+      toolRequester?.expectedProjectRoot,
+    );
+    if (!selectedProject.ok) {
+      respond(false, undefined, selectedProject.error);
+      return;
     }
     let sessionAgentId = catalogAgentId ?? explicitlyRequestedAgent.agentId;
     if (repository) {
@@ -378,7 +377,7 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
     }
     let preparedWorktree: PreparedGatewaySessionLifecycle | undefined;
     const sessionExecCwd = requestedExecNode ? requestedCwd : undefined;
-    let sessionCwd = requestedExecNode ? undefined : (projectRoot ?? requestedCwd);
+    let sessionCwd = requestedExecNode ? undefined : (selectedProject.value ?? requestedCwd);
     let prepareLifecycle: Parameters<typeof createGatewaySession>[0]["prepareLifecycle"];
     // Worktree creation validates its own source; the default may exist only on a worker.
     const preparedRoot =
@@ -442,7 +441,7 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
       sessionAgentId = agentId;
       const inheritParentWorktree =
         !emptyWorkspace &&
-        !projectRoot &&
+        !selectedProject.value &&
         !requestedCwd &&
         !requestedProjectGitUrl &&
         spawnRequesterSessionKey &&
@@ -453,9 +452,10 @@ export const sessionCreateHandlers: GatewayRequestHandlers = {
         const prepared = await prepareSessionWorktreeCreation({
           cfg,
           target: lifecycleTarget,
-          workspace: emptyWorkspace ? { kind: "empty" } : (projectRoot ?? requestedCwd),
+          workspace: emptyWorkspace ? { kind: "empty" } : (selectedProject.value ?? requestedCwd),
           inheritParentKey: inheritParentWorktree ? spawnRequesterSessionKey : undefined,
           projectGitUrl: requestedProjectGitUrl,
+          expectedProjectRoot: toolRequester?.expectedProjectRoot,
           name: requestedWorktreeName,
           baseRef: worktreeBaseRef,
           deferWorktree,

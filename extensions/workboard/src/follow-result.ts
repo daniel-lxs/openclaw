@@ -1,0 +1,325 @@
+import { createHash } from "node:crypto";
+import type { WorkboardCard } from "@openclaw/workboard-contract";
+import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
+import { isSilentReplyText } from "openclaw/plugin-sdk/reply-runtime";
+import { isSubagentSessionKey } from "openclaw/plugin-sdk/routing";
+import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
+import type { OpenClawPluginApi } from "../api.js";
+import type { WorkboardStore } from "./store.js";
+
+type ClosingCard = {
+  startedAt: number;
+  followerKey: string;
+  sessionId: string;
+  revision: string;
+  native: boolean;
+  reported?: true;
+};
+
+type AgentEvent = Parameters<
+  Parameters<OpenClawPluginApi["runtime"]["events"]["onAgentEvent"]>[0]
+>[0];
+type Run = { runId?: string; sessionKey?: string; sessionId?: string };
+type Observation = {
+  id: string;
+  revision: string;
+  startedAt: number;
+  coordinator: string;
+  sessionId: string;
+};
+
+/** Follow bookkeeping and later reply-flow activity do not change what the worker reported. */
+export function closedWorkboardResult(card: WorkboardCard): string | undefined {
+  if (card.status !== "done" && card.status !== "blocked") {
+    return undefined;
+  }
+  const meta = card.metadata;
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        card.status,
+        card.events?.findLast((e) => e.toStatus === card.status && e.fromStatus !== e.toStatus)
+          ?.id ??
+          card.completedAt ??
+          card.createdAt,
+        meta?.automation?.summary,
+        card.notes,
+        meta?.comments?.at(-1)?.id,
+        meta?.proof?.at(-1)?.id,
+        meta?.artifacts?.at(-1)?.id,
+      ]),
+    )
+    .digest("hex");
+}
+
+export function hasReportedWorkboardResult(card: WorkboardCard): boolean {
+  const result = card.metadata?.automation?.follow?.result;
+  return result?.reported === true && result.revision === closedWorkboardResult(card);
+}
+
+export class WorkboardResultDelivery {
+  private readonly closing = new Map<string, Map<string, ClosingCard>>();
+  private readonly queuedWakes = new Map<string, { revision: string; cancel: () => boolean }>();
+  private readonly reports = new Map<string, Observation>();
+  private readonly peerReplies = new Map<string, { worker: string; runId: string }>();
+
+  constructor(private readonly store: WorkboardStore) {}
+
+  async closed(card: WorkboardCard, caller: OpenClawPluginToolContext) {
+    const follow = card.metadata?.automation?.follow;
+    const runId = caller.runId;
+    const revision = closedWorkboardResult(card);
+    if (!runId || !revision || !follow || caller.sessionKey !== follow.workerSessionKey) {
+      return;
+    }
+    if (
+      follow.result?.revision === revision &&
+      (follow.result.reported || (follow.result.workerRunId && follow.result.workerRunId !== runId))
+    ) {
+      return;
+    }
+    const cards = this.closing.get(runId) ?? new Map<string, ClosingCard>();
+    const previous = cards.get(card.id);
+    if (previous?.startedAt === follow.startedAt && previous.revision === revision) {
+      return;
+    }
+    const native =
+      runId === card.runId ||
+      isSubagentSessionKey(caller.sessionKey) ||
+      (caller.inputProvenance?.kind === "inter_session" &&
+        caller.inputProvenance.sourceTool === "sessions_send" &&
+        caller.inputProvenance.sourceSessionKey === follow.sessionKey);
+    cards.set(card.id, {
+      startedAt: follow.startedAt,
+      followerKey: follow.sessionKey,
+      sessionId: follow.sessionId,
+      revision,
+      native,
+    });
+    this.closing.set(runId, cards);
+    await this.store.updateFollow(card.id, (latest) => {
+      const active = latest.metadata?.automation?.follow;
+      if (
+        active?.startedAt !== follow.startedAt ||
+        closedWorkboardResult(latest) !== revision ||
+        (active.result?.revision === revision && active.result.workerRunId === runId)
+      ) {
+        return undefined;
+      }
+      return {
+        ...active,
+        result: {
+          revision,
+          workerRunId: runId,
+          ...(active.result?.revision === revision && active.result.reported
+            ? { reported: true as const }
+            : {}),
+        },
+      };
+    });
+  }
+
+  observeSend(runId: string | undefined, mode: unknown, result: unknown) {
+    const cards = runId && this.closing.get(runId);
+    if (!cards || (mode !== undefined && mode !== "followup")) {
+      return;
+    }
+    const receipt = asOptionalRecord(asOptionalRecord(result)?.details);
+    if (
+      !receipt ||
+      receipt.targetDisposition === "steered" ||
+      (receipt.status !== "ok" && receipt.status !== "accepted" && receipt.status !== "no_reply")
+    ) {
+      return;
+    }
+    for (const [id, card] of cards) {
+      if (card.followerKey === receipt.sessionKey) {
+        // The native handback has custody. Only its own delivered coordinator final
+        // discharges recovery; acceptance suppresses the immediate competing wake.
+        card.reported = true;
+        if (typeof receipt.runId === "string" && cards.size === 1) {
+          const result = {
+            id,
+            revision: card.revision,
+            startedAt: card.startedAt,
+            coordinator: card.followerKey,
+            sessionId: card.sessionId,
+          };
+          // A waited send returns its recipient's owned, settled reply after the
+          // corresponding lifecycle publication. An accepted send still needs that publication.
+          if (
+            receipt.status === "ok" &&
+            typeof receipt.reply === "string" &&
+            receipt.reply.trim() &&
+            !isSilentReplyText(receipt.reply)
+          ) {
+            return this.store.runOperation(() => this.confirm(result));
+          }
+          if (receipt.status === "accepted") {
+            this.reports.set(receipt.runId, result);
+          }
+        }
+      }
+    }
+  }
+
+  hasPendingReport(cardId: string, revision: string): boolean {
+    return [...this.reports.values()].some((r) => r.id === cardId && r.revision === revision);
+  }
+
+  watchQueuedWake(
+    id: string,
+    revision: string,
+    receipt: { cancel: () => boolean; settled: Promise<unknown> },
+  ) {
+    const entry = { revision, cancel: receipt.cancel };
+    this.queuedWakes.set(id, entry);
+    const forget = () => {
+      if (this.queuedWakes.get(id) === entry) {
+        this.queuedWakes.delete(id);
+      }
+    };
+    void receipt.settled.then(forget, forget);
+  }
+
+  /** Host-stamped source run on the native sessions_send terminal handback. */
+  observePeerReply(
+    caller: Run & {
+      inputProvenance?: {
+        kind: string;
+        sourceTool?: string;
+        sourceSessionKey?: string;
+        runId?: string;
+      };
+    },
+  ) {
+    const origin = caller.inputProvenance;
+    if (
+      caller.runId &&
+      origin?.kind === "inter_session" &&
+      origin.sourceTool === "sessions_send" &&
+      origin.sourceSessionKey &&
+      origin.runId
+    ) {
+      this.peerReplies.set(caller.runId, { worker: origin.sourceSessionKey, runId: origin.runId });
+    }
+  }
+
+  takeSettlement(event: AgentEvent): (() => Promise<WorkboardCard[]>) | undefined {
+    const closed = this.closing.get(event.runId);
+    this.closing.delete(event.runId);
+    const seen = this.reports.get(event.runId);
+    const peer = this.peerReplies.get(event.runId);
+    if (!seen && !peer && !closed) {
+      return undefined;
+    }
+    this.reports.delete(event.runId);
+    this.peerReplies.delete(event.runId);
+    return async () => {
+      const delivery = asOptionalRecord(event.data.terminalDelivery);
+      const visible = asOptionalRecord(event.data.terminalReply)?.disposition === "visible";
+      const delivered =
+        event.data.phase === "end" &&
+        !event.data.aborted &&
+        event.sessionKey &&
+        ((delivery?.status === "sent" &&
+          typeof delivery.resultCount === "number" &&
+          delivery.resultCount > 0) ||
+          (visible &&
+            event.controlUiVisible !== false &&
+            event.projectSessionMessages !== false &&
+            delivery?.status !== "failed" &&
+            delivery?.status !== "partial_failed"));
+      if (delivered && (seen || peer)) {
+        await this.reported(event, seen, peer);
+      }
+      const ready: WorkboardCard[] = [];
+      for (const [id, closing] of closed ?? []) {
+        if (closing.native || closing.reported) {
+          continue;
+        }
+        const card = await this.store.get(id);
+        if (
+          card &&
+          !card.metadata?.archivedAt &&
+          card.metadata?.automation?.follow?.startedAt === closing.startedAt &&
+          closedWorkboardResult(card) === closing.revision &&
+          !hasReportedWorkboardResult(card)
+        ) {
+          ready.push(card);
+        }
+      }
+      return ready;
+    };
+  }
+
+  private async reported(
+    event: AgentEvent,
+    seen: Observation | undefined,
+    peer: { worker: string; runId: string } | undefined,
+  ) {
+    let observed = seen;
+    if (peer) {
+      // A single native handback may name no card. Credit it only when the producing
+      // run and its exact closed result identify one assignment.
+      const matching = (await this.store.listSessionCards(peer.worker)).filter((card) => {
+        const follow = card.metadata?.automation?.follow;
+        return (
+          follow?.sessionKey === event.sessionKey &&
+          follow?.workerSessionKey === peer.worker &&
+          follow.result?.workerRunId === peer.runId &&
+          follow.result.revision === closedWorkboardResult(card)
+        );
+      });
+      if (matching.length === 1) {
+        const card = matching[0]!;
+        const follow = card.metadata!.automation!.follow!;
+        observed = {
+          id: card.id,
+          revision: follow.result!.revision,
+          startedAt: follow.startedAt,
+          coordinator: follow.sessionKey,
+          sessionId: follow.sessionId,
+        };
+      }
+    }
+    if (observed) {
+      const result = observed;
+      if (
+        result.coordinator !== event.sessionKey ||
+        (event.sessionId && result.sessionId !== event.sessionId)
+      ) {
+        return;
+      }
+      await this.confirm(result);
+    }
+  }
+
+  private async confirm(result: Observation) {
+    const latest = await this.store.updateFollow(result.id, (card) => {
+      const follow = card.metadata?.automation?.follow;
+      if (
+        !follow ||
+        follow.sessionId !== result.sessionId ||
+        follow.startedAt !== result.startedAt ||
+        follow.sessionKey !== result.coordinator ||
+        closedWorkboardResult(card) !== result.revision ||
+        hasReportedWorkboardResult(card)
+      ) {
+        return undefined;
+      }
+      return {
+        ...follow,
+        result: {
+          ...(follow.result?.revision === result.revision ? follow.result : {}),
+          revision: result.revision,
+          reported: true,
+        },
+      };
+    });
+    const queued = this.queuedWakes.get(result.id);
+    if (queued?.revision === result.revision && hasReportedWorkboardResult(latest)) {
+      queued.cancel();
+    }
+  }
+}

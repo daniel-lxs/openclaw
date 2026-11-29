@@ -76,6 +76,125 @@ async function setup(
   };
 }
 
+it("tracks a queued retry and its stopped predecessor as distinct physical attempts", async () => {
+  const worker = { sessionKey: workerKey, sessionId: "worker-1" };
+  const { store, tool, onAgentEvent, followUps, start } = await setup(async () => ({
+    worker,
+    replace: async () => worker,
+    stop: vi.fn(),
+    release: vi.fn(),
+  }));
+  const { id } = await store.create({ title: "Recover the programme" });
+  await tool(coordinator, "workboard_assign").execute("assign", {
+    action: "start",
+    id,
+    agentId: "worker",
+  });
+  const publish = (runId: string, phase: string, at: number, terminal = false) =>
+    onAgentEvent.mock.calls.at(-1)![0]({
+      stream: "lifecycle",
+      sessionKey: workerKey,
+      runId,
+      ts: at,
+      seq: at,
+      data: { phase, ...(terminal && { executionSettled: true, aborted: phase === "error" }) },
+    });
+  const at = Date.now();
+  publish("old-run", "start", at);
+  await expect.poll(() => store.get(id)).toMatchObject({ status: "running", runId: "old-run" });
+  await followUps.recordSendAcceptance(coordinator, undefined, {
+    details: {
+      status: "accepted",
+      targetDisposition: "queued",
+      sessionKey: workerKey,
+      runId: "new-run",
+    },
+  });
+  await expect(store.get(id)).resolves.toMatchObject({
+    runId: "old-run",
+    metadata: { attempts: [{ status: "running" }, { status: "queued" }] },
+  });
+  publish("old-run", "error", at + 5, true);
+  publish("new-run", "start", at + 10);
+  await expect.poll(() => store.get(id)).toMatchObject({ status: "running", runId: "new-run" });
+  await tool(coordinator, "workboard_move").execute("close", { id, status: "done" });
+  await expect(store.get(id)).resolves.toMatchObject({
+    status: "done",
+    metadata: {
+      attempts: [
+        { runId: "old-run", status: "stopped", endedAt: at + 5 },
+        { runId: "new-run", status: "running", startedAt: at + 10 },
+      ],
+    },
+  });
+  await store.update(id, { metadata: { attempts: [] } });
+  await followUps.service.stop?.({} as never);
+  const restarted = start();
+  publish("new-run", "end", at + 20, true);
+  publish("old-run", "end", at + 3, true);
+  await expect
+    .poll(() => store.get(id))
+    .toMatchObject({
+      status: "done",
+      runId: "new-run",
+      metadata: {
+        attempts: [
+          { runId: "old-run", status: "stopped", endedAt: at + 5 },
+          { runId: "new-run", status: "succeeded", endedAt: at + 20 },
+        ],
+      },
+    });
+  await restarted.service.stop?.({} as never);
+});
+
+it("clears the active card when native stop settles before its lifecycle notification", async () => {
+  const worker = { sessionKey: workerKey, sessionId: "worker-1" };
+  const { store, tool, followUps } = await setup(async () => ({
+    worker,
+    replace: async () => worker,
+    stop: vi.fn(),
+    release: vi.fn(),
+  }));
+  const { id } = await store.create({ title: "Retire the writer" });
+  await tool(coordinator, "workboard_assign").execute("start", {
+    action: "start",
+    id,
+    agentId: "worker",
+  });
+  const failure = {
+    sessionKey: workerKey,
+    runId: "failed-once",
+    at: Date.now(),
+    status: "failed" as const,
+  };
+  await store.recordAssignmentRun(failure);
+  await store.recordAssignmentRun(failure);
+  await expect(store.get(id)).resolves.toMatchObject({ metadata: { failureCount: 1 } });
+  await store.recordAssignmentRun({
+    sessionKey: workerKey,
+    runId: "held",
+    at: Date.now(),
+    status: "running",
+  });
+  await tool(coordinator, "workboard_assign").execute("stop", {
+    action: "stop",
+    id,
+    expectedWorkerSessionKey: workerKey,
+  });
+  await expect(store.get(id)).resolves.toMatchObject({
+    status: "blocked",
+    execution: { status: "idle" },
+    metadata: {
+      failureCount: 1,
+      attempts: [
+        { runId: "failed-once", status: "failed" },
+        { runId: "held", status: "stopped" },
+      ],
+    },
+  });
+  await followUps.service.stop?.({} as never);
+});
+
 it("keeps the card on its current worker during replacement and drops stop rights on restart", async () => {
   const settled = Promise.withResolvers<void>();
   const stopping = Promise.withResolvers<void>();
@@ -478,30 +597,232 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
       lifecycle(source, "error");
     }
     if (source === "reported" || source === "queued") {
-      followUps.observePeerSend(source, "followup", {
+      await followUps.observePeerSend(source, "followup", {
         details: {
           sessionKey: coordinator.sessionKey,
+          runId: `report-${source}`,
+          ...(source === "reported" ? { reply: "I reported this result." } : {}),
           status: source === "queued" ? "accepted" : "ok",
         },
       });
     }
     lifecycle(source, source === "independent" ? "error" : "end", true);
-    if (source === "reported" || source === "queued") {
-      await vi.waitFor(async () =>
-        expect((await store.get(card.id))?.metadata?.automation?.follow).toBeUndefined(),
-      );
+    if (source === "reported" || source === "queued" || source === "peer") {
+      if (source === "peer") {
+        followUps.observePeerReply({
+          ...coordinator,
+          runId: `report-${source}`,
+          inputProvenance: {
+            kind: "inter_session",
+            sourceTool: "sessions_send",
+            sourceSessionKey: workerKey,
+            runId: source,
+          },
+        });
+      }
+      onAgentEvent.mock.calls.at(-1)![0]({
+        runId: `report-${source}`,
+        sessionKey: coordinator.sessionKey,
+        sessionId: coordinator.sessionId,
+        ts: Date.now(),
+        seq: 1,
+        stream: "lifecycle",
+        data: {
+          phase: "end",
+          executionSettled: true,
+          terminalReply: { disposition: source === "queued" ? "silent" : "visible" },
+        },
+      });
+      if (source !== "queued") {
+        await vi.waitFor(async () =>
+          expect((await store.get(card.id))?.metadata?.automation?.follow?.result?.reported).toBe(
+            true,
+          ),
+        );
+      } else {
+        expect(
+          (await store.get(card.id))?.metadata?.automation?.follow?.result?.reported,
+        ).toBeUndefined();
+      }
       expect(wakes()).toHaveLength(0);
     }
     if (source === "independent") {
       await vi.waitFor(() => expect(wakes()).toHaveLength(1));
       expect(wakes()[0]?.[1]).toMatchObject({ sessionKey: coordinator.sessionKey });
       await vi.waitFor(async () =>
-        expect((await store.get(card.id))?.metadata?.automation?.follow).toBeUndefined(),
+        expect((await store.get(card.id))?.metadata?.automation?.follow?.woke?.at(-1)).toMatch(
+          /^result:/,
+        ),
       );
     }
   }
   // Checking only a finished worker must leave its still-running sibling's silence clock intact.
   await followUps.sweep(progressAt + 11 * MINUTE);
   expect(wakes().filter(([notice]) => notice.includes(quietCard.id))).toHaveLength(1);
+  followUps.service.stop();
+});
+
+it("remembers the delivered card result across a silent worker echo and a restart", async () => {
+  const { store, sessions, followUps, start, tool, onAgentEvent, wakes } = await setup();
+  const { id } = await store.create({ title: "Verify the offline site" });
+  await tool(coordinator, "workboard_follow").execute("follow", {
+    id,
+    workerSessionKey: workerKey,
+  });
+  const worker = {
+    runId: "produce-result",
+    agentId: "worker",
+    sessionKey: workerKey,
+    sessionId: "worker-1",
+  };
+  await tool(worker, "workboard_move").execute("done", { id, status: "done" });
+  const report = { ...coordinator, runId: "handoff" };
+  await followUps.observePeerSend(worker.runId, "followup", {
+    details: { status: "accepted", runId: report.runId, sessionKey: coordinator.sessionKey },
+  });
+  await tool(report, "workboard_read").execute("review", { id });
+  const at = Date.now() + 1000;
+  onAgentEvent.mock.calls.at(-1)![0]({
+    runId: report.runId,
+    sessionKey: coordinator.sessionKey,
+    sessionId: coordinator.sessionId,
+    seq: 1,
+    ts: at,
+    stream: "lifecycle",
+    data: {
+      phase: "end",
+      executionSettled: true,
+      terminalReply: { disposition: "visible", text: "The offline site passed." },
+    },
+  });
+  sessions.get(coordinator.sessionKey)!.lastActivityAt = at;
+  sessions.get(workerKey)!.lastActivityAt = at + 5000;
+  await followUps.sweep(at + 3 * MINUTE);
+  expect(wakes()).toHaveLength(0);
+  followUps.service.stop();
+  const restarted = start();
+  try {
+    await restarted.sweep(at + 5 * MINUTE);
+    expect(wakes()).toHaveLength(0);
+    await store.addComment(id, { body: "The latest verification found a broken link." });
+    // Merely opening this new revision and answering an unrelated turn acknowledges nothing.
+    const unrelated = { ...coordinator, runId: "unrelated" };
+    await tool(unrelated, "workboard_read").execute("inspect", { id });
+    onAgentEvent.mock.calls.at(-1)![0]({
+      runId: unrelated.runId,
+      sessionKey: coordinator.sessionKey,
+      ts: at + 6 * MINUTE,
+      seq: 1,
+      stream: "lifecycle",
+      data: {
+        phase: "end",
+        executionSettled: true,
+        terminalReply: { disposition: "visible", text: "Here is the separate status." },
+      },
+    });
+    await restarted.sweep(at + 7 * MINUTE);
+    expect(wakes()).toHaveLength(1);
+  } finally {
+    restarted.service.stop();
+  }
+});
+
+it("reports sibling closures once as an explicit batch and leaves a revised result unheard", async () => {
+  const { store, sessions, tool, followUps, system, wakes } = await setup();
+  const now = Date.now() + 100_000;
+  const cards = await Promise.all(
+    ["Venues", "Programme", "Tickets"].map((title) => store.create({ title })),
+  );
+  for (const [index, card] of cards.entries()) {
+    const key = `agent:worker:batch-${index}`;
+    const actor = {
+      agentId: "worker",
+      sessionKey: key,
+      sessionId: `worker-${index}`,
+      runId: `producer-${index}`,
+    };
+    sessions.set(key, {
+      key,
+      sessionId: actor.sessionId,
+      run: "idle",
+      archived: false,
+      lastActivityAt: now - (index ? 5_000 : 90_000),
+    });
+    await tool(coordinator, "workboard_follow").execute("follow", {
+      id: card.id,
+      workerSessionKey: key,
+    });
+    await store.addComment(card.id, { body: `Verified ${card.title} in the integrated site.` });
+    await tool(actor, "workboard_move").execute("done", { id: card.id, status: "done" });
+  }
+  const done = Promise.withResolvers<{
+    status: "completed";
+    executionStarted: true;
+    delivered: true;
+    summary: string;
+  }>();
+  const cancelled = Promise.withResolvers<{
+    status: "cancelled";
+    executionStarted: false;
+    delivered: false;
+  }>();
+  const cancel = vi.fn(() => {
+    cancelled.resolve({ status: "cancelled", executionStarted: false, delivered: false });
+    return true;
+  });
+  vi.mocked(system.enqueueSessionEvent)
+    .mockReturnValueOnce({
+      id: "queued-batch",
+      accepted: Promise.resolve({ ok: true }),
+      cancel,
+      settled: cancelled.promise,
+    })
+    .mockReturnValueOnce({
+      id: "batch",
+      accepted: Promise.resolve({ ok: true }),
+      cancel: () => false,
+      settled: done.promise,
+    });
+  await followUps.sweep(now);
+  expect(wakes()).toHaveLength(1);
+  for (const card of cards) {
+    expect(wakes()[0]?.[0]).toContain(card.id);
+  }
+  for (const card of cards) {
+    expect(wakes()[0]?.[0]).toContain(`Verified ${card.title}`);
+  }
+  await followUps.observePeerSend("producer-0", "followup", {
+    details: {
+      sessionKey: coordinator.sessionKey,
+      runId: "venues-report",
+      status: "ok",
+      reply: "Venues verified.",
+    },
+  });
+  expect(cancel).toHaveBeenCalledOnce();
+  await vi.waitFor(async () => {
+    await followUps.sweep(now + MINUTE);
+    expect(wakes()).toHaveLength(2);
+  });
+  expect(wakes()[1]?.[0]).not.toContain(cards[0]!.id);
+  expect(wakes()[1]?.[0]).toContain(cards[1]!.id);
+  expect(wakes()[1]?.[0]).toContain(cards[2]!.id);
+  await store.addComment(cards[2]!.id, { body: "A new Tickets result arrived." });
+  done.resolve({
+    status: "completed",
+    executionStarted: true,
+    delivered: true,
+    summary: "Delivered the two remaining results.",
+  });
+  await vi.waitFor(async () =>
+    expect((await store.get(cards[1]!.id))?.metadata?.automation?.follow?.result?.reported).toBe(
+      true,
+    ),
+  );
+  await followUps.sweep(now + 2 * MINUTE);
+  expect(wakes()).toHaveLength(3);
+  expect(wakes()[2]?.[0]).toContain(cards[2]!.id);
+  expect(wakes()[2]?.[0]).not.toContain(cards[0]!.id);
+  expect(wakes()[2]?.[0]).not.toContain(cards[1]!.id);
   followUps.service.stop();
 });

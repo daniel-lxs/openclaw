@@ -308,6 +308,39 @@ describe("Workboard gateway lifecycle sync", () => {
     });
   });
 
+  it("repairs a managed run after restart only from the exact terminal snapshot", async () => {
+    const sessionKey = "agent:worker:managed";
+    const { card, sweep, read } = await linked({ sessionKey });
+    const assignment = {
+      agentId: "main",
+      sessionKey: "agent:main:coord",
+      sessionId: "coord-1",
+      workerSessionKey: sessionKey,
+    };
+    const at = card.updatedAt + 10;
+    await store.updateFollow(
+      card.id,
+      () => ({ ...assignment, startedAt: at, silenceMinutes: 1, deadlineAt: at + 60_000 }),
+      { sessionKey },
+      assignment,
+    );
+    await store.recordAssignmentRun({ sessionKey, runId: "pending", at, status: "running" });
+    const ended = {
+      ...lifecycleSession(sessionKey, "done", at + 10),
+      startedAt: at,
+      endedAt: at + 10,
+    };
+    await sweep([{ ...ended, lastRunId: "another-run" }]);
+    await expect(read()).resolves.toMatchObject({
+      status: "running",
+      metadata: { attempts: [{ runId: "pending", status: "running" }] },
+    });
+    await sweep([{ ...ended, lastRunId: "pending", status: "killed", abortedLastRun: true }]);
+    await expect(read()).resolves.toMatchObject({
+      status: "blocked",
+      metadata: { attempts: [{ runId: "pending", status: "stopped", endedAt: at + 10 }] },
+    });
+  });
   it("settles a running execution without reopening a manually completed card", async () => {
     const sessionKey = "agent:main:done";
     const { card, read, sweep } = await linked({

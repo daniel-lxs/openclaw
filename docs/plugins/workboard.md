@@ -550,6 +550,11 @@ example, finish a card after a file wake. Workboard uses the coordinator's saved
 follow and sends one notice about the card. An explicit peer report to the
 coordinator after closure keeps its native delivery path.
 
+After the coordinator delivers a result it observed for a closed card, Workboard
+remembers that result for this assignment. Later activity in the worker session,
+including an empty peer reply, cannot trigger another notice for that result.
+An undelivered result remains eligible for recovery.
+
 Closing the card from the coordinator ends its follow. Marking a completed task
 **seen** also ends the follow without a wake. Follows survive a Gateway restart.
 Workboard checks for recovery and file results once a minute. A card that reaches
@@ -558,8 +563,28 @@ Workboard checks for recovery and file results once a minute. A card that reache
 To manage a worker through a silence wake, start the assignment in the original
 operator turn. Call `workboard_assign` with `action: "start"`, the unassigned
 card's `id`, and the worker's `agentId`. It links a new idle worker. Send the
-brief to the returned `worker.sessionKey`, then record the accepted run with
-`workboard_follow`.
+brief to the returned `worker.sessionKey` when the inputs are ready. Reserve
+planned integration and verification workers in the original operator turn,
+even if they will start work later. Worker-reply turns can send to an existing
+worker, but they cannot enroll a new independent worker. Workboard records queued acceptance,
+actual start and terminal outcome against the worker session and run ID. A retry
+has its own attempt. Closing a deliverable preserves the outcomes of earlier
+failed or stopped attempts.
+
+For a local Git assignment, each write-capable worker starts in its own managed
+worktree and branch at the selected checkout’s current commit. For a coordinator
+in a registered project worktree, the Gateway uses that project while branching
+from the coordinator’s checked-out revision. The tool returns
+the branch and path. Work from that directory and include the commit in the
+handoff. An integration worker can bring accepted changes together on its own
+branch. A worker created with `permissionMode: "read-only"` can share the source
+checkout. See [Managed worktrees](/concepts/managed-worktrees).
+
+The coordinator’s detailed progress card shows the assignment checklist from
+the recorded attempts. Its unfinished task line also shows assignment counts. A worker can finish its run while its deliverable still
+awaits review. Authored notes and sequential plans remain available alongside
+assignment progress. Use `workboard_follow` to change silence or deadline
+settings or to attach a watch.
 
 On a silence wake, read the worker's last actions with `sessions_history`. To
 correct it, use `sessions_send` with `mode: "steer"` and inspect the receipt.
@@ -610,19 +635,20 @@ its workspace `AGENTS.md`:
 
 ```markdown
 For each new assignment, create the Workboard card and call `workboard_assign`
-with `action: "start"`, its ID, and `agentId: "worker"`. Send the brief once to the returned key
-with `sessions_send` and `timeoutSeconds: 0`. When the send is accepted, call
-`workboard_follow` with the card id, the session key and the runId, then end the
-turn. The worker's reply starts a new turn. Do not poll `sessions_list` or
+with `action: "start"`, its ID, and `agentId: "worker"`. Reserve the integration
+worker in this operator turn too. Keep it idle until the component commits arrive.
+Send the brief once to the returned key
+with `sessions_send` and `timeoutSeconds: 0`. Check the acceptance receipt
+and end the turn. Workboard records the run ID. Use `workboard_follow` to set a
+different silence limit or deadline. The worker's reply starts a new turn. Do not poll `sessions_list` or
 `sessions_history` while waiting; read history only for a specific piece of
-evidence or a delivery problem. To continue an assignment, send to the same key
-and follow the card again. On a silence wake, inspect the worker's recent
+evidence or a delivery problem. To continue an assignment, send to the same key. On a silence wake, inspect the worker's recent
 history. Steer it if a correction will help. If the requester differs and the
 run can finish, queue the correction with `mode: "followup"`. For replacement, use
 `workboard_assign` with `action: "replace"`, the card ID, and its current
 `expectedWorkerSessionKey`. Send the new brief only after it returns the fresh
-worker. If it refuses, keep the card with its current worker. Update the
-detailed progress card when a worker hands off, fails, or is replaced. When a
+worker. If it refuses, keep the card with its current worker. Workboard updates the assignment checklist as each run changes. Add a note
+when a handoff or blocker needs explanation. When a
 later worker message changes nothing you already reported, answer exactly
 `NO_REPLY`. Close the card with the verified result.
 ```

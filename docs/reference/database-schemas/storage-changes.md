@@ -22,6 +22,19 @@ data. Load once and consume committed postimages or invalidations rather than
 adding freshness queries. [Authority publication](/reference/database-schemas/worker-access#final-authority-without-sql)
 is a separate owner contract: a data receipt alone never grants permission.
 
+## Workboard assignment checklists
+
+Workboard's per-run card attempts are the source of assignment progress. The
+progress-card writer materializes the derived checklist in
+`session_progress_assignment_checklists`, bound to the coordinator's session
+key and current physical session ID. Existing stores can read their authored
+progress without this table. Publishing the first assignment checklist installs
+the optional table through the database owner. Authored Markdown and ordered
+steps remain in `session_progress_cards`. Both forms use the native progress
+revision and scoped change notification. A shared clear dismisses the displayed
+checklist, and resetting the session removes it. Workboard can rebuild the
+projection from its persisted assignment records.
+
 ## Agent JSON predicate columns
 
 [Agent schema 26](/reference/database-schemas/agent-schema-history#json-predicate-columns)

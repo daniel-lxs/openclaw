@@ -30,6 +30,8 @@ export const ProgressCardSchema = closedObject({
   updatedAt: Type.Integer(),
   markdown: Type.Optional(Type.String()),
   steps: Type.Optional(Type.Array(ProgressCardStepSchema, { maxItems: PROGRESS_CARD_MAX_STEPS })),
+  stepsSource: Type.Optional(Type.Literal("assignments")),
+  hasActiveAssignments: Type.Optional(Type.Literal(true)),
 });
 export type ProgressCard = Static<typeof ProgressCardSchema>;
 

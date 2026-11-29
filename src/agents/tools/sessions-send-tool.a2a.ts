@@ -63,6 +63,7 @@ export async function runSessionsSendA2AFlow(params: {
     replyAdmission: params.replyAdmission,
     timeoutMs: params.replyTimeoutMs,
     sourceSessionKey: params.targetSessionKey,
+    ...(child ? {} : { sourceRunId: params.runId }),
     ...(child ? {} : { sourceAgentId: params.targetAgentId }),
     callGateway: gatewayCall,
     sourceTool: child ? "subagent_announce" : "sessions_send",

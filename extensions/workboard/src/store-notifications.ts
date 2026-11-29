@@ -1,10 +1,16 @@
 import type {
+  WorkboardAutomation,
   WorkboardCard,
   WorkboardFollow,
   WorkboardNotification,
   WorkboardNotificationSubscription,
 } from "@openclaw/workboard-contract";
 import { resolveIntegerOption } from "openclaw/plugin-sdk/number-runtime";
+import {
+  assignmentRunPatch,
+  stopAssignmentAttempts,
+  type AssignmentRunObservation,
+} from "./assignment-attempts.js";
 import { cardRunId, cardSessionKey, compareNotifications } from "./store-card-helpers.js";
 import type {
   WorkboardCardPatch,
@@ -20,10 +26,49 @@ import {
 import { WorkboardWorkflowStore } from "./store-workflow.js";
 
 export class WorkboardNotificationStore extends WorkboardWorkflowStore {
+  async recordAssignmentRun(
+    observation: AssignmentRunObservation,
+    sender?: { sessionKey?: string; sessionId?: string },
+  ) {
+    await this.enqueueMutation(async () => {
+      const cards = await this.listSessionCards(observation.sessionKey);
+      for (const card of cards) {
+        const assignment = card.metadata?.automation?.assignment;
+        if (
+          sender &&
+          (!assignment ||
+            assignment.sessionKey !== sender.sessionKey ||
+            assignment.sessionId !== sender.sessionId)
+        ) {
+          continue;
+        }
+        const patch = assignmentRunPatch(card, observation);
+        if (patch) {
+          await this.updateCard(card, patch, {
+            ownsAssignmentAttempts: true,
+            event: {
+              kind:
+                observation.status === "queued"
+                  ? "attempt_accepted"
+                  : observation.status === "running"
+                    ? "attempt_started"
+                    : "attempt_updated",
+              sessionKey: observation.sessionKey,
+              runId: observation.runId,
+            },
+            eventAt: observation.at,
+          });
+        }
+      }
+    });
+  }
+
   async updateFollow(
     id: string,
     next: (card: WorkboardCard) => WorkboardFollow | null | undefined,
     link: Pick<WorkboardCardPatch, "sessionKey" | "runId"> = {},
+    assignment?: WorkboardAutomation["assignment"],
+    stoppedWorker?: string,
   ): Promise<WorkboardCard> {
     return await this.enqueueMutation(async () => {
       const card = await this.requireCard(id);
@@ -33,11 +78,50 @@ export class WorkboardNotificationStore extends WorkboardWorkflowStore {
       }
       const previousWorker = cardSessionKey(card);
       // A replacement is followed before its send. The prior run remains in the attempt history.
-      const patch =
+      const patch: WorkboardCardPatch =
         previousWorker && link.sessionKey && previousWorker !== link.sessionKey
           ? { runId: null, execution: null, ...link }
           : link;
-      return await this.updateCard(card, patch, { automationFollow: follow });
+      const retired =
+        stoppedWorker ??
+        (assignment && previousWorker !== assignment.workerSessionKey ? previousWorker : undefined);
+      if (retired && card.metadata?.automation?.assignment?.workerSessionKey === retired) {
+        if (stoppedWorker && card.status === "running") {
+          patch.status = "blocked";
+        } else if (
+          !stoppedWorker &&
+          (card.status === "running" ||
+            (card.status === "blocked" &&
+              card.metadata.lifecycleStatusSourceUpdatedAt !== undefined))
+        ) {
+          patch.status = "ready";
+        }
+        const now = Math.max(Date.now(), card.updatedAt);
+        const attempts = stopAssignmentAttempts(card, retired, now);
+        if (attempts || patch.status === "blocked") {
+          patch.metadata = {
+            ...(attempts ? { attempts } : {}),
+            ...(patch.status === "blocked" ? { lifecycleStatusSourceUpdatedAt: now } : {}),
+          };
+        }
+        if (stoppedWorker && card.execution?.status === "running") {
+          patch.execution = { ...card.execution, status: "idle", updatedAt: Date.now() };
+        }
+      }
+      // A follow can name a queued input. The lifecycle owner changes the current
+      // physical run only when that input actually starts.
+      if (
+        !assignment &&
+        card.metadata?.automation?.assignment?.workerSessionKey === link.sessionKey &&
+        link.sessionKey
+      ) {
+        delete patch.runId;
+      }
+      return await this.updateCard(card, patch, {
+        automationFollow: follow,
+        assignment,
+        ...(retired && { ownsAssignmentAttempts: true }),
+      });
     });
   }
 

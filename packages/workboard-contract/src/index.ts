@@ -44,6 +44,7 @@ export const WORKBOARD_EVENT_KINDS = [
   "claimed",
   "heartbeat",
   "execution_updated",
+  "attempt_accepted",
   "attempt_started",
   "attempt_updated",
   "comment_added",
@@ -61,6 +62,7 @@ export const WORKBOARD_EVENT_KINDS = [
   "stale",
 ] as const;
 export const WORKBOARD_ATTEMPT_STATUSES = [
+  "queued",
   "running",
   "succeeded",
   "failed",
@@ -138,6 +140,7 @@ export type WorkboardEvent = {
 export type WorkboardRunAttempt = {
   id: string;
   status: WorkboardAttemptStatus;
+  /** While queued, the receipt time. A native run start supplies the execution start. */
   startedAt: number;
   endedAt?: number;
   engine?: WorkboardExecutionEngine;
@@ -326,6 +329,8 @@ export type WorkboardFollow = {
   };
   /** Wake reasons already delivered, so a restart does not repeat them. */
   woke?: string[];
+  /** Identity of the closed result, its producing worker run, and confirmed coordinator handoff. */
+  result?: { revision: string; workerRunId?: string; reported?: true };
   /** Card state last written to the waiting session's task line. */
   line?: "handoff" | "blocked" | "done";
 };
@@ -347,6 +352,8 @@ export type WorkboardAutomation = {
   lastDispatchAt?: number;
   launch?: WorkboardLaunchState;
   follow?: WorkboardFollow;
+  /** Durable observation scope; control authority lives in the Gateway. */
+  assignment?: Pick<WorkboardFollow, "sessionKey" | "sessionId" | "agentId" | "workerSessionKey">;
 };
 
 export type WorkboardBoardMetadata = {

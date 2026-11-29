@@ -4,6 +4,7 @@ import { asNonArrayRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { Type } from "typebox";
 import { definePluginEntry } from "./api.js";
 import { registerWorkboardGatewayMethods, WorkboardStore } from "./runtime-api.js";
+import { createAssignmentChecklistService } from "./src/assignment-checklist.js";
 import { createWorkboardAutomationNudgeService } from "./src/automation-nudge.js";
 import { createWorkboardChangeEventService } from "./src/change-events.js";
 import { registerWorkboardCommand } from "./src/command.js";
@@ -166,7 +167,16 @@ export default definePluginEntry({
       onMatched: automationNudge.nudge,
     });
     resourceServices.push(lifecycleSync);
-    const followUps = createWorkboardFollowUps({ store, runtime: () => api.runtime });
+    const checklist = createAssignmentChecklistService(store, (facts) =>
+      api.runtime.system.recordSessionTask(facts),
+    );
+    resourceServices.push(checklist.service);
+    const followUps = createWorkboardFollowUps({
+      store,
+      runtime: () => api.runtime,
+      reconcileAssignments: checklist.reconcile,
+      mayHaveAssignment: checklist.mayHaveAssignment,
+    });
     resourceServices.push(followUps.service);
     api.session.controls.registerControlUiDescriptor({
       surface: "tab",
@@ -196,6 +206,7 @@ export default definePluginEntry({
       automationNudge,
       sessionsBoard,
       lifecycleSync,
+      checklist.service,
       followUps.service,
     ]) {
       api.registerService(service);
@@ -219,13 +230,19 @@ export default definePluginEntry({
     );
     api.on(
       "after_tool_call",
-      (event, context) => {
-        followUps.observePeerSend(context.runId ?? event.runId, event.params.mode, event.result);
+      async (event, context) => {
+        await followUps.observePeerSend(
+          context.runId ?? event.runId,
+          event.params.mode,
+          event.result,
+        );
+        return followUps.recordSendAcceptance(context, event.params.mode, event.result);
       },
       { matcher: ["sessions_send"] },
     );
-    api.on("agent_end", (event, context) =>
-      store.runOperation(async () => {
+    api.on("agent_end", (event, context) => {
+      followUps.observePeerReply({ ...context, runId: event.runId ?? context.runId });
+      return store.runOperation(async () => {
         await syncWorkboardAgentEnded({
           store,
           event,
@@ -233,8 +250,8 @@ export default definePluginEntry({
           readSessions: lifecycleSync.readSessions,
           onMatched: automationNudge.nudge,
         });
-      }),
-    );
+      });
+    });
     api.registerTool(
       (context) =>
         guardWorkboardToolsForWorkspaceAccess(

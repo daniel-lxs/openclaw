@@ -7,7 +7,15 @@ read_when:
   - You need the progress_card input, limits, rendering, or clearing contract
 ---
 
-`progress_card` is the single agent status tool for a session. It stores an ordered step plan, a compact Markdown note, or both. Each call replaces the whole card, so the latest write is the source of truth for someone following the work without reading the transcript.
+`progress_card` is the single agent status tool for a session. It stores an ordered step plan, a compact Markdown note, or both. Each call replaces the authored note and plan.
+
+Workboard also publishes an assignment checklist on the coordinator's card.
+The checklist follows committed worker-run attempts and can update while the
+coordinator is idle. Each worker’s run determines its displayed activity.
+An authored Markdown note stays on the card. When an
+authored sequential plan is present, the worker checklist appears in its own
+section. The shared clear action clears the displayed progress until another
+assignment change or authored update. [Workboard assignments](/plugins/workboard#delegating-to-another-session)
 
 The card belongs to the parent session the user is talking to and its agent. Spawned sub-agents never receive `progress_card` or its prompt reminder, including visible dashboard children and resumed children. Their results return to the parent, which owns progress updates. The tool binds the session and agent from the running session; the model only supplies `markdown` and `plan`.
 
@@ -53,7 +61,7 @@ For genuinely sequential work, a checklist can show the current phase:
 }
 ```
 
-Every call is a replacement, not a patch. Omitting `markdown` removes the previous note; omitting `plan` removes the previous checklist.
+Every call replaces the authored content. Omitting `markdown` removes the previous note; omitting `plan` removes the previous checklist.
 
 The tool returns a short receipt such as `Progress card updated (rev 4, 1/3 done)` or `Progress card updated (rev 4)` when there is no plan. Its structured result contains the revision and completed/total step counts, or `null` without a plan. Successful writes also update channel previews from the complete plan state. Failed or blocked writes leave the previous plan in place. Active channel previews retain a safe failure notice.
 

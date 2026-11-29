@@ -96,8 +96,13 @@ export function progressCardHeadsUp(
   hasActiveSubagentRun = false,
   endedAt?: number,
 ): ProgressCardHeadsUp | null {
+  const assigned = card?.stepsSource === "assignments";
   const staleForRun = card ? isProgressCardStaleForRun(card, startedAt) : false;
-  if (!hasActiveSubagentRun && progressCardRunOutcome(card, sessionStatus, startedAt, endedAt)) {
+  if (
+    !assigned &&
+    !hasActiveSubagentRun &&
+    progressCardRunOutcome(card, sessionStatus, startedAt, endedAt)
+  ) {
     return null;
   }
   const counts = card ? progressCounts(card) : null;
@@ -110,6 +115,7 @@ export function progressCardHeadsUp(
   }
   const status =
     step.status === "in_progress" &&
+    !assigned &&
     (staleForRun || (!hasActiveSubagentRun && (!hasActiveRun || sessionStatus === "done")))
       ? "paused"
       : step.status;
@@ -166,19 +172,24 @@ export function progressCardPresentation(
   const validStartedAt = asDateTimestampMs(startedAt);
   const validEndedAt = asDateTimestampMs(endedAt);
   const validUpdatedAt = asDateTimestampMs(card.updatedAt);
-  const runOutcome = progressCardRunOutcome(card, sessionStatus, startedAt, endedAt);
+  const assigned = card.stepsSource === "assignments";
+  const runOutcome = assigned
+    ? undefined
+    : progressCardRunOutcome(card, sessionStatus, startedAt, endedAt);
   // A refreshed snapshot written after a run ended belongs to the new status
   // check, not that run’s old completion time or outcome.
   // A later run does not own durable progress last updated before it starts.
   // Queued runs can retain the previous run's timestamps, but do not own its progress.
   const hasCurrentRunActivity =
     runtime?.connected !== false &&
-    runtime?.known !== false &&
-    (runtime?.hasActiveSubagentRun === true || (hasActiveRun && sessionStatus !== "done")) &&
-    !isProgressCardStaleForRun(card, startedAt) &&
-    (validUpdatedAt === undefined ||
-      (sessionStatus !== "queued" &&
-        (validStartedAt !== undefined || sessionStatus === undefined)));
+    (assigned
+      ? card.steps?.some((step) => step.status === "in_progress") === true
+      : runtime?.known !== false &&
+        (runtime?.hasActiveSubagentRun === true || (hasActiveRun && sessionStatus !== "done")) &&
+        !isProgressCardStaleForRun(card, startedAt) &&
+        (validUpdatedAt === undefined ||
+          (sessionStatus !== "queued" &&
+            (validStartedAt !== undefined || sessionStatus === undefined))));
   const terminalTimestamp =
     runOutcome &&
     !runtime?.hasActiveSubagentRun &&
@@ -187,7 +198,7 @@ export function progressCardPresentation(
       ? validEndedAt
       : undefined;
   const effectiveSessionStatus =
-    sessionStatus && TERMINAL_RUN_OUTCOMES[sessionStatus] && !terminalTimestamp
+    assigned || (sessionStatus && TERMINAL_RUN_OUTCOMES[sessionStatus] && !terminalTimestamp)
       ? undefined
       : sessionStatus;
   const activityTimestamp = terminalTimestamp ?? validUpdatedAt ?? Date.now();

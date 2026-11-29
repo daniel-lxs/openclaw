@@ -143,6 +143,7 @@ function Step(props: {
 }
 
 export function ProgressRuntime(props: {
+  hasActiveAssignments?: boolean;
   runtime?: SessionProgressCardRuntime;
   hasActiveRun?: boolean;
   sessionStatus?: SessionRunStatus;
@@ -179,7 +180,7 @@ export function ProgressRuntime(props: {
         .filter(Boolean)
         .join(" · ");
     }
-    if (runtime.hasActiveSubagentRun) {
+    if (runtime.hasActiveSubagentRun || props.hasActiveAssignments) {
       return t("sessionProgressCard.runtime.delegated");
     }
     if (props.terminalOutcome) {

@@ -16,6 +16,7 @@ import {
   closeOpenClawStateDatabaseAsync,
   closeOpenClawStateDatabaseForTest,
 } from "../../state/openclaw-state-db.js";
+import { createOperatorClient } from "../server-plugin-in-process-dispatch.test-support.js";
 import {
   controlUiClient,
   initializeRepository,
@@ -224,6 +225,40 @@ test("sessions.create rejects an invalid worktree base before persisting the ses
   });
   expect(readSession(storePath, sessionKey)).toBeUndefined();
   expect(dispatchInboundMessageMock).not.toHaveBeenCalled();
+});
+
+test("an internal project-bound create refuses a different resolved repository before worktree creation", async () => {
+  const { workspace, root, storePath } = await workspaceFixture("workboard-native-selection");
+  const other = await initializeRepository(root, "registered-other");
+  const project = await registerProjectRegistry({ path: other, name: "Team" });
+  const key = "agent:main:dashboard:assignment-other-project";
+  const client = createOperatorClient({
+    profileName: "project-coordinator",
+    scopes: ["operator.write"],
+  });
+  const result = await directSessionReq(
+    "sessions.create",
+    { key, agentId: "main", projectId: project.id, worktree: true, label: "Worker" },
+    {
+      client: {
+        ...client,
+        internal: {
+          ...client.internal,
+          agentToolCaller: {
+            agentId: "main",
+            sessionKey: "agent:main:main",
+            expectedProjectRoot: workspace,
+            assertCurrent: () => {},
+          },
+        },
+      },
+    },
+  );
+  expect(result).toMatchObject({
+    ok: false,
+    error: { message: expect.stringContaining("worker project root changed") },
+  });
+  expect(readSession(storePath, key)).toBeUndefined();
 });
 
 test.each(["local", "remote"] as const)(

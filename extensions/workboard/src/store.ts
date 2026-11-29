@@ -271,7 +271,13 @@ export class WorkboardStore extends WorkboardNotificationStore {
   ): Promise<boolean> {
     return await this.enqueueMutation(async () => {
       const result = await this.updateLatestCard(id, (card) => {
-        if (card.metadata?.archivedAt) {
+        if (
+          card.metadata?.archivedAt ||
+          (card.metadata?.automation?.assignment &&
+            card.metadata.automation.assignment.workerSessionKey === cardSessionKey(card))
+        ) {
+          // A session-level snapshot carries no per-input outcome. The assigned
+          // worker's host lifecycle events own its physical attempts.
           return undefined;
         }
         const patch: WorkboardOwnedCardPatch = {};

@@ -49,6 +49,10 @@ type WorkboardLifecycleSession = {
   status?: "running" | "done" | "failed" | "killed" | "timeout";
   hasActiveRun?: boolean;
   abortedLastRun?: boolean;
+  lastRunId?: string;
+  activeRunIds?: string[];
+  startedAt?: number;
+  endedAt?: number;
 };
 
 type WorkboardLifecycleSessionSnapshot = {
@@ -97,6 +101,18 @@ function needsWorkboardLifecycleReconciliation(card: WorkboardCard, now: number)
   }
   // A running claim can own an accepted session even when persisting its link failed.
   // Keep those cards, and stale cleanup, in the missed-event recovery sweep.
+  if (
+    card.metadata?.automation?.assignment?.workerSessionKey === cardSessionKey(card) &&
+    card.metadata?.automation?.assignment
+  ) {
+    return Boolean(
+      card.metadata.attempts?.some(
+        (attempt) =>
+          attempt.sessionKey === cardSessionKey(card) &&
+          (attempt.status === "queued" || attempt.status === "running"),
+      ),
+    );
+  }
   const claim = card.metadata?.claim;
   const settled = card.status === "review" || card.status === "blocked" || card.status === "done";
   return Boolean(
@@ -299,6 +315,12 @@ function normalizeSession(value: unknown): WorkboardLifecycleSession | undefined
     ...(status ? { status } : {}),
     ...(typeof value.hasActiveRun === "boolean" ? { hasActiveRun: value.hasActiveRun } : {}),
     ...(value.abortedLastRun === true ? { abortedLastRun: true } : {}),
+    ...(typeof value.lastRunId === "string" ? { lastRunId: value.lastRunId } : {}),
+    ...(Array.isArray(value.activeRunIds)
+      ? { activeRunIds: value.activeRunIds.filter((id): id is string => typeof id === "string") }
+      : {}),
+    ...(typeof value.startedAt === "number" ? { startedAt: value.startedAt } : {}),
+    ...(typeof value.endedAt === "number" ? { endedAt: value.endedAt } : {}),
   };
 }
 
@@ -549,6 +571,48 @@ export function createWorkboardLifecycleService(params: {
                     continue;
                   }
                   const observation = lifecycleFromSession(session, now);
+                  if (card.metadata?.automation?.assignment?.workerSessionKey === session.key) {
+                    // A restart can interrupt event delivery. Only the owning Gateway row's
+                    // exact terminal/active run ID can repair an outstanding attempt.
+                    const attempts = card.metadata.attempts ?? [];
+                    const active =
+                      session.hasActiveRun && session.activeRunIds?.length === 1
+                        ? session.activeRunIds[0]
+                        : undefined;
+                    if (
+                      active &&
+                      session.startedAt &&
+                      attempts.some((a) => a.runId === active && a.status === "queued")
+                    ) {
+                      await store.recordAssignmentRun({
+                        sessionKey: session.key,
+                        runId: active,
+                        at: session.startedAt,
+                        status: "running",
+                      });
+                    } else if (
+                      session.lastRunId &&
+                      session.endedAt &&
+                      (observation.state === "succeeded" || observation.state === "failed") &&
+                      attempts.some(
+                        (a) =>
+                          a.runId === session.lastRunId &&
+                          (a.status === "running" || a.status === "queued"),
+                      )
+                    ) {
+                      await store.recordAssignmentRun({
+                        sessionKey: session.key,
+                        runId: session.lastRunId,
+                        at: session.endedAt,
+                        startedAt: session.startedAt,
+                        status:
+                          session.status === "killed" || session.abortedLastRun
+                            ? "stopped"
+                            : observation.state,
+                      });
+                    }
+                    continue;
+                  }
                   if (
                     await store.syncLifecycle(card.id, {
                       ...LIFECYCLE_TARGETS[observation.state],

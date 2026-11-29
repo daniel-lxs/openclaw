@@ -20,6 +20,7 @@ export function projectSessionEntryCapabilityFacts(entry: SessionEntryCurrentFac
     sandboxMode: entry.sandboxMode,
     permissionMode: entry.permissionMode,
     sessionRoot: entry.sessionRoot,
+    projectId: entry.projectId,
     spawnedBy: entry.spawnedBy,
     spawnDepth: entry.spawnDepth,
     completionOwnerSessionKey: entry.completionOwnerSessionKey,

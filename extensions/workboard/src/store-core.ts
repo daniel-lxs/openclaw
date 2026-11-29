@@ -10,6 +10,7 @@ import type {
 import { resolveNonNegativeIntegerOption } from "openclaw/plugin-sdk/number-runtime";
 import { normalizeOptionalString } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { definedFields } from "../record-fields.js";
+import { observeManagedCards, publishManagedCard } from "./assignment-card-changes.js";
 import type { PersistedWorkboardCard } from "./persistence-types.js";
 import { normalizeAutomationPatch, normalizeCardAutomation } from "./store-automation.js";
 import { WorkboardBoardStore } from "./store-boards.js";
@@ -61,6 +62,10 @@ import { normalizeCappedStringList } from "./store-string-lists.js";
 
 export class WorkboardCoreStore extends WorkboardBoardStore {
   private lastNotificationSequence = 0;
+
+  observeManagedCards(listener: Parameters<typeof observeManagedCards>[1]) {
+    return observeManagedCards(this.cardPublicationScope, listener);
+  }
 
   async compensateWorkspaceMutation(before: WorkboardCard, after: WorkboardCard): Promise<void> {
     await this.enqueueMutation(async () => {
@@ -606,6 +611,9 @@ export class WorkboardCoreStore extends WorkboardBoardStore {
       updated = await this.store.registerIfUpdatedAt(next.id, nextEntry, expectedUpdatedAt);
     }
     if (updated) {
+      if (existing.metadata?.automation?.assignment || next.metadata?.automation?.assignment) {
+        publishManagedCard(this.cardPublicationScope, next.id, next);
+      }
       await this.deleteDetachedAttachments(existing, next);
       return next;
     }
@@ -666,6 +674,7 @@ export class WorkboardCoreStore extends WorkboardBoardStore {
           await this.subscriptionStore.delete(entry.key);
         }
       }
+      publishManagedCard(this.cardPublicationScope, cardId);
       const referenceUpdates = await this.removeReferencesToCard(cardId);
       return {
         deleted: true,

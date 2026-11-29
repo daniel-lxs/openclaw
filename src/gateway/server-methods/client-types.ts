@@ -18,6 +18,8 @@ export type TrustedAgentToolCaller = Readonly<{
   agentId: string;
   sessionKey: string;
   requesterOrigin?: RequesterOrigin;
+  /** Native project selector captured before a managed replacement stopped its old worker. */
+  expectedProjectRoot?: string;
   /** Parent audit binding captured with this caller; never grants execution authority. */
   executionIdentityToken?: ExecutionIdentityAdmissionToken;
   /** Exact admitted requester lifetime; identity alone does not establish live authority. */

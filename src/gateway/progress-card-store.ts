@@ -88,7 +88,7 @@ export const progressCardStore: ProgressCardStore = {
       assertCurrent?: () => void;
     },
     agentId?: string,
-  ): Promise<{ card: ReturnType<typeof readSessionProgressCard> }> {
+  ): Promise<{ card: ReturnType<typeof readSessionProgressCard>; changed?: boolean }> {
     const selected = getSessionActorStorageBinding({});
     if (
       selected?.actor.target.sessionKey === sessionKey &&
@@ -100,6 +100,7 @@ export const progressCardStore: ProgressCardStore = {
       markdown: input.markdown,
       steps: input.steps,
       expectedRevision: input.expectedRevision,
+      assignmentChecklist: input.assignmentChecklist,
     });
     const { scope: resolved, assertCurrent } = captureProgressCardTarget(
       sessionKey,

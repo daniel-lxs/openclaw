@@ -29,6 +29,7 @@ export function createSessionActorProgressCardStore(
               markdown: input.markdown,
               steps: input.steps,
               expectedRevision: input.expectedRevision,
+              assignmentChecklist: input.assignmentChecklist,
             }),
           },
         },

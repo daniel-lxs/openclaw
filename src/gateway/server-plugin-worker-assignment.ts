@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import type { SessionsProcessesListResult } from "../../packages/gateway-protocol/src/schema/session-processes.js";
 import type { SessionsCreateParams } from "../../packages/gateway-protocol/src/schema/sessions-create.js";
 import { assertAdmittedRunOperatorAuthority } from "../agents/admitted-run-context.js";
@@ -34,7 +35,17 @@ import {
 import { operatorScopeSatisfied } from "../shared/operator-scope-compat.js";
 import { authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import type { TrustedAgentToolCaller } from "./server-methods/client-types.js";
+import {
+  prepareSessionCreateFilesystemRoot,
+  prepareSessionCreateRequestedCwd,
+} from "./server-methods/session-create-root.js";
 import { captureOperatorToolGatewayContinuationContext } from "./server-plugin-in-process-dispatch.js";
+import {
+  assertAssignmentProjectCurrent,
+  withAssignmentStopSource,
+  prepareWorkerAssignmentWorkspace,
+  selectWorkerAssignmentCheckout,
+} from "./server-plugin-worker-workspace.js";
 
 // A later explicit restriction must survive replacement. Permission mode can be passed
 // through ordinary creation; the other ceilings have no independent-creation equivalent.
@@ -61,6 +72,8 @@ const workerPolicyFields = [
   "repositoryWorkspaceId",
   "sessionRoot",
 ] as const;
+
+const coordinatorPolicyFields = [...workerPolicyFields, "projectId"] as const;
 
 function assertIndependentSession(key: string, entry: SessionEntry | undefined) {
   if (
@@ -109,21 +122,24 @@ async function stopWorkerAndWaitForSettlement(
   worker: RuntimeWorkerAssignment["worker"],
   target: { agentId: string; storePath: string },
   caller: TrustedAgentToolCaller & { assertCurrent: SessionSourceAssertion },
+  source: Awaited<ReturnType<typeof selectWorkerAssignmentCheckout>>,
 ): Promise<SessionSourceAssertion> {
   const identities = [worker.sessionKey, worker.sessionId];
   const oldWork = { agentId: target.agentId, scope: target.storePath, identities };
   const beforeStop = captureSessionControllerSettlement(oldWork);
-  const abort = await bindAgentToolGatewayRequest({ revalidateOnCompletion: false })<{
-    ok: boolean;
-    status: string;
-    warning?: string;
-  }>({
-    method: "sessions.abort",
-    timeoutMs: null,
-    params: { key: worker.sessionKey, clearQueued: true },
-    agentToolCaller: caller,
-    sessionMutationCommitGuard: caller.assertCurrent,
-  });
+  const abort = await withAssignmentStopSource(source, caller.assertCurrent, (guard) =>
+    bindAgentToolGatewayRequest({ revalidateOnCompletion: false })<{
+      ok: boolean;
+      status: string;
+      warning?: string;
+    }>({
+      method: "sessions.abort",
+      timeoutMs: null,
+      params: { key: worker.sessionKey, clearQueued: true },
+      agentToolCaller: { ...caller, assertCurrent: guard },
+      sessionMutationCommitGuard: guard,
+    }),
+  );
   if (!abort.ok || abort.warning || !["aborted", "no-active-run"].includes(abort.status)) {
     throw new Error(abort.warning ?? "The Gateway could not confirm worker Stop.");
   }
@@ -167,6 +183,7 @@ export async function createWorkboardWorkerAssignment({
   agentId,
   label,
   toolCallId,
+  permissionMode,
 }: Parameters<
   NonNullable<PluginRuntime["gateway"]["createWorkerAssignment"]>
 >[0]): Promise<RuntimeWorkerAssignment> {
@@ -208,7 +225,7 @@ export async function createWorkboardWorkerAssignment({
       config: config(),
       agentId: coordinatorAgent,
       sessionKey: coordinatorKey,
-      fields: independentSessionFields,
+      fields: coordinatorPolicyFields,
       expected,
       errorMessage: "The creating coordinator session or its permissions changed.",
     });
@@ -235,11 +252,44 @@ export async function createWorkboardWorkerAssignment({
     if (coordinator.entry.sandbox || coordinator.entry.sandboxMode) {
       throw new Error("A restricted coordinator cannot create an independent assignment.");
     }
+    if (
+      coordinator.entry.execNode ||
+      coordinator.entry.execHost === "node" ||
+      coordinator.entry.deviceFolder ||
+      coordinator.entry.repositoryWorkspaceId
+    ) {
+      throw new Error("A remote coordinator workspace cannot create a local worker assignment.");
+    }
+    const project = await selectWorkerAssignmentCheckout(
+      config(),
+      coordinatorAgent,
+      coordinator.entry,
+      agentId,
+    );
+    const managedSource = coordinator.entry.worktree
+      ? await (
+          await import("./session-worktree-preparation.js")
+        ).readOwnedSessionWorktreeSource(coordinatorKey, coordinator.entry.worktree.id)
+      : undefined;
+    if (managedSource && project) {
+      // The native session stores a canonical root; registry paths can use a filesystem alias.
+      const [selectedRoot, ownedRoot] = await Promise.all([
+        realpath(project.cwd),
+        realpath(managedSource.worktree.path),
+      ]);
+      if (selectedRoot !== ownedRoot || managedSource.worktree.repoRoot !== project.repoRoot) {
+        throw new Error("The creating coordinator's managed worktree binding changed.");
+      }
+    }
+    const assertWorkspaceCurrent = () => {
+      managedSource?.assertWorktreeCurrent();
+      assertAssignmentProjectCurrent(project, config());
+    };
     const expectedCoordinator = {
       sessionId: coordinatorId,
       lifecycleRevision: coordinator.entry.lifecycleRevision,
       ...Object.fromEntries(
-        independentSessionFields.map((field) => [field, coordinator.entry?.[field]]),
+        coordinatorPolicyFields.map((field) => [field, coordinator.entry?.[field]]),
       ),
     };
     const assertAuthority = composeSessionSourceAssertion(
@@ -265,14 +315,22 @@ export async function createWorkboardWorkerAssignment({
         }
       },
     );
-    const prepareCreate = (
+    const prepareCreate = async (
       callId: string,
       settings: Pick<SessionsCreateParams, "permissionMode" | "cwd" | "toolOverrides" | "label">,
-    ): SessionsCreateParams => {
-      const request = {
+      assertCurrent: SessionSourceAssertion,
+    ): Promise<SessionsCreateParams> => {
+      const request: SessionsCreateParams = {
         agentId,
         label: settings.label,
-        cwd: settings.cwd,
+        ...(await prepareWorkerAssignmentWorkspace(
+          project,
+          settings.permissionMode === "read-only",
+          settings.cwd,
+          assertCurrent,
+          config(),
+          authority.scopes,
+        )),
         permissionMode: settings.permissionMode,
         // The native scope owner reserves explicit tool overrides for admins.
         ...(settings.toolOverrides !== undefined ? { toolOverrides: settings.toolOverrides } : {}),
@@ -282,6 +340,35 @@ export async function createWorkboardWorkerAssignment({
       if (!access.allowed) {
         throw new Error(`Creating a worker with these settings requires ${access.missingScope}.`);
       }
+      // Check the same configured-root policy before disturbing an existing writer.
+      // The native sessions.create handler rechecks this when installing the successor.
+      if (request.cwd) {
+        const cwd = await prepareSessionCreateRequestedCwd({
+          cfg: config(),
+          requestedCwd: request.cwd,
+          permissionMode: request.permissionMode,
+          clientPresent: true,
+          clientScopes: authority.scopes,
+        });
+        if (!cwd.ok) {
+          throw new Error(cwd.error.message);
+        }
+      }
+      const directRoot =
+        request.cwd ??
+        (request.projectId && project?.project?.configuredRoot ? project.project.root : undefined);
+      if (directRoot) {
+        const root = prepareSessionCreateFilesystemRoot({
+          cfg: config(),
+          enforceSandboxContainment: true,
+          sessionCwd: directRoot,
+          requestedProjectId: request.projectId,
+          targetAgentId: agentId,
+        });
+        if (!root.ok) {
+          throw new Error(root.error.message);
+        }
+      }
       return request;
     };
     const create = async (request: SessionsCreateParams, assertCurrent: SessionSourceAssertion) => {
@@ -289,6 +376,9 @@ export async function createWorkboardWorkerAssignment({
         agentId: coordinatorAgent,
         sessionKey: coordinatorKey,
         requesterOrigin: selected.requesterOrigin,
+        ...(request.projectId && project?.project
+          ? { expectedProjectRoot: project.project.root }
+          : {}),
         assertCurrent,
       });
       if (session.runError) {
@@ -297,10 +387,21 @@ export async function createWorkboardWorkerAssignment({
       if (session.runStarted) {
         throw new Error("Workboard assignment creation expected an idle worker.");
       }
+      if (
+        request.worktree &&
+        !(session.worktree?.id && session.worktree.path && session.worktree.branch)
+      ) {
+        throw new Error(
+          `Idle session ${session.key} did not receive its managed worktree. No brief was dispatched.`,
+        );
+      }
       return {
         sessionKey: session.key,
         sessionId: session.sessionId,
         lifecycleRevision: session.entry.lifecycleRevision ?? null,
+        ...(session.worktree
+          ? { worktree: { ...session.worktree, baseCommit: request.worktreeBaseRef } }
+          : {}),
       };
     };
     initial.assertCurrent();
@@ -309,17 +410,23 @@ export async function createWorkboardWorkerAssignment({
       initial.assertCurrent,
       selected.assertCurrent,
       coordinator.source,
+      assertWorkspaceCurrent,
       assertAuthority,
     ]);
     // Fresh destination settings start at the agent defaults. Retain only requester ceilings.
-    const first = prepareCreate(JSON.stringify([initial.instance.instanceId, toolCallId]), {
-      label,
-      ...narrowSessionEventSettings(coordinator.entry, undefined),
-    });
+    const first = await prepareCreate(
+      JSON.stringify([initial.instance.instanceId, toolCallId]),
+      { label, ...narrowSessionEventSettings(coordinator.entry, { permissionMode }) },
+      initialGuard,
+    );
     let worker = await custody.runWithRequester(() => create(first, initialGuard));
     let busy = false;
     const publicWorker = () =>
-      Object.freeze({ sessionKey: worker.sessionKey, sessionId: worker.sessionId });
+      Object.freeze({
+        sessionKey: worker.sessionKey,
+        sessionId: worker.sessionId,
+        ...(worker.worktree ? { worktree: worker.worktree } : {}),
+      });
     const control = async (replace: boolean) => {
       const user = currentCoordinator();
       const requester = resolveGatewayToolOperatorSelection({ requireRequesterOrigin: true });
@@ -354,6 +461,7 @@ export async function createWorkboardWorkerAssignment({
             user.assertCurrent,
             wake,
             requester.assertCurrent,
+            ...(replace ? [assertWorkspaceCurrent] : []),
           ]);
           current();
           using resources = new DisposableStack();
@@ -402,15 +510,25 @@ export async function createWorkboardWorkerAssignment({
           // Decide whether the new destination can retain every old restriction
           // before stopping the current writer. A separate session cannot inherit enables.
           const successor = policy
-            ? prepareCreate(JSON.stringify([old.sessionId, "replace"]), {
-                cwd: policy.entry?.sessionRoot,
-                ...narrowSessionEventSettings(policy.entry, undefined),
-              })
+            ? await prepareCreate(
+                JSON.stringify([old.sessionId, "replace"]),
+                {
+                  cwd: policy.entry?.sessionRoot,
+                  ...narrowSessionEventSettings(policy.entry, { permissionMode }),
+                },
+                current,
+              )
             : undefined;
           // Reacquire the row in this invocation. Another writer may have retired
           // the issuing turn's prepared SQLite view while its operator remained valid.
           const coordinatorNow = await readCoordinator(expectedCoordinator);
           resources.defer(coordinatorNow.release);
+          if (
+            coordinatorNow.entry?.projectId !== coordinator.entry?.projectId ||
+            coordinatorNow.entry?.worktree?.id !== coordinator.entry?.worktree?.id
+          ) {
+            throw new Error("The creating coordinator's checkout changed.");
+          }
           const guard = composeSessionSourceAssertion([
             current,
             coordinatorNow.source,
@@ -418,11 +536,16 @@ export async function createWorkboardWorkerAssignment({
             policy?.source,
           ]);
           guard();
-          const afterStop = await stopWorkerAndWaitForSettlement(old, target, {
-            agentId: coordinatorAgent,
-            sessionKey: coordinatorKey,
-            assertCurrent: guard,
-          });
+          const afterStop = await stopWorkerAndWaitForSettlement(
+            old,
+            target,
+            {
+              agentId: coordinatorAgent,
+              sessionKey: coordinatorKey,
+              assertCurrent: guard,
+            },
+            replace ? project : undefined,
+          );
           if (successor) {
             worker = await create(successor, afterStop);
           }

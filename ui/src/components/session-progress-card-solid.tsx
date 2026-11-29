@@ -269,6 +269,7 @@ export function ProgressDetailsContent(
     <div class="task-progress-details__plan" data-has-steps={Boolean(props.card.steps?.length)}>
       <Show when={!props.hideRuntime}>
         <ProgressRuntime
+          hasActiveAssignments={props.card.hasActiveAssignments}
           runtime={props.runtime}
           hasActiveRun={props.hasActiveRun}
           sessionStatus={props.sessionStatus}
@@ -529,6 +530,7 @@ function DetailsCard(props: CardProps) {
           <CardMenu {...props} />
         </span>
         <ProgressRuntime
+          hasActiveAssignments={props.card.hasActiveAssignments}
           runtime={props.runtime}
           hasActiveRun={props.hasActiveRun}
           sessionStatus={props.sessionStatus}
@@ -637,6 +639,7 @@ function ComposerCard(props: CardProps) {
           </span>
         </span>
         <ProgressRuntime
+          hasActiveAssignments={props.card.hasActiveAssignments}
           runtime={props.runtime}
           hasActiveRun={props.hasActiveRun}
           sessionStatus={props.sessionStatus}
@@ -683,6 +686,7 @@ function BoardCard(props: CardProps) {
         </span>
       </div>
       <ProgressRuntime
+        hasActiveAssignments={props.card.hasActiveAssignments}
         runtime={props.runtime}
         hasActiveRun={props.hasActiveRun}
         sessionStatus={props.sessionStatus}

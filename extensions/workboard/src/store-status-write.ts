@@ -24,8 +24,12 @@ export function finishRun(
   now: number,
   reason?: string,
 ): { status: "done" | "blocked"; execution?: WorkboardExecution; metadata: WorkboardMetadata } {
+  const managed = Boolean(
+    card.metadata?.automation?.assignment &&
+    card.metadata.automation.assignment.workerSessionKey === cardSessionKey(card),
+  );
   const execution =
-    card.execution?.status === "running"
+    !managed && card.execution?.status === "running"
       ? { ...card.execution, status, updatedAt: now }
       : card.execution;
   return {
@@ -34,12 +38,14 @@ export function finishRun(
     metadata: {
       ...card.metadata,
       claim: undefined,
-      attempts: closeRunningAttempts(
-        card.metadata?.attempts,
-        now,
-        status === "done" ? "succeeded" : "blocked",
-        reason,
-      ),
+      attempts: managed
+        ? card.metadata?.attempts
+        : closeRunningAttempts(
+            card.metadata?.attempts,
+            now,
+            status === "done" ? "succeeded" : "blocked",
+            reason,
+          ),
       failureCount: status === "done" ? 0 : (card.metadata?.failureCount ?? 0) + 1,
     },
   };

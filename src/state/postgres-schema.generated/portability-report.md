@@ -21,10 +21,10 @@
 | state    | trigger       |     0 |          0 |        0 |
 | state    | virtualTable  |     0 |          0 |        0 |
 | state    | internalTable |     1 |          0 |        1 |
-| agent    | table         |    46 |         46 |        0 |
-| agent    | column        |   430 |        394 |       36 |
-| agent    | index         |   105 |         99 |        6 |
-| agent    | foreignKey    |    29 |         29 |        0 |
+| agent    | table         |    47 |         47 |        0 |
+| agent    | column        |   436 |        400 |       36 |
+| agent    | index         |   106 |        100 |        6 |
+| agent    | foreignKey    |    30 |         30 |        0 |
 | agent    | check         |    73 |         73 |        0 |
 | agent    | trigger       |     8 |          4 |        4 |
 | agent    | virtualTable  |     2 |          0 |        2 |

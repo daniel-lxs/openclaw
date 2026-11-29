@@ -41,7 +41,6 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { hasInternalHookListeners } from "../hooks/internal-hooks.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import {
-  resolveProjectRegistry,
   resolveWorkspaceProject,
   selectStoredProjectRegistry,
 } from "../projects/project-registry.js";
@@ -51,10 +50,7 @@ import type {
   PrepareGatewaySessionLifecycle,
   PreparedGatewaySessionLifecycle,
 } from "./session-create-service.types.js";
-import {
-  resolveSessionProjectRootForRecord,
-  selectSessionWorktreeProjectSource,
-} from "./session-project-source.js";
+import { selectSessionWorktreeProjectSource } from "./session-project-source.js";
 import { invalidSessionRequest, nonGitWorktreeSourceMessage } from "./session-request-error.js";
 import { captureSessionMutationRouting } from "./session-sharing-preparation.js";
 import { resolveExplicitSessionName } from "./session-title-state.js";
@@ -64,19 +60,6 @@ import {
   createSessionWorktreeBinding,
   prepareSessionWorktreeCwd,
 } from "./session-worktree-binding.js";
-
-/** Resolve registered sources identically for dashboard and native child sessions. */
-export async function resolveSessionProjectRoot(
-  cfg: OpenClawConfig,
-  projectId: string,
-  worktree: boolean,
-): Promise<Result<string, ErrorShape>> {
-  const project = await resolveProjectRegistry(cfg, projectId);
-  if (!project) {
-    return invalidSessionRequest(`unknown project id: ${projectId}`);
-  }
-  return resolveSessionProjectRootForRecord(project, worktree);
-}
 
 type AcceptedWorktreeSource = NonNullable<
   PreparedGatewaySessionLifecycle["pendingWorktree"]
@@ -201,23 +184,13 @@ async function prepareSpawnParentWorktreeSource(
       withCurrent: async (run) => await run({ assertCurrent, signal: options.signal }),
     };
   }
-  const context = captureWorktreeRunEndContext(process.env);
-  const accept = captureWorktreeRegistryReadGuard(context, "source-owner", {
-    id: parent.entry.worktree.id,
-    ownerKind: "session",
-    ownerId: parent.canonicalKey,
-  });
-  const worktree = await readLiveRegistryWorktreeByOwner(context, "session", parent.canonicalKey);
-  const assertWorktreeCurrent = accept(worktree);
+  const { worktree, assertWorktreeCurrent } = await readOwnedSessionWorktreeSource(
+    parent.canonicalKey,
+    parent.entry.worktree.id,
+  );
   options.signal?.throwIfAborted();
-  if (
-    !worktree ||
-    worktree.id !== parent.entry.worktree.id ||
-    parent.entry.archivedAt !== undefined
-  ) {
-    throw new SessionWorktreeSourceChangedError(
-      "Spawn parent managed worktree changed; retry from its current session",
-    );
+  if (parent.entry.archivedAt !== undefined) {
+    refuse();
   }
   // Validate the inherited source through the child creation commit. After that,
   // persisted workspace intent belongs to the child and uses its admitted run.
@@ -247,6 +220,24 @@ async function prepareSpawnParentWorktreeSource(
         },
       }),
   };
+}
+
+/** Bind the registry's current source owner. PR and display metadata are independent. */
+export async function readOwnedSessionWorktreeSource(sessionKey: string, id: string) {
+  const context = captureWorktreeRunEndContext(process.env);
+  const accept = captureWorktreeRegistryReadGuard(context, "source-owner", {
+    id,
+    ownerKind: "session",
+    ownerId: sessionKey,
+  });
+  const worktree = await readLiveRegistryWorktreeByOwner(context, "session", sessionKey);
+  const assertWorktreeCurrent = accept(worktree);
+  if (!worktree || worktree.id !== id) {
+    throw new SessionWorktreeSourceChangedError(
+      "Spawn parent managed worktree changed; retry from its current session",
+    );
+  }
+  return { worktree, assertWorktreeCurrent };
 }
 
 /** Resolve explicit session selections through the same typed error boundary. */
@@ -286,6 +277,7 @@ export async function prepareSessionWorktree(params: {
   withSource?: WorktreeSourceStage;
   waitBudget?: WorktreeWaitBudget;
   acceptedSource?: AcceptedWorktreeSource;
+  expectedProjectRoot?: string;
   withRollback?: SpawnParentWorktreeSource["withRollback"];
   onProgress?: CreateManagedWorktreeParams["onProgress"];
   onPromptReady?: (prepared: PreparedGatewaySessionLifecycle) => Promise<void>;
@@ -365,14 +357,24 @@ export async function prepareSessionWorktree(params: {
     }
     // Registry custody authorizes source-only preparation, not direct host access.
     // The resulting session is executed through its private sandbox projection.
-    if (sandboxRequired && workspace && !withSource) {
+    if ((sandboxRequired || params.expectedProjectRoot) && workspace && !withSource) {
       const projectId =
         target.projectId ??
         target.entry?.projectId ??
         (params.acceptedSource?.kind === "project" ? params.acceptedSource.id : undefined);
       const selected = await selectSessionWorktreeProjectSource(projectId, params.signal);
+      if (
+        params.expectedProjectRoot &&
+        projectId &&
+        !projectId.startsWith("workspace:") &&
+        !selected
+      ) {
+        throw new SessionWorktreeSourceChangedError(
+          "Selected worker project is no longer registered",
+        );
+      }
       if (selected) {
-        const expectedRoot = fs.realpathSync(workspace);
+        const expectedRoot = params.expectedProjectRoot ?? fs.realpathSync(workspace);
         withSource = async (run, acquisition) =>
           await selected.withCurrent((current) => {
             const assertCurrent = () => {
@@ -573,6 +575,7 @@ export async function prepareSessionWorktreeCreation(params: {
   workspace?: string | { kind: "empty" };
   inheritParentKey?: string;
   projectGitUrl?: string;
+  expectedProjectRoot?: string;
   name?: string;
   baseRef?: string;
   deferWorktree: boolean;
@@ -709,6 +712,7 @@ export async function prepareSessionWorktreeCreation(params: {
     signal,
     commitGuard,
     withSource,
+    expectedProjectRoot: params.expectedProjectRoot,
     waitBudget,
     withRollback: inheritedSource?.withRollback,
   });

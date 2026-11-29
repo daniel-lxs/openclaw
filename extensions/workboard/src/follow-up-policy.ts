@@ -6,6 +6,7 @@ const SETTLED_GRACE_MS = 60_000;
 export function decideWorkboardFollow(input: {
   follow: WorkboardFollow;
   closedAt?: number;
+  resultRevision?: string;
   workerFinished?: boolean;
   now: number;
   followerActivityAt: number;
@@ -39,12 +40,12 @@ export function decideWorkboardFollow(input: {
   const workerAt = worker?.activityAt ?? 0;
   const started = workerAt > follow.startedAt;
   // A turn in the waiting session after the worker's last activity has seen the result.
-  if (started && input.followerActivityAt >= workerAt) {
-    return closedAt === undefined ? {} : { settled: true };
+  if (closedAt === undefined && started && input.followerActivityAt >= workerAt) {
+    return {};
   }
-  const key = `unheard:${workerAt}`;
+  const key = input.resultRevision ? `result:${input.resultRevision}` : `unheard:${workerAt}`;
   if (woke.includes(key)) {
-    return closedAt === undefined ? {} : { settled: true };
+    return {};
   }
   if (input.workerFinished && closedAt !== undefined) {
     return { wake: { key, reason: "unheard" } };

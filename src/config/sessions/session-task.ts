@@ -11,6 +11,7 @@ export type StoredSessionTask = SessionTask & {
   wakeRevision?: number;
   /** Temporary annotation on the displayed line. The authored line stays intact. */
   displayNote?: string;
+  assignmentNote?: string;
 };
 
 export type SessionTaskChange =
@@ -24,6 +25,7 @@ export type SessionTaskChange =
       wake?: boolean;
     }
   | { kind: "display-note"; note: string | null }
+  | { kind: "assignment-note"; note: string | null }
   | { kind: "seen"; revision: number }
   | { kind: "wake"; revision: number; idleBefore: number };
 
@@ -42,6 +44,10 @@ export function projectSessionTask(
     const revision = (current?.revision ?? 0) + 1;
     return {
       ...change.task,
+      ...(current?.assignmentNote &&
+      (change.task.state === "active" || change.task.state === "parked")
+        ? { assignmentNote: current.assignmentNote }
+        : {}),
       revision,
       updatedAt: change.now,
       runId: change.runId,
@@ -49,16 +55,17 @@ export function projectSessionTask(
       ...(change.wake ? { wakeRevision: revision } : {}),
     };
   }
-  if (change.kind === "display-note") {
+  if (change.kind === "display-note" || change.kind === "assignment-note") {
+    const field = change.kind === "display-note" ? "displayNote" : "assignmentNote";
     if (
       !current ||
       (current.state !== "active" && current.state !== "parked") ||
-      current.displayNote === (change.note ?? undefined)
+      current[field] === (change.note ?? undefined)
     ) {
       return undefined;
     }
-    const { displayNote: _previous, ...task } = current;
-    return change.note ? { ...task, displayNote: change.note } : task;
+    const { [field]: _previous, ...task } = current;
+    return change.note ? { ...task, [field]: change.note } : task;
   }
   if (current?.revision !== change.revision) {
     return undefined;
@@ -78,15 +85,22 @@ export function projectSessionTask(
 }
 
 export function presentSessionTask(task: StoredSessionTask): SessionTask {
-  const { runId: _runId, wakeRevision: _wakeRevision, displayNote, ...visible } = task;
-  if (!displayNote) {
+  const {
+    runId: _runId,
+    wakeRevision: _wakeRevision,
+    displayNote,
+    assignmentNote,
+    ...visible
+  } = task;
+  const note = [displayNote, assignmentNote].filter(Boolean).join(" · ");
+  if (!note) {
     return visible;
   }
-  const suffix = ` · ${displayNote}`;
+  const suffix = ` · ${note}`;
   const room = 240 - suffix.length;
   const line =
     room > 1
       ? truncateWithMarker(visible.line, room, { marker: "…", reserve: 1, trimEnd: true }) + suffix
-      : displayNote;
+      : truncateWithMarker(note, 240, { marker: "…", reserve: 1, trimEnd: true });
   return { ...visible, line };
 }

@@ -380,6 +380,15 @@ CREATE TABLE IF NOT EXISTS board_widgets (
 CREATE INDEX IF NOT EXISTS idx_agent_board_widgets_tab_position
   ON board_widgets(session_key, tab_id, position);
 
+CREATE TABLE IF NOT EXISTS session_progress_assignment_checklists (
+  session_key TEXT PRIMARY KEY REFERENCES session_progress_cards(session_key) ON DELETE CASCADE,
+  session_id TEXT NOT NULL,
+  steps_json TEXT NOT NULL,
+  steps_hash TEXT NOT NULL,
+  dismissed INTEGER NOT NULL DEFAULT 0,
+  source_updated_at INTEGER NOT NULL
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS session_progress_cards (
   session_key TEXT NOT NULL PRIMARY KEY,
   markdown TEXT,

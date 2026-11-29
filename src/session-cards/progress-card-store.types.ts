@@ -7,5 +7,5 @@ export interface ProgressCardStore {
     sessionKey: string,
     input: ProgressCardWrite & { assertCurrent?: () => void },
     agentId?: string,
-  ): Promise<{ card: ProgressCard | null }>;
+  ): Promise<{ card: ProgressCard | null; changed?: boolean }>;
 }

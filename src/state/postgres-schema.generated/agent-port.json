@@ -160,6 +160,10 @@
       ]
     },
     {
+      "name": "session_progress_assignment_checklists",
+      "identities": []
+    },
+    {
       "name": "session_progress_cards",
       "identities": []
     },
@@ -339,25 +343,6 @@
       "identities": []
     },
     {
-      "name": "standing_intents_fts_idx",
-      "columns": [
-        {
-          "name": "segid",
-          "type": ""
-        },
-        {
-          "name": "term",
-          "type": ""
-        },
-        {
-          "name": "pgno",
-          "type": ""
-        }
-      ],
-      "pk": [],
-      "identities": []
-    },
-    {
       "name": "standing_intents_fts_data",
       "columns": [
         {
@@ -393,6 +378,25 @@
         {
           "name": "sz",
           "type": "BLOB"
+        }
+      ],
+      "pk": [],
+      "identities": []
+    },
+    {
+      "name": "standing_intents_fts_idx",
+      "columns": [
+        {
+          "name": "segid",
+          "type": ""
+        },
+        {
+          "name": "term",
+          "type": ""
+        },
+        {
+          "name": "pgno",
+          "type": ""
         }
       ],
       "pk": [],
@@ -466,41 +470,41 @@
       "name": "session_transcript_fts_rows_after_delete",
       "table": "session_transcript_fts_rows",
       "range": [
-        32362,
-        32545
+        32699,
+        32882
       ]
     },
     {
       "name": "standing_intents_fts_after_delete",
       "table": "standing_intents",
       "range": [
-        29902,
-        30149
+        30239,
+        30486
       ]
     },
     {
       "name": "standing_intents_fts_after_insert",
       "table": "standing_intents",
       "range": [
-        29685,
-        29900
+        30022,
+        30237
       ]
     },
     {
       "name": "standing_intents_fts_after_update",
       "table": "standing_intents",
       "range": [
-        30151,
-        30527
+        30488,
+        30864
       ]
     }
   ],
   "preData": [
     0,
-    30396
+    30735
   ],
   "postData": [
-    30396,
-    46142
+    30735,
+    46673
   ]
 }

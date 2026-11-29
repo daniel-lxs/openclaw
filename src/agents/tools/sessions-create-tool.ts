@@ -134,6 +134,7 @@ export async function createOperatorToolSession(
     key: string;
     sessionId: string;
     entry: SessionEntry;
+    worktree?: { id: string; branch: string; path: string };
     runStarted: boolean;
     runId?: string;
     runError?: { code: string; message: string };

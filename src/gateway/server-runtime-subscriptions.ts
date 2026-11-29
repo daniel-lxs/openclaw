@@ -653,7 +653,10 @@ export function startGatewayEventSubscriptions(params: GatewayEventSubscriptionP
   });
   const unsubscribeLifecycle = onSessionLifecycleEvent((evt) => {
     sessionActivitySummaries.handleLifecycle(evt);
-    if (evt.reason === "progress-card-reset" && evt.agentId) {
+    if (
+      (evt.reason === "progress-card-reset" || evt.reason === "progress-card-changed") &&
+      evt.agentId
+    ) {
       // Card readers need not subscribe to session lists. Preserve the canonical
       // owner tuple even when distinct global rows share a display key.
       params.broadcast(

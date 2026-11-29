@@ -308,7 +308,11 @@ function withLegacyAgentWriteLayout(schema: string): string {
 }
 
 // Same-version schema-39 additions must not rewrite earlier admission contracts.
-const AGENT_SCHEMA_BEFORE_SESSION_DELETION_INDEXES = OPENCLAW_AGENT_SCHEMA_SQL.replace(
+const previousAgentSchema = OPENCLAW_AGENT_SCHEMA_SQL.replace(
+  extractSqliteTableSchema(OPENCLAW_AGENT_SCHEMA_SQL, "session_progress_assignment_checklists"),
+  "",
+);
+const AGENT_SCHEMA_BEFORE_SESSION_DELETION_INDEXES = previousAgentSchema.replace(
   /\nCREATE INDEX IF NOT EXISTS idx_agent_(?:session_input_completions_session_key|conversation_deliveries_source_session)\b[^;]*;\n/gu,
   "",
 );

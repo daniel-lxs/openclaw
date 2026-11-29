@@ -4,21 +4,39 @@ import { admitStoreSearch } from "../infra/database-engine/adapters.js";
 import { getDatabaseEngineInput } from "../infra/database-engine/context.js";
 import type { SearchSchema, StoreSchema } from "../infra/database-engine/contract.js";
 import { openEngineStore } from "../infra/database-engine/open.js";
-import { getPostgresPhysicalFacts } from "../infra/database-engine/physical-facts.js";
+import {
+  admitPostgresPhysicalFacts,
+  getPostgresPhysicalFacts,
+} from "../infra/database-engine/physical-facts.js";
 import {
   postgresIndexOrderingMigration,
   withLegacyPostgresIndexOrdering,
 } from "../infra/database-engine/postgres-index-ordering.js";
+import {
+  readPostgresSchema,
+  verifyPostgresSchema,
+  withPostgresSearchExtensions,
+} from "../infra/database-engine/postgres-schema.js";
 import { arePostgresSearchExtensionsAdmitted } from "../infra/database-engine/search-extension.js";
 import {
   isPostgresSqlConnection,
   type EngineConnection,
   type PostgresSqlConnection,
 } from "../infra/sql-connection.js";
+import {
+  invalidateLocalSqliteSchemaAdmissions,
+  publishSqliteDatabaseSchemaChange,
+} from "../infra/sqlite-database-admission.js";
+import { stageSqliteTransactionState } from "../infra/sqlite-post-commit.js";
 import { captureSqliteSchemaFacts } from "../infra/sqlite-schema-admission.js";
 import { admitSqliteSchema, getAdmittedSqliteSchemaFacts } from "../infra/sqlite-schema-facts.js";
 import { runSqliteImmediateTransactionSync } from "../infra/sqlite-transaction.js";
 import { VERSION } from "../version.js";
+import {
+  assignmentChecklistPostgres,
+  withoutAssignmentChecklistPostgres,
+  ASSIGNMENT_CHECKLIST_TABLE,
+} from "./openclaw-agent-assignment-checklist-fragment.js";
 import {
   agentColdArchiveChunksPostgresMigration,
   withoutAgentPostgresColdArchiveChunks,
@@ -104,7 +122,7 @@ export function admitAgentEngineSearchExtensions(
   );
 }
 
-const agentPostgresSql = `${agentPostgresRuntime.sql}\n${agentSearchPostgresRuntime.sql}`;
+const agentPostgresSql = `${withoutAssignmentChecklistPostgres(agentPostgresRuntime.sql)}\n${agentSearchPostgresRuntime.sql}`;
 const agentPostgresV38Sql = withoutAgentPostgresColdNavigation(agentPostgresSql);
 const agentPostgresV36Sql = withoutAgentPostgresColdArchiveChunks(agentPostgresV38Sql);
 const agentPostgresV35Sql = withLegacyAgentPostgresMemoryPaths(agentPostgresV36Sql);
@@ -122,6 +140,7 @@ export const agentEngineSchema: StoreSchema = {
   version: OPENCLAW_AGENT_SCHEMA_VERSION,
   sqlite: "",
   postgres: agentPostgresSql,
+  postgresFragments: [assignmentChecklistPostgres],
   postgresVectorDecoderVersion: 2,
   postgresVectorSearchVersion: 2,
   postgresTextSearchVersion: 2,
@@ -407,4 +426,49 @@ export function openAgentEngineStore(
   return input && !existingOnly && !retainedPostgres
     ? runSqliteImmediateTransactionSync(anchor, open)
     : open();
+}
+
+/** A feature write owns fragment creation and publishes the new physical seal at commit. */
+export function ensureAgentAssignmentChecklistPostgres(db: PostgresSqlConnection) {
+  const facts = getPostgresPhysicalFacts(db);
+  if (!facts || facts.version !== agentEngineSchema.version || facts.store !== "agent") {
+    throw new Error("Assignment checklists require current PostgreSQL agent schema admission");
+  }
+  if (
+    facts.catalog.some((fact) => fact.kind === "table" && fact.table === ASSIGNMENT_CHECKLIST_TABLE)
+  ) {
+    return;
+  }
+  if (
+    !stageSqliteTransactionState(db, {
+      commit: () => publishSqliteDatabaseSchemaChange(db),
+      invalidate: () => publishSqliteDatabaseSchemaChange(db),
+    })
+  ) {
+    throw new Error("Assignment checklist installation requires the agent writer transaction");
+  }
+  const prior = readPostgresSchema(db, facts.namespace, facts.store);
+  verifyPostgresSchema(
+    db,
+    facts.namespace,
+    withPostgresSearchExtensions(agentEngineSchema, prior),
+    prior,
+  );
+  invalidateLocalSqliteSchemaAdmissions(db);
+  if (
+    !prior.catalog.some(
+      (fact) => fact.kind === "table" && fact.table === ASSIGNMENT_CHECKLIST_TABLE,
+    )
+  ) {
+    db.exec(assignmentChecklistPostgres.sql);
+  }
+  admitPostgresPhysicalFacts({
+    db,
+    namespace: facts.namespace,
+    storeId: facts.storeId,
+    store: facts.store,
+    version: facts.version,
+    schema: agentEngineSchema,
+    recordSchema: true,
+  });
 }

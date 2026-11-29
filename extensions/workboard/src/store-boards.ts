@@ -33,6 +33,7 @@ function emptyBoardSummary(id: string): WorkboardBoardSummary {
 }
 
 export class WorkboardBoardStore extends WorkboardStoreRuntime {
+  readonly cardPublicationScope: string | object;
   protected readonly store: WorkboardCardStore;
   protected readonly boardStore: WorkboardKeyedStore<PersistedWorkboardBoard>;
   protected readonly subscriptionStore: WorkboardSubscriptionStore;
@@ -50,9 +51,11 @@ export class WorkboardBoardStore extends WorkboardStoreRuntime {
       close?: () => void | Promise<void>;
       runWithWriteAuthority?: WorkboardWriteAuthority;
       readWriteToken?: () => string | undefined;
+      cardPublicationScope?: string | object;
     },
   ) {
     super(stores.close, stores.ready, stores.runWithWriteAuthority, stores.readWriteToken);
+    this.cardPublicationScope = stores.cardPublicationScope ?? store;
     this.store = this.trackCardStore(store);
     this.boardStore = this.track(stores.boards, { sessions: true });
     this.sessionsBoardStore = stores.sessionsBoard;
@@ -70,6 +73,10 @@ export class WorkboardBoardStore extends WorkboardStoreRuntime {
   async list(options: WorkboardListOptions = {}): Promise<WorkboardCard[]> {
     const boardId = normalizeBoardId(options.boardId);
     return readCards(this.store, boardId === undefined ? undefined : { kind: "board", boardId });
+  }
+
+  listSessionCards(sessionKey: string): Promise<WorkboardCard[]> {
+    return readCards(this.store, { kind: "session", sessionKey });
   }
 
   listCards(

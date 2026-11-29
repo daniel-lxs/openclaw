@@ -92,6 +92,44 @@ describe("session progress card store", () => {
     }
   });
 
+  it("publishes an assignment checklist for the exact session while preserving authored progress", () => {
+    const publish = (steps: typeof STEPS, sessionId = "session-1") =>
+      write({ assignmentChecklist: { sessionId, steps, updatedAt: Date.now() } });
+    db.exec("DROP TABLE session_progress_assignment_checklists");
+    admitSqliteSchema(db);
+    expect(read()).toBeNull();
+    write({ markdown: "Keep this handoff note." });
+    publish(STEPS);
+    expect(read()).toMatchObject({
+      markdown: "Keep this handoff note.",
+      steps: STEPS,
+      revision: 2,
+    });
+    publish(STEPS);
+    publish([], "retired-session");
+    expect(read()?.revision).toBe(2);
+    write({ markdown: "Verified on phone." });
+    expect(read()).toMatchObject({ markdown: "Verified on phone.", steps: STEPS });
+    write({ steps: [{ step: "Ask for sign-off", status: "pending" }] });
+    expect(read()?.markdown).toContain("Patch");
+    expect(read()?.steps).toEqual([{ step: "Ask for sign-off", status: "pending" }]);
+    publish([]);
+    expect(read()?.markdown).toBeUndefined();
+    expect(read()?.steps?.[0].step).toBe("Ask for sign-off");
+    publish(STEPS);
+    const beforeClear = read()!;
+    write({ expectedRevision: beforeClear.revision });
+    write({
+      assignmentChecklist: { sessionId: "session-1", steps: STEPS, updatedAt: Date.now() + 60_000 },
+    });
+    expect(read()).toBeNull();
+    const newer = [{ step: "Retry finished", status: "completed" as const }];
+    write({
+      assignmentChecklist: { sessionId: "session-1", steps: newer, updatedAt: Date.now() + 1 },
+    });
+    expect(read()?.steps).toEqual(newer);
+  });
+
   it("replaces, clears, and resets cards without decoding their old payload", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
     const markdown = "é\0" + "x".repeat(4096);

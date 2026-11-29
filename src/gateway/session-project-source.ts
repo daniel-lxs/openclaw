@@ -41,6 +41,32 @@ export async function resolveSessionProjectRootForRecord(
   }
 }
 
+/** Resolve a registered source. An internal replacement retains the originally selected root across Stop. */
+export async function resolveSessionProjectRoot(
+  cfg: OpenClawConfig,
+  projectId: string | undefined,
+  worktree: boolean,
+  expectedRoot?: string,
+): Promise<Result<string | undefined, ErrorShape>> {
+  if (!projectId) {
+    return ok(undefined);
+  }
+  const project = await resolveProjectRegistry(cfg, projectId);
+  if (!project) {
+    return err(errorShape(ErrorCodes.INVALID_REQUEST, `unknown project id: ${projectId}`));
+  }
+  const root = await resolveSessionProjectRootForRecord(project, worktree);
+  if (root.ok && expectedRoot !== undefined && root.value !== expectedRoot) {
+    return err(
+      errorShape(
+        ErrorCodes.INVALID_REQUEST,
+        "The selected worker project root changed; read its current assignment before retrying.",
+      ),
+    );
+  }
+  return root;
+}
+
 export function selectSessionWorktreeProjectSource(
   projectId: string | undefined,
   signal?: AbortSignal,

@@ -35,6 +35,8 @@ export async function runAgentStep(params: {
   timeoutMs: number;
   sourceAgentId?: string;
   sourceSessionKey?: string;
+  /** Worker whose terminal result is being returned to the original requester. */
+  sourceRunId?: string;
   sourceTool?: string;
   sourceRole?: "subagent";
   requester?: TrustedAgentToolCaller;
@@ -50,6 +52,7 @@ export async function runAgentStep(params: {
     kind: "inter_session" as const,
     sourceSessionKey: params.sourceSessionKey,
     sourceTool: params.sourceTool ?? "sessions_send",
+    ...(params.sourceRunId ? { runId: params.sourceRunId } : {}),
     ...(params.sourceRole ? { sourceRole: params.sourceRole } : {}),
   };
   const gatewayCall = params.callGateway ?? callAgentToolGatewayRequest;
