@@ -1,10 +1,13 @@
 import type {
+  WorkboardCard,
+  WorkboardFollow,
   WorkboardNotification,
   WorkboardNotificationSubscription,
 } from "@openclaw/workboard-contract";
 import { resolveIntegerOption } from "openclaw/plugin-sdk/number-runtime";
 import { cardRunId, cardSessionKey, compareNotifications } from "./store-card-helpers.js";
 import type {
+  WorkboardCardPatch,
   WorkboardNotificationEventsInput,
   WorkboardNotificationListOptions,
   WorkboardNotificationSubscribeInput,
@@ -17,6 +20,20 @@ import {
 import { WorkboardWorkflowStore } from "./store-workflow.js";
 
 export class WorkboardNotificationStore extends WorkboardWorkflowStore {
+  async updateFollow(
+    id: string,
+    next: (card: WorkboardCard) => WorkboardFollow | null | undefined,
+    link: Pick<WorkboardCardPatch, "sessionKey" | "runId"> = {},
+  ): Promise<WorkboardCard> {
+    return await this.enqueueMutation(async () => {
+      const card = await this.requireCard(id);
+      const follow = next(card);
+      return follow === undefined
+        ? card
+        : await this.updateCard(card, link, { automationFollow: follow });
+    });
+  }
+
   async subscribeNotifications(
     input: WorkboardNotificationSubscribeInput,
   ): Promise<WorkboardNotificationSubscription> {

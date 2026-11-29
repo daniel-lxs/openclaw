@@ -7,6 +7,7 @@ import { registerWorkboardGatewayMethods, WorkboardStore } from "./runtime-api.j
 import { createWorkboardAutomationNudgeService } from "./src/automation-nudge.js";
 import { createWorkboardChangeEventService } from "./src/change-events.js";
 import { registerWorkboardCommand } from "./src/command.js";
+import { createWorkboardFollowUps } from "./src/follow-up.js";
 import {
   createWorkboardLifecycleService,
   readWorkboardLifecycleSessions,
@@ -165,6 +166,8 @@ export default definePluginEntry({
       onMatched: automationNudge.nudge,
     });
     resourceServices.push(lifecycleSync);
+    const followUps = createWorkboardFollowUps({ store, runtime: () => api.runtime });
+    resourceServices.push(followUps.service);
     api.session.controls.registerControlUiDescriptor({
       surface: "tab",
       id: "workboard",
@@ -188,7 +191,13 @@ export default definePluginEntry({
     }
     registerWorkboardGatewayMethods({ api, store, sessionsBoard });
     registerWorkboardCommand({ api, store });
-    for (const service of [changeEvents, automationNudge, sessionsBoard, lifecycleSync]) {
+    for (const service of [
+      changeEvents,
+      automationNudge,
+      sessionsBoard,
+      lifecycleSync,
+      followUps.service,
+    ]) {
       api.registerService(service);
     }
     api.on("gateway_start", (_event, context) => lifecycleSync.onGatewayStart(context.abortSignal));
@@ -217,7 +226,7 @@ export default definePluginEntry({
     api.registerTool(
       (context) =>
         guardWorkboardToolsForWorkspaceAccess(
-          createWorkboardTools({ context, store }),
+          createWorkboardTools({ context, store, followUps }),
           context,
           api.runtime.sandbox.resolveWorkspaceAuthority,
         ),

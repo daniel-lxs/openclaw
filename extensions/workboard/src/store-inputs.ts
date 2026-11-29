@@ -3,6 +3,7 @@ import type {
   WorkboardCard,
   WorkboardDiagnostic,
   WorkboardEvent,
+  WorkboardFollow,
   WorkboardLaunchState,
   WorkboardWorkspace,
   WorkboardWorkspaceAccess,
@@ -45,6 +46,7 @@ export type WorkboardOwnedCardPatch = WorkboardCardPatch & {
 };
 export type WorkboardUpdateCardOptions = {
   automationLaunch?: WorkboardLaunchState;
+  automationFollow?: WorkboardFollow | null;
   allowMetadataDependencyLinks?: boolean;
   enforceStatusHolds?: boolean;
   event?: Omit<WorkboardEvent, "id" | "at">;

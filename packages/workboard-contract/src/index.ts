@@ -305,6 +305,31 @@ export type WorkboardLaunchState =
       reason: string;
     });
 
+/** The session waiting on a card's worker, and when to wake it. */
+export type WorkboardFollow = {
+  sessionKey: string;
+  sessionId: string;
+  agentId: string;
+  workerSessionKey: string;
+  startedAt: number;
+  silenceMinutes: number;
+  deadlineAt: number;
+  note?: string;
+  /** A receipt in the worker's workspace that Workboard checks without a model turn. */
+  watch?: {
+    agentId: string;
+    sessionId: string;
+    root: string;
+    path: string;
+    contains: string[];
+    firedAt?: number;
+  };
+  /** Wake reasons already delivered, so a restart does not repeat them. */
+  woke?: string[];
+  /** Card state last written to the waiting session's task line. */
+  line?: "handoff" | "blocked" | "done";
+};
+
 export type WorkboardAutomation = {
   tenant?: string;
   boardId?: string;
@@ -321,6 +346,7 @@ export type WorkboardAutomation = {
   dispatchCount?: number;
   lastDispatchAt?: number;
   launch?: WorkboardLaunchState;
+  follow?: WorkboardFollow;
 };
 
 export type WorkboardBoardMetadata = {

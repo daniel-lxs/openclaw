@@ -55,6 +55,10 @@ keeps completed work visible until you select **Mark seen**. **Active** shows
 work the agent can advance. **Parked** holds paused work and external
 dependencies. Dropped tasks leave the view.
 
+A worker reply or a plugin wake that reaches a session with a current task counts
+as a task turn too. Card follow-ups write the line themselves on handoff, block,
+and completion; see [Delegating to another session](#delegating-to-another-session).
+
 With the embedded agent runtime, a substantial turn uses `progress_card` to
 record one line naming the task, its current state, and who acts next. Detailed
 progress cards can still carry a checklist or notes. A session carries one
@@ -473,6 +477,7 @@ do not need it: each worker run is granted `workboard_heartbeat`,
 | `workboard_promote` / `workboard_reassign` / `workboard_reclaim`                                                                                 | Recover or hand off stuck work.                                                                                                                                                                                                 |
 | `workboard_comment` / `workboard_proof`                                                                                                          | Add handoff notes or attach proof/artifact references.                                                                                                                                                                          |
 | `workboard_unblock`                                                                                                                              | Move blocked work back to `todo`.                                                                                                                                                                                               |
+| `workboard_follow`                                                                                                                               | Record a handoff to a worker session, or watch the worker's result file. See Delegating to another session.                                                                                                                     |
 | `workboard_move`                                                                                                                                 | Move a card to another status; claimed cards require the caller's agent claim scope.                                                                                                                                            |
 | `workboard_dispatch`                                                                                                                             | Nudge dependency promotion or stale-claim cleanup without launching workers; worker launch uses Gateway or slash-command dispatch.                                                                                              |
 
@@ -519,6 +524,73 @@ attempt cannot settle it again. Unblocking and promoting the card leaves it
 `ready` for a fresh dispatch and preserves the blocked attempt's failure. Ignored
 observations are logged with the card and attempt IDs. Explicitly linking a
 different session still allows that session's lifecycle to synchronize.
+
+## Delegating to another session
+
+A coordinator that hands a card to a visible worker session should not wait
+inside its turn. It sends the brief once, records the handoff with
+`workboard_follow`, and ends the turn.
+
+`workboard_follow` with `workerSessionKey` links the card to the worker session
+and sets the coordinator's task line. It then wakes the coordinator once when:
+
+- the worker stops and the coordinator has not run since (`silenceMinutes`,
+  default 10; one minute once the card is closed or the worker's watch has fired)
+- the card is still open at the deadline (`deadlineMinutes`, default 60)
+
+The worker's reply normally reaches the coordinator first, which makes the
+silence wake unnecessary. Closing the card cancels the follow-up, and the
+follow-up survives a Gateway restart. The check runs once a minute. A card that
+reaches `done` or `blocked` updates the coordinator's task line.
+
+A worker waiting on an external result calls `workboard_follow` with
+`watchPath` (a file in its workspace) and `watchFor` (text that appears only once
+the result is final), then ends its turn. Workboard reads the file once a minute,
+with no model turn and no `exec`, and wakes the worker when it matches. The
+silence wake holds until then, and closing the card drops the watch. The file
+must be a regular file of at most 64 KB inside the worker's workspace, without
+symlinks; sandboxed workers cannot watch. The followed worker can learn whether
+such a file contains a string even if its policy denies `read`.
+
+Automations are not used for this: a turn started by `sessions_send` has no owner
+authority, so it cannot create one.
+
+A wake turn has no owner authority and may call only `progress_card`, `read`,
+`sessions_create`, `sessions_history`, `sessions_list`, `sessions_send`, and the
+Workboard tools, within the agent's own policy. A wake whose turn started is not
+repeated, even if that turn failed. Only the session that follows a card can
+follow it again. A worker should not claim a followed card: the claim would block
+the coordinator from updating it.
+
+One accepted gap: if the coordinator runs for an unrelated reason after a reply
+was lost, the silence wake does not fire and the deadline is the backstop.
+
+The coordinator needs `sessions_create`, `sessions_send`, `sessions_list`,
+`sessions_history`, `progress_card`, and the Workboard tools. Instructions for
+its workspace `AGENTS.md`:
+
+```markdown
+For each new assignment, create an idle visible session with `sessions_create`
+(`agentId: "worker"`, no task or message). Send the brief once to that exact key
+with `sessions_send` and `timeoutSeconds: 0`. When the send is accepted, call
+`workboard_follow` with the card id, the session key and the runId, then end the
+turn. The worker's reply starts a new turn. Do not poll `sessions_list` or
+`sessions_history` while waiting; read history only for a specific piece of
+evidence or a delivery problem. To continue an assignment, send to the same key
+and follow the card again. Close the card with the verified result.
+```
+
+For the worker:
+
+```markdown
+Never wait inside a turn for a long external result, and never re-read a file in
+a loop. If the result will appear in a file in your workspace, call
+`workboard_follow` with `id`, `watchPath`, and `watchFor` (text that appears
+only when the result is final, success or failure), say what you are waiting for,
+and end the turn. If the file is outside your workspace, say so and ask for a
+path inside it. Do not claim the card. When Workboard wakes you, read the file, comment the outcome on
+the card, and move the card to `done` or `blocked`.
+```
 
 ## Dispatch
 

@@ -487,10 +487,8 @@ export class WorkboardCoreStore extends WorkboardBoardStore {
           : syncExecutionSessionKey(existing.execution, sessionKey)
         : normalizeExecution(effectivePatch.execution);
     let metadata = normalizeMetadata(effectivePatch.metadata, existing.metadata, {
-      automationLaunch: options.automationLaunch,
+      ...options,
       allowDependencyLinks: options.allowMetadataDependencyLinks !== false,
-      preserveProofId: options.preserveProofId,
-      preserveNotificationId: options.preserveNotificationId,
     });
     if (status !== existing.status && !hasFreshLifecycleStatusSource) {
       ({ execution, metadata } = settleManualStatusTransition({

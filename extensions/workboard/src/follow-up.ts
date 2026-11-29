@@ -1,0 +1,510 @@
+import path from "node:path";
+import type { WorkboardCard, WorkboardFollow } from "@openclaw/workboard-contract";
+import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
+import { isPathInside, root as openRoot } from "openclaw/plugin-sdk/file-access-runtime";
+import { resolveGlobalSingleton } from "openclaw/plugin-sdk/global-singleton";
+import type { OpenClawPluginApi, OpenClawPluginService } from "../api.js";
+import type { WorkboardStore } from "./store.js";
+
+const SWEEP_MS = 60_000;
+/** Grace for a reply still in flight once the worker has finished or the card has closed. */
+const SETTLED_GRACE_MS = 60_000;
+export const DEFAULT_FOLLOW_SILENCE_MINUTES = 10;
+export const DEFAULT_FOLLOW_DEADLINE_MINUTES = 60;
+const FACTS_BATCH = 40;
+const MAX_WATCH_BYTES = 64 * 1024;
+export const MAX_SESSION_KEY_LENGTH = 512;
+/** Wake turns carry no owner authority and only what following up needs. */
+const WAKE_TOOLS = [
+  "progress_card",
+  "read",
+  "sessions_create",
+  "sessions_history",
+  "sessions_list",
+  "sessions_send",
+  "workboard_*",
+];
+
+type SessionFact = Awaited<
+  ReturnType<OpenClawPluginApi["runtime"]["gateway"]["readSessionFacts"]>
+>["sessions"][number];
+
+export type WorkboardFollowCaller = {
+  sessionKey?: string;
+  sessionId?: string;
+  agentId?: string;
+  /** Host directory the caller's file tools are rooted in; absent for sandboxed callers. */
+  workspaceRoot?: string;
+};
+
+export type WorkboardFollowInput = {
+  workerSessionKey: string;
+  runId?: string;
+  silenceMinutes?: number;
+  deadlineMinutes?: number;
+  note?: string;
+};
+
+type Owner = Pick<Parameters<OpenClawPluginService["start"]>[0], "logger">;
+
+function sharedState() {
+  // Prepared tool closures do not start services; they reach the active scheduler through this.
+  return resolveGlobalSingleton<{ owner?: Owner; waking: Set<string> }>(
+    Symbol.for("openclaw.workboard.followUpState"),
+    () => ({ waking: new Set() }),
+    (state) => {
+      state.owner = undefined;
+      state.waking.clear();
+    },
+  );
+}
+
+const isClosed = (card: WorkboardCard) => card.status === "done" || card.status === "blocked";
+
+export function decideWorkboardFollow(input: {
+  follow: WorkboardFollow;
+  closedAt?: number;
+  now: number;
+  followerActivityAt: number;
+  worker?: { active: boolean; activityAt: number };
+}): { wake?: { key: string; reason: "deadline" | "unheard" | "never-started" }; settled?: true } {
+  const { follow, closedAt, now, worker } = input;
+  const woke = follow.woke ?? [];
+  if (closedAt === undefined && now >= follow.deadlineAt && !woke.includes("deadline")) {
+    return { wake: { key: "deadline", reason: "deadline" } };
+  }
+  if (worker?.active || (follow.watch && !follow.watch.firedAt)) {
+    return {};
+  }
+  const workerAt = worker?.activityAt ?? 0;
+  const started = workerAt > follow.startedAt;
+  // A turn in the waiting session after the worker's last activity has seen the result.
+  if (started && input.followerActivityAt >= workerAt) {
+    return closedAt === undefined ? {} : { settled: true };
+  }
+  const key = `unheard:${workerAt}`;
+  if (woke.includes(key)) {
+    return closedAt === undefined ? {} : { settled: true };
+  }
+  const grace =
+    closedAt !== undefined || follow.watch?.firedAt
+      ? SETTLED_GRACE_MS
+      : follow.silenceMinutes * 60_000;
+  return now - Math.max(workerAt, follow.startedAt, closedAt ?? 0) >= grace
+    ? { wake: { key, reason: started ? "unheard" : "never-started" } }
+    : {};
+}
+
+function oneLine(value: string, max: number) {
+  const text = value.replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+const clause = (value: string, max: number) => oneLine(value, max).replace(/[.!]+$/, "");
+
+function taskLine(card: WorkboardCard, follow: WorkboardFollow, stillOpen: number) {
+  const title = `"${oneLine(card.title, 60)}"`;
+  const others = stillOpen === 1 ? "1 other assignment" : `${stillOpen} other assignments`;
+  const outcome = card.metadata?.notifications?.findLast(
+    (event) => event.kind === (card.status === "done" ? "completed" : "failed"),
+  )?.message;
+  if (card.status === "blocked") {
+    return {
+      state: "waiting" as const,
+      line: oneLine(
+        `${title} is blocked${outcome ? `: ${clause(outcome, 120)}` : ""}. You move next.`,
+        240,
+      ),
+    };
+  }
+  if (card.status === "done") {
+    const detail = card.metadata?.automation?.summary ?? outcome;
+    const result = `${title} is done${detail ? `: ${clause(detail, 110)}` : ""}.`;
+    return stillOpen
+      ? {
+          state: "parked" as const,
+          line: oneLine(`${result} Still waiting on ${others}.`, 240),
+        }
+      : {
+          state: "done" as const,
+          line: oneLine(`${result} Ready for you.`, 240),
+        };
+  }
+  const worker = follow.workerSessionKey.split(":")[1] ?? "worker";
+  return {
+    state: "parked" as const,
+    line: oneLine(
+      `${title} is with ${worker}${stillOpen ? `, alongside ${others}` : ""}. The worker moves next.`,
+      240,
+    ),
+  };
+}
+
+export function createWorkboardFollowUps(params: {
+  store: WorkboardStore;
+  runtime: () => Pick<OpenClawPluginApi["runtime"], "system" | "gateway">;
+}) {
+  const { store } = params;
+  const state = sharedState();
+  const warn = (message: string) => state.owner?.logger.warn(`workboard follow-up: ${message}`);
+
+  const followed = async () =>
+    (await store.list()).filter(
+      (card) => card.metadata?.automation?.follow && !card.metadata.archivedAt,
+    );
+
+  const patchFollow = (
+    id: string,
+    startedAt: number,
+    patch: (follow: WorkboardFollow) => WorkboardFollow | null,
+  ) =>
+    store.updateFollow(id, (card) => {
+      const current = card.metadata?.automation?.follow;
+      return current?.startedAt === startedAt ? patch(current) : undefined;
+    });
+
+  const recordLine = async (card: WorkboardCard, all: readonly WorkboardCard[]) => {
+    const follow = card.metadata?.automation?.follow;
+    if (!follow) {
+      return;
+    }
+    const line =
+      card.status === "done" ? "done" : card.status === "blocked" ? "blocked" : "handoff";
+    if (follow.line === line) {
+      return;
+    }
+    const stillOpen = all.filter(
+      (other) =>
+        other.id !== card.id &&
+        other.metadata?.automation?.follow?.sessionKey === follow.sessionKey &&
+        !isClosed(other),
+    ).length;
+    const recorded = await params.runtime().system.recordSessionTask({
+      agentId: follow.agentId,
+      sessionKey: follow.sessionKey,
+      sessionId: follow.sessionId,
+      task: taskLine(card, follow, stillOpen),
+    });
+    await patchFollow(card.id, follow.startedAt, (current) =>
+      recorded ? { ...current, line } : null,
+    );
+  };
+
+  /** Apply a card change now; the waiting session closing its own card ends the follow-up. */
+  const sync = async (cardId: string, callerSessionKey?: string) => {
+    const card = await store.get(cardId);
+    const follow = card?.metadata?.automation?.follow;
+    if (!card || !follow) {
+      return;
+    }
+    // A task line that cannot be written must not cost the wake; the next sweep retries it.
+    await recordLine(card, await followed()).catch((error: unknown) =>
+      warn(`task line for card ${cardId}: ${formatErrorMessage(error)}`),
+    );
+    if (!isClosed(card)) {
+      return;
+    }
+    if (callerSessionKey === follow.sessionKey) {
+      await patchFollow(cardId, follow.startedAt, () => null);
+    } else if (follow.watch) {
+      await patchFollow(cardId, follow.startedAt, ({ watch: _watch, ...rest }) => rest);
+    }
+  };
+
+  /** Deliver one wake; record it only once its turn has completed, so a restart retries it. */
+  const wake = async (params_: {
+    card: WorkboardCard;
+    agentId: string;
+    sessionKey: string;
+    text: string[];
+    delivered: (follow: WorkboardFollow) => WorkboardFollow;
+  }) => {
+    const { card, agentId, sessionKey } = params_;
+    const { startedAt } = card.metadata!.automation!.follow!;
+    const pending = `${card.id}:${sessionKey}`;
+    if (state.waking.has(pending)) {
+      return;
+    }
+    state.waking.add(pending);
+    try {
+      const { system } = params.runtime();
+      const expectedTarget = await system.captureSessionEventTarget(agentId, sessionKey, {
+        toolsAllow: WAKE_TOOLS,
+      });
+      const receipt = system.enqueueSessionEvent(
+        [
+          `Workboard follow-up for card "${oneLine(card.title, 120)}" (${card.id}), status ${card.status}.`,
+          ...params_.text,
+        ].join("\n"),
+        { agentId, sessionKey, expectedTarget, contextKey: `workboard:follow:${card.id}` },
+      );
+      void receipt.settled
+        .then(async (outcome) => {
+          if (outcome.status !== "completed") {
+            warn(`wake for card ${card.id} ${outcome.status}: ${outcome.error ?? "no detail"}`);
+            // A turn that ran already spent model time: re-sending a failing one never ends.
+            if (!outcome.executionStarted || outcome.interruptedByRestart) {
+              return;
+            }
+          }
+          await store.runOperation(() => patchFollow(card.id, startedAt, params_.delivered));
+        })
+        .catch((error: unknown) => warn(formatErrorMessage(error)))
+        .finally(() => state.waking.delete(pending));
+    } catch (error) {
+      state.waking.delete(pending);
+      throw error;
+    }
+  };
+
+  const readWatched = async (root: string, file: string) => {
+    const workspace = await openRoot(root);
+    const { buffer } = await workspace.read(file, {
+      hardlinks: "reject",
+      symlinks: "reject",
+      maxBytes: MAX_WATCH_BYTES,
+    });
+    return buffer.toString("utf8");
+  };
+
+  /** True once the receipt holds one of the awaited strings; a missing file keeps waiting. */
+  const watchMatches = async (watch: NonNullable<WorkboardFollow["watch"]>) => {
+    try {
+      const text = await readWatched(watch.root, watch.path);
+      return watch.contains.some((entry) => text.includes(entry));
+    } catch (error) {
+      warn(`cannot read watched file ${watch.path}: ${formatErrorMessage(error)}`);
+      return false;
+    }
+  };
+
+  const sweep = async (now = Date.now()) => {
+    const cards = await followed();
+    if (!cards.length) {
+      return;
+    }
+    const keys = [
+      ...new Set(
+        cards.flatMap((card) => {
+          const follow = card.metadata!.automation!.follow!;
+          return [follow.sessionKey, follow.workerSessionKey];
+        }),
+      ),
+    ];
+    const facts = new Map<string, SessionFact>();
+    const readable = keys.filter((key) => key.length <= MAX_SESSION_KEY_LENGTH);
+    for (let start = 0; start < readable.length; start += FACTS_BATCH) {
+      const batch = await params
+        .runtime()
+        .gateway.readSessionFacts({ sessionKeys: readable.slice(start, start + FACTS_BATCH) });
+      for (const session of batch.sessions) {
+        facts.set(session.key, session);
+      }
+    }
+    for (const card of cards) {
+      try {
+        await sync(card.id);
+        const current = await store.get(card.id);
+        const follow = current?.metadata?.automation?.follow;
+        if (!current || !follow) {
+          continue;
+        }
+        const follower = facts.get(follow.sessionKey);
+        if (follower && (follower.sessionId !== follow.sessionId || follower.archived)) {
+          await patchFollow(card.id, follow.startedAt, () => null);
+          continue;
+        }
+        if (!follower || follower.run === "active") {
+          continue;
+        }
+        const worker = facts.get(follow.workerSessionKey);
+        const watch = follow.watch;
+        if (
+          watch &&
+          !watch.firedAt &&
+          !isClosed(current) &&
+          worker?.sessionId === watch.sessionId &&
+          worker.run !== "active" &&
+          (await watchMatches(watch))
+        ) {
+          await wake({
+            card: current,
+            agentId: watch.agentId,
+            sessionKey: follow.workerSessionKey,
+            text: [
+              `The file you were waiting on, ${watch.path}, now has a final result.`,
+              "Read it, report the outcome on the card, and close the card as done or blocked.",
+            ],
+            delivered: (latest) => ({
+              ...latest,
+              ...(latest.watch ? { watch: { ...latest.watch, firedAt: Date.now() } } : {}),
+            }),
+          });
+        }
+        const decision = decideWorkboardFollow({
+          follow,
+          ...(isClosed(current) ? { closedAt: current.updatedAt } : {}),
+          now,
+          followerActivityAt: follower.lastActivityAt,
+          ...(worker
+            ? { worker: { active: worker.run === "active", activityAt: worker.lastActivityAt } }
+            : {}),
+        });
+        if (decision.settled) {
+          await patchFollow(card.id, follow.startedAt, () => null);
+        } else if (decision.wake) {
+          const { key, reason } = decision.wake;
+          await wake({
+            card: current,
+            agentId: follow.agentId,
+            sessionKey: follow.sessionKey,
+            text: [
+              {
+                deadline: "The deadline set at handoff passed and the card is still open.",
+                unheard: "The worker stopped and this session has not run since its last activity.",
+                "never-started": "The worker session has shown no activity since the handoff.",
+              }[reason],
+              `Worker session: ${follow.workerSessionKey}.`,
+              ...(follow.note ? [`Note left at handoff: ${follow.note}`] : []),
+              "Check only what is needed, update the card, and end the turn.",
+            ],
+            // One entry per reason, so later worker activity never evicts the deadline.
+            delivered: (latest) => ({
+              ...latest,
+              woke: [
+                ...(latest.woke ?? []).filter((entry) => entry.split(":")[0] !== key.split(":")[0]),
+                key,
+              ],
+            }),
+          });
+        }
+      } catch (error) {
+        warn(`card ${card.id}: ${formatErrorMessage(error)}`);
+      }
+    }
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
+  const service: OpenClawPluginService & { stop: () => void } = {
+    id: "workboard-follow-up",
+    start(ctx) {
+      const current = ++generation;
+      state.owner = { logger: ctx.logger };
+      const run = async () => {
+        try {
+          await store.runOperation(() => sweep());
+        } catch (error) {
+          warn(formatErrorMessage(error));
+        } finally {
+          if (current === generation) {
+            timer = setTimeout(() => void run(), SWEEP_MS);
+            timer.unref?.();
+          }
+        }
+      };
+      timer = setTimeout(() => void run(), SWEEP_MS);
+      timer.unref?.();
+    },
+    stop() {
+      generation += 1;
+      clearTimeout(timer);
+      state.owner = undefined;
+    },
+  };
+
+  return {
+    service,
+    sweep,
+    sync,
+    async follow(cardId: string, input: WorkboardFollowInput, caller: WorkboardFollowCaller) {
+      const { sessionKey, sessionId, agentId } = caller;
+      if (!sessionKey || !sessionId || !agentId) {
+        throw new Error("workboard_follow needs the calling agent session.");
+      }
+      if (input.workerSessionKey === sessionKey) {
+        throw new Error("workerSessionKey must name the worker's session, not this one.");
+      }
+      if (
+        input.workerSessionKey.length > MAX_SESSION_KEY_LENGTH ||
+        !input.workerSessionKey.startsWith("agent:")
+      ) {
+        throw new Error("workerSessionKey must be the exact agent session key.");
+      }
+      const startedAt = Date.now();
+      await store.updateFollow(
+        cardId,
+        (card) => {
+          if (card.status === "done") {
+            throw new Error("card is done; there is nothing left to wait for.");
+          }
+          const existing = card.metadata?.automation?.follow;
+          if (existing && existing.sessionKey !== sessionKey) {
+            throw new Error(`card is already followed by ${existing.sessionKey}.`);
+          }
+          const watch =
+            existing?.workerSessionKey === input.workerSessionKey ? existing.watch : undefined;
+          return {
+            sessionKey,
+            sessionId,
+            agentId,
+            workerSessionKey: input.workerSessionKey,
+            startedAt,
+            silenceMinutes: input.silenceMinutes ?? DEFAULT_FOLLOW_SILENCE_MINUTES,
+            deadlineAt:
+              startedAt + (input.deadlineMinutes ?? DEFAULT_FOLLOW_DEADLINE_MINUTES) * 60_000,
+            ...(input.note ? { note: oneLine(input.note, 400) } : {}),
+            ...(watch && !watch.firedAt ? { watch } : {}),
+          };
+        },
+        {
+          sessionKey: input.workerSessionKey,
+          ...(input.runId ? { runId: input.runId } : {}),
+        },
+      );
+      await sync(cardId);
+      return (await store.get(cardId))!;
+    },
+    async watch(
+      cardId: string,
+      input: { path: string; contains: string[] },
+      caller: WorkboardFollowCaller,
+    ) {
+      const { sessionKey, sessionId, agentId, workspaceRoot } = caller;
+      const follow = (await store.get(cardId))?.metadata?.automation?.follow;
+      if (!follow || !sessionId || !agentId || sessionKey !== follow.workerSessionKey) {
+        throw new Error("only the card's followed worker session can watch a file for it.");
+      }
+      if (!workspaceRoot) {
+        throw new Error("watchPath needs an unsandboxed worker with a workspace directory.");
+      }
+      const target = path.resolve(workspaceRoot, input.path);
+      if (!isPathInside(workspaceRoot, target)) {
+        throw new Error(`watchPath must be inside your workspace: ${workspaceRoot}`);
+      }
+      const contains = input.contains.map((entry) => entry.trim()).filter(Boolean);
+      if (!contains.length) {
+        throw new Error("watchFor needs the text that appears once the result is final.");
+      }
+      const relative = path.relative(workspaceRoot, target);
+      // A file that can never be read would hold the silence wake for nothing.
+      await readWatched(workspaceRoot, relative).catch((error: unknown) => {
+        if ((error as { code?: string }).code !== "not-found") {
+          throw new Error(`cannot watch ${relative}: ${formatErrorMessage(error)}`);
+        }
+      });
+      return await patchFollow(cardId, follow.startedAt, (current) => ({
+        ...current,
+        watch: {
+          agentId,
+          sessionId,
+          root: workspaceRoot,
+          path: relative,
+          contains,
+        },
+      }));
+    },
+  };
+}
+
+export type WorkboardFollowUps = ReturnType<typeof createWorkboardFollowUps>;

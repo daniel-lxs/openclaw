@@ -1,0 +1,148 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createPluginRuntimeMock } from "openclaw/plugin-sdk/plugin-test-runtime";
+import { expect, it, vi } from "vitest";
+import type { OpenClawPluginApi } from "../api.js";
+import { createWorkboardFollowUps } from "./follow-up.js";
+import { createWorkboardSqliteTestStore } from "./test/sqlite-store.js";
+import { createWorkboardTools } from "./tools.js";
+
+const MINUTE = 60_000;
+const coordinator = { agentId: "main", sessionKey: "agent:main:origin", sessionId: "origin-1" };
+const workerKey = "agent:worker:job";
+
+async function setup() {
+  const store = createWorkboardSqliteTestStore();
+  const { system } = createPluginRuntimeMock();
+  const sessions = new Map(
+    [
+      [coordinator.sessionKey, coordinator.sessionId],
+      [workerKey, "worker-1"],
+    ].map(([key, sessionId]) => [
+      key!,
+      { key: key!, sessionId: sessionId!, run: "idle", lastActivityAt: 0, archived: false },
+    ]),
+  );
+  const runtime = {
+    system,
+    gateway: {
+      readSessionFacts: async ({ sessionKeys }: { sessionKeys: readonly string[] }) => ({
+        sessions: sessionKeys.flatMap((key) => sessions.get(key) ?? []),
+      }),
+    },
+  } as unknown as Pick<OpenClawPluginApi["runtime"], "system" | "gateway">;
+  const start = () => {
+    const followUps = createWorkboardFollowUps({ store, runtime: () => runtime });
+    void followUps.service.start({
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    } as never);
+    return followUps;
+  };
+  const followUps = start();
+  const tool = (context: typeof coordinator & { workspaceDir?: string }, name: string) =>
+    createWorkboardTools({ store, followUps, context }).find((entry) => entry.name === name)!;
+  const lines = () => vi.mocked(system.recordSessionTask).mock.calls.map(([call]) => call.task);
+  const wakes = () => vi.mocked(system.enqueueSessionEvent).mock.calls;
+  return { store, system, sessions, start, followUps, tool, lines, wakes };
+}
+
+it("wakes the waiting session once for a result it has not seen, across a restart", async () => {
+  const { store, system, sessions, start, followUps, tool, lines, wakes } = await setup();
+  const card = await store.create({ title: "Audit the package" });
+  await tool(coordinator, "workboard_follow").execute("follow", {
+    id: card.id,
+    workerSessionKey: workerKey,
+  });
+  expect(lines()).toEqual([
+    { state: "parked", line: '"Audit the package" is with worker. The worker moves next.' },
+  ]);
+  await expect(store.get(card.id)).resolves.toMatchObject({ sessionKey: workerKey });
+
+  const startedAt = Date.now();
+  const worker = sessions.get(workerKey)!;
+  const origin = sessions.get(coordinator.sessionKey)!;
+  worker.run = "active";
+  worker.lastActivityAt = startedAt + MINUTE;
+  await followUps.sweep(startedAt + 30 * MINUTE);
+  worker.run = "idle";
+  worker.lastActivityAt = startedAt + 30 * MINUTE;
+  await followUps.sweep(startedAt + 39 * MINUTE);
+  expect(wakes()).toHaveLength(0);
+
+  vi.mocked(system.enqueueSessionEvent).mockImplementationOnce(() => ({
+    id: "failed-turn",
+    accepted: Promise.resolve({ ok: true }),
+    cancel: () => false,
+    settled: Promise.resolve({ status: "failed", executionStarted: true, delivered: false }),
+  }));
+  await followUps.sweep(startedAt + 41 * MINUTE);
+  await vi.waitFor(async () =>
+    expect((await store.get(card.id))?.metadata?.automation?.follow?.woke).toHaveLength(1),
+  );
+  void followUps.service.stop?.({} as never);
+  await start().sweep(startedAt + 50 * MINUTE);
+  expect(wakes()).toHaveLength(1);
+  expect(wakes()[0]?.[1]).toMatchObject({ sessionKey: coordinator.sessionKey });
+  expect(vi.mocked(system.captureSessionEventTarget).mock.calls[0]?.[2]?.toolsAllow).toContain(
+    "workboard_*",
+  );
+  const intruder = { agentId: "other", sessionKey: "agent:other:main", sessionId: "other-1" };
+  await expect(
+    tool(intruder, "workboard_follow").execute("take", {
+      id: card.id,
+      workerSessionKey: workerKey,
+    }),
+  ).rejects.toThrow("already followed");
+
+  origin.lastActivityAt = startedAt + 51 * MINUTE;
+  await tool(coordinator, "workboard_move").execute("close", { id: card.id, status: "done" });
+  expect(lines().at(-1)).toMatchObject({ state: "done" });
+  expect((await store.get(card.id))?.metadata?.automation?.follow).toBeUndefined();
+});
+
+it("checks the worker's receipt without a model turn and drops it on closure", async () => {
+  const { store, sessions, followUps, tool, lines, wakes } = await setup();
+  const card = await store.create({ title: "Compatibility job" });
+  await tool(coordinator, "workboard_follow").execute("follow", {
+    id: card.id,
+    workerSessionKey: workerKey,
+    deadlineMinutes: 120,
+  });
+  const workspaceDir = await mkdtemp(path.join(tmpdir(), "workboard-receipt-"));
+  const receipt = path.join(workspaceDir, "state.json");
+  await writeFile(receipt, '{"state":"running"}');
+  const worker = { agentId: "worker", sessionKey: workerKey, sessionId: "worker-1", workspaceDir };
+  const watch = (watchPath: string) =>
+    tool(worker, "workboard_follow").execute("watch", {
+      id: card.id,
+      watchPath,
+      watchFor: ['"failed"', '"passed"'],
+    });
+  await expect(watch("../outside.json")).rejects.toThrow("inside your workspace");
+  await watch("state.json");
+
+  const startedAt = Date.now();
+  sessions.get(workerKey)!.lastActivityAt = startedAt + MINUTE;
+  await followUps.sweep(startedAt + 60 * MINUTE);
+  expect(wakes()).toHaveLength(0);
+  await writeFile(receipt, '{"state":"failed"}');
+  await followUps.sweep(startedAt + 61 * MINUTE);
+  expect(wakes().map(([, options]) => options.sessionKey)).toEqual([workerKey]);
+  await vi.waitFor(async () =>
+    expect((await store.get(card.id))?.metadata?.automation?.follow?.watch?.firedAt).toBeDefined(),
+  );
+
+  await store.block(card.id, { reason: "The job failed." }, null);
+  await followUps.sweep(startedAt + 60 * MINUTE);
+  expect(lines().at(-1)).toEqual({
+    state: "waiting",
+    line: '"Compatibility job" is blocked: The job failed. You move next.',
+  });
+  expect((await store.get(card.id))?.metadata?.automation?.follow?.watch).toBeUndefined();
+  await followUps.sweep(Date.now() + 62 * MINUTE);
+  expect(wakes().map(([, options]) => options.sessionKey)).toEqual([
+    workerKey,
+    coordinator.sessionKey,
+  ]);
+});

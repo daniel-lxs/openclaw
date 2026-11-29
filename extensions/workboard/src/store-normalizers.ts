@@ -22,6 +22,7 @@ import {
   type WorkboardDiagnosticAction,
   type WorkboardDiagnosticKind,
   type WorkboardExecution,
+  type WorkboardFollow,
   type WorkboardLink,
   type WorkboardLinkType,
   type WorkboardLaunchState,
@@ -46,7 +47,6 @@ import { isRecord, normalizeOptionalString } from "openclaw/plugin-sdk/string-co
 import { truncateUtf16Safe } from "openclaw/plugin-sdk/text-utility-runtime";
 import { definedFields } from "../record-fields.js";
 import {
-  MAX_ATTACHMENT_BYTES,
   MAX_CARD_ARTIFACTS,
   MAX_CARD_ATTACHMENTS,
   MAX_CARD_ATTEMPTS,
@@ -60,7 +60,6 @@ import {
   MAX_RUN_ID_LENGTH,
 } from "./store-constants.js";
 import type {
-  WorkboardAttachmentInput,
   WorkboardNotificationSubscribeInput,
   WorkboardProofInput,
   WorkboardWorkerLogInput,
@@ -276,7 +275,7 @@ export function normalizeWorkspace(
 export function normalizeAutomation(
   value: unknown,
   fallback: WorkboardAutomation = {},
-  options: { launch?: WorkboardLaunchState } = {},
+  options: { launch?: WorkboardLaunchState; follow?: WorkboardFollow | null } = {},
 ): WorkboardAutomation | undefined {
   const record = isRecord(value) ? value : {};
   const timestamp = (key: "scheduledAt" | "dispatchCount" | "lastDispatchAt") =>
@@ -318,6 +317,8 @@ export function normalizeAutomation(
     dispatchCount: timestamp("dispatchCount") || undefined,
     lastDispatchAt: timestamp("lastDispatchAt") || undefined,
     launch: options.launch ?? fallback.launch,
+    // Only the follow-up owner writes or clears this; client metadata cannot name a session to wake.
+    follow: options.follow === null ? undefined : (options.follow ?? fallback.follow),
   };
   // Legacy imports can retain empty workspace or authority objects.
   for (const [key, entry] of Object.entries(next)) {
@@ -545,51 +546,6 @@ function normalizeWorkerProtocol(
   });
 }
 
-export function normalizeAttachmentInput(
-  cardId: string,
-  input: WorkboardAttachmentInput,
-  now: number,
-): { attachment: WorkboardAttachment; contentBase64: string } {
-  const fileName = normalizeBoundedString(input.fileName, undefined, 240, "attachment file name");
-  if (!fileName) {
-    throw new Error("attachment fileName is required.");
-  }
-  const contentBase64 =
-    typeof input.contentBase64 === "string" && input.contentBase64
-      ? input.contentBase64
-      : undefined;
-  if (!contentBase64) {
-    throw new Error("attachment contentBase64 is required.");
-  }
-  if (
-    !/^[A-Za-z0-9+/]*={0,2}$/.test(contentBase64) ||
-    contentBase64.length % 4 !== 0 ||
-    contentBase64.length > Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4
-  ) {
-    throw new Error("attachment contentBase64 must be canonical base64.");
-  }
-  const decoded = Buffer.from(contentBase64, "base64");
-  if (decoded.toString("base64") !== contentBase64) {
-    throw new Error("attachment contentBase64 must be canonical base64.");
-  }
-  const byteSize = decoded.length;
-  if (byteSize <= 0 || byteSize > MAX_ATTACHMENT_BYTES) {
-    throw new Error(`attachment must be between 1 and ${MAX_ATTACHMENT_BYTES} bytes.`);
-  }
-  const mimeType = normalizeBoundedString(input.mimeType, undefined, 160, "attachment MIME type");
-  const note = normalizeBoundedString(input.note, undefined, 400, "attachment note");
-  const attachment: WorkboardAttachment = definedFields({
-    id: randomUUID(),
-    cardId,
-    createdAt: now,
-    fileName,
-    byteSize,
-    mimeType,
-    note,
-  });
-  return { attachment, contentBase64 };
-}
-
 function normalizeClaim(record: unknown, fallback?: WorkboardClaim): WorkboardClaim | undefined {
   if (!isRecord(record)) {
     return fallback;
@@ -761,11 +717,12 @@ export function normalizeMetadata(
     allowDependencyLinks?: boolean;
     allowArchivedAt?: boolean;
     automationLaunch?: WorkboardLaunchState;
+    automationFollow?: WorkboardFollow | null;
     preserveProofId?: string;
     preserveNotificationId?: string;
   } = {},
 ): WorkboardMetadata {
-  if (!isRecord(value) && !options.automationLaunch) {
+  if (!isRecord(value) && !options.automationLaunch && options.automationFollow === undefined) {
     return trimMetadataToBudget(fallback, options);
   }
   const record = isRecord(value) ? value : {};
@@ -834,7 +791,7 @@ export function normalizeMetadata(
     automation: normalizeAutomation(
       Object.hasOwn(record, "automation") ? record.automation : {},
       fallback.automation,
-      { launch: options.automationLaunch },
+      { launch: options.automationLaunch, follow: options.automationFollow },
     ),
     claim: Object.hasOwn(record, "claim")
       ? record.claim

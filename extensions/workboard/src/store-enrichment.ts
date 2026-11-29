@@ -7,6 +7,7 @@ import type {
   WorkboardProof,
 } from "@openclaw/workboard-contract";
 import type { PersistedWorkboardAttachment } from "./persistence-types.js";
+import { normalizeAttachmentInput } from "./store-attachment-input.js";
 import { assertCanMutateClaimedCard, cardRunId, cardSessionKey } from "./store-card-helpers.js";
 import {
   MAX_CARD_ARTIFACTS,
@@ -27,7 +28,6 @@ import {
   capText,
   clearDiagnostics,
   normalizeArtifact,
-  normalizeAttachmentInput,
   normalizeBoundedString,
   normalizeProofInput,
   workerLogEntry,

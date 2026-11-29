@@ -4,6 +4,7 @@ import { resolveIntegerOption } from "openclaw/plugin-sdk/number-runtime";
 import type { AnyAgentTool, OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
 import { Type } from "typebox";
 import { redactClaimToken } from "./card-redaction.js";
+import type { WorkboardFollowUps } from "./follow-up.js";
 import { normalizeCappedStringList } from "./store-string-lists.js";
 import type { WorkboardStore } from "./store.js";
 import {
@@ -195,6 +196,39 @@ const toolSchemas = {
     token: claimTokenField(),
     reason: Type.Optional(Type.String({ description: "Blocker summary." })),
   }),
+  follow: strictObject({
+    id: cardIdField(),
+    workerSessionKey: Type.Optional(
+      Type.String({ maxLength: 512, description: "Session key that accepted the brief." }),
+    ),
+    runId: Type.Optional(Type.String({ description: "runId from the sessions_send receipt." })),
+    silenceMinutes: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: 1440,
+        description: "Wake after the worker is quiet. Default 10.",
+      }),
+    ),
+    deadlineMinutes: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: 10080,
+        description: "Wake once if the card is still open. Default 60.",
+      }),
+    ),
+    note: Type.Optional(Type.String({ description: "Reminder repeated in the wake." })),
+    watchPath: Type.Optional(
+      Type.String({ description: "Worker only: workspace file that will hold the result." }),
+    ),
+    watchFor: Type.Optional(
+      Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
+        minItems: 1,
+        maxItems: 8,
+        description: "With watchPath: text that appears only once the result is final.",
+      }),
+    ),
+    token: claimTokenField("Claim token for claimed cards."),
+  }),
   move: strictObject({
     id: cardIdField(),
     status: Type.Union(
@@ -208,8 +242,9 @@ const toolSchemas = {
 export function createWorkboardTools(params: {
   context?: OpenClawPluginToolContext;
   store: WorkboardStore;
+  followUps?: WorkboardFollowUps;
 }): AnyAgentTool[] {
-  const { store } = params;
+  const { store, followUps } = params;
   const ownerId = contextOwner(params.context);
   const { readScopedCardToolParams, scopedCardMutation, claimedCardMutation } =
     createWorkboardCardMutations(store, ownerId);
@@ -429,9 +464,72 @@ export function createWorkboardTools(params: {
     },
     ...createWorkboardOrchestrationTools({ store, ownerId }),
   ];
+  if (followUps) {
+    tools.push({
+      name: "workboard_follow",
+      label: "Workboard Follow",
+      description:
+        "Stop waiting inside the turn. After a worker session accepts a card's brief, pass id and workerSessionKey: this records the handoff, sets this session's task line, and wakes this session once if the worker goes quiet, its result goes unseen, or the deadline passes. Closing the card cancels it. Then end the turn. A worker waiting on an external result passes id, watchPath and watchFor instead, then ends its turn; Workboard checks the file and wakes it.",
+      parameters: toolSchemas.follow,
+      execute: async (_toolCallId, rawParams) => {
+        const record = rawParams as Record<string, unknown>;
+        const id = readStringParam(record, "id", { required: true });
+        const watchPath = readStringParam(record, "watchPath");
+        const context = params.context;
+        const caller = {
+          sessionKey: context?.sessionKey,
+          sessionId: context?.sessionId,
+          agentId: context?.agentId,
+          workspaceRoot: context?.sandboxed
+            ? undefined
+            : (context?.fsPolicy?.root ?? context?.workspaceDir),
+        };
+        if (watchPath) {
+          const card = await followUps.watch(
+            id,
+            { path: watchPath, contains: (record.watchFor as string[] | undefined) ?? [] },
+            caller,
+          );
+          return jsonResult({ card: redactClaimToken(card) });
+        }
+        await readScopedCardToolParams(rawParams);
+        const workerSessionKey = readStringParam(record, "workerSessionKey", { required: true });
+        const card = await followUps.follow(
+          id,
+          {
+            workerSessionKey,
+            runId: readStringParam(record, "runId"),
+            silenceMinutes: record.silenceMinutes as number | undefined,
+            deadlineMinutes: record.deadlineMinutes as number | undefined,
+            note: readStringParam(record, "note"),
+          },
+          caller,
+        );
+        return jsonResult({ card: redactClaimToken(card) });
+      },
+    });
+  }
+  const closing = new Set([
+    "workboard_complete",
+    "workboard_block",
+    "workboard_move",
+    "workboard_unblock",
+    "workboard_protocol_violation",
+  ]);
   for (const tool of tools) {
     const execute = tool.execute;
-    tool.execute = (...args) => store.runOperation(() => execute(...args));
+    tool.execute = (...args) =>
+      store.runOperation(async () => {
+        const result = await execute(...args);
+        if (followUps && closing.has(tool.name)) {
+          const id = readStringParam(args[1] as Record<string, unknown>, "id");
+          if (id) {
+            // The card change is committed; the sweep retries a follow-up that fails here.
+            await followUps.sync(id, params.context?.sessionKey).catch(() => undefined);
+          }
+        }
+        return result;
+      });
   }
   return tools;
 }
