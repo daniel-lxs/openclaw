@@ -89,6 +89,12 @@ export type AgentEventRuntimePayload = AgentEventPayload & {
   readonly registeredAt?: number;
 };
 
+/** In-process observers can distinguish a visible reply from private session bookkeeping. */
+export type AgentEventObserver = (
+  event: AgentEventPayload &
+    Pick<AgentEventRuntimePayload, "controlUiVisible" | "projectSessionMessages">,
+) => void;
+
 export type AgentEventListener = (
   evt: AgentEventRuntimePayload,
   isDeliveryCurrent?: () => boolean,

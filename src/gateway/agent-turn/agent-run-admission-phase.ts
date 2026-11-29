@@ -9,7 +9,6 @@ import {
 } from "../../agents/prepared-model-runtime.js";
 import { resolveProviderIdForAuth } from "../../agents/provider-auth-aliases.js";
 import { resolveIngressWorkspaceOverrideForSessionRun } from "../../agents/spawned-context.js";
-import type { FollowupCompletionOwner } from "../../agents/subagents/completion/session-followup-completion.types.js";
 import type {
   SubagentRunRecord,
   SubagentAdmissionRejection,
@@ -313,7 +312,7 @@ export async function prepareAgentRunDispatch(
       capturedOperator?.release();
     }
   };
-  let followupCompletion: FollowupCompletionOwner | undefined;
+  let followupCompletion: PreparedAgentRunDispatch["followupCompletion"];
   let adoptedParentResume: SubagentRunRecord | undefined;
   let rejectPluginSubagentAdmission: SubagentAdmissionRejection | undefined;
   const cleanupPreaccept = async (admissionReleased = false, failure?: string) => {

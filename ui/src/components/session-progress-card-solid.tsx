@@ -1,7 +1,6 @@
-import type { ProgressCard, SessionRunStatus } from "@openclaw/gateway-protocol";
+import type { ProgressCard } from "@openclaw/gateway-protocol";
 import { createMemo, createUniqueId, onSettled, Show } from "solid-js";
 import { i18nRevision, t } from "../lib/reactive/i18n.ts";
-import type { SessionProgressCardRuntime } from "../lib/session-progress-runtime.ts";
 import { animateDetailsSection, DETAILS_SECTION_MOTION } from "./details-section-motion.ts";
 import { toSanitizedMarkdownHtml } from "./markdown.ts";
 import {
@@ -15,6 +14,7 @@ import {
   progressCardNoteSummary,
   progressCardPresentation,
   REFRESH_STATUS_LABEL_KEYS,
+  type ProgressDetailsContentProps,
   type SessionProgressCardRefreshAction,
 } from "./session-progress-card.ts";
 import {
@@ -28,17 +28,14 @@ import { createTextOverflow } from "./solid/text-overflow.ts";
 import "./tooltip.ts";
 import "../styles/chat/task-progress-details.css";
 
-export type SessionProgressCardProps = {
+export type { ProgressDetailsContentProps } from "./session-progress-card.ts";
+
+export type SessionProgressCardProps = Omit<ProgressDetailsContentProps, "card"> & {
   card: ProgressCard | null | undefined;
   placement: "board" | "composer" | "details";
   /** Explicit native desktop Details presentation; legacy/mobile callers retain their behavior. */
   desktopDetails?: boolean;
   onDismiss?: (card: ProgressCard) => void;
-  sessionStatus?: SessionRunStatus;
-  startedAt?: number;
-  endedAt?: number;
-  hasActiveRun?: boolean;
-  runtime?: SessionProgressCardRuntime;
   collapseComposerByDefault?: boolean;
   composerDisclosureContext?: ComposerProgressDisclosureContext;
   refreshAction?: SessionProgressCardRefreshAction;
@@ -254,11 +251,6 @@ function cardPresentation(props: ProgressDetailsContentProps) {
     );
   });
 }
-
-export type ProgressDetailsContentProps = Pick<
-  CardProps,
-  "card" | "sessionStatus" | "startedAt" | "endedAt" | "hasActiveRun" | "runtime"
->;
 
 /** The same saved plan and native step states, without composer or board chrome. */
 export function ProgressDetailsContent(

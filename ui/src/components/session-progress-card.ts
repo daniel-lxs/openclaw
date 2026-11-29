@@ -22,6 +22,15 @@ export type SessionProgressCardRefreshAction = {
   onRefresh: (card: ProgressCard) => void;
 };
 
+export type ProgressDetailsContentProps = {
+  card: ProgressCard;
+  sessionStatus?: SessionRunStatus;
+  startedAt?: number;
+  endedAt?: number;
+  hasActiveRun?: boolean;
+  runtime?: SessionProgressCardRuntime;
+};
+
 export type PresentedProgressStepStatus = ProgressCardStep["status"] | "paused";
 
 export const STATUS_LABEL_KEYS: Record<ProgressCardStep["status"], Parameters<typeof t>[0]> = {

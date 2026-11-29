@@ -1040,11 +1040,7 @@ test("an admitted peer handback source accompanies only its private, settled rec
   registerRun("receiver", { sessionKey: "agent:main:receiver", peerResultSource: source });
   sendEvent("receiver", "lifecycle", { phase: "start", startedAt: Date.now() });
   sendEvent("receiver", "lifecycle", { phase: "finishing" });
-  sendEvent("receiver", "lifecycle", {
-    phase: "end",
-    executionSettled: true,
-    terminalReply: { disposition: "silent" },
-  });
+  sendEvent("receiver", "lifecycle", { phase: "end", executionSettled: true });
   expect(received.map((event) => event.peerResultSource)).toEqual([undefined, undefined, source]);
   const terminal = received.at(-1)!;
   expect(terminal.data).not.toHaveProperty("peerResultSource");

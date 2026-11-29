@@ -333,8 +333,9 @@ it.each([false, true])(
     });
     const read = store.get.bind(store);
     const lookup = vi.spyOn(store, "get").mockImplementation(async (id) => {
-      if (failRead && committed && id === child.id)
+      if (failRead && committed && id === child.id) {
         throw new Error("Synthetic linked-card lookup failed after primary commit");
+      }
       return read(id);
     });
     const complete = await tool(caller, "workboard_complete")

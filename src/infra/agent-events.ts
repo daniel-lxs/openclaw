@@ -14,6 +14,7 @@ import type {
   AgentEventPayload,
   AgentEventRuntimePayload,
   AgentEventListener,
+  AgentEventObserver,
   AgentEventRegistration,
   AgentEventState,
   CaptureAgentEventDelivery,
@@ -64,10 +65,7 @@ function getAgentEventState(): AgentEventState {
 }
 
 /** Correlate copied model frames with their occurrence without changing transcript bytes. */
-export function bindAgentAssistantSource(
-  message: object,
-  source: AgentAssistantSourceReceipt,
-): void {
+export function bindAgentAssistantSource(message: object, source: AgentAssistantSourceReceipt) {
   (getAgentEventState().assistantSources ??= new WeakMap()).set(message, source);
 }
 
@@ -712,7 +710,7 @@ export function emitAgentAuditEvent(event: Omit<AgentEventPayload, "seq" | "ts">
 }
 
 /** Subscribes to sequenced agent events; returns an unsubscribe callback. */
-export function onAgentEvent(listener: (evt: AgentEventPayload) => void) {
+export function onAgentEvent(listener: AgentEventObserver) {
   return registerAgentEventListener(listener);
 }
 
@@ -729,7 +727,7 @@ export function onAgentRuntimeEvent(
  * Prefer this over `onAgentEvent` for a listener that discards other runs: those
  * listeners otherwise run on every concurrent run's events.
  */
-export function onAgentEventForRun(runId: string, listener: (evt: AgentEventPayload) => void) {
+export function onAgentEventForRun(runId: string, listener: AgentEventObserver) {
   return registerAgentEventListener(listener, runId);
 }
 
