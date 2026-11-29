@@ -92,8 +92,10 @@ orchestrator's statement; Workboard does not check that the file was opened.
 host, so `gh` must be installed and signed in there, and the person needs
 `operator.admin`. **Land** merges only the commit shown on screen, only when
 GitHub reports it ready, by squash or merge commit, never by rebase. The card
-leaves the view once none of its pull requests is open. On a card without an open
-pull request, **Close** archives the card.
+stays visible while another decision or pull request is open. Landing from a
+merge question answers that question. When every linked pull request is known
+to be closed or merged, **Close** archives the card. A card with no pull request
+can also be closed.
 
 ### Session tasks
 
@@ -1037,6 +1039,8 @@ read/write scopes as boards:
 | `operator.read`  | `sessionsBoard.read`                                                                                                                                                                                                                                                                                                                                                                                    |
 | `operator.write` | `cards.diagnostics.refresh`, create/captureSession/update/move/delete/comment/link/linkDependency/proof/artifact, attachment add/delete, worker log, protocol violation, claim/heartbeat/release/promote/reassign/reclaim/complete/block/unblock/start, `cards.dispatch`, `cards.bulk`, archive, `boards.upsert`/`archive`/`delete`, `cards.specify`/`decompose`, notification subscribe/delete/advance |
 | `operator.write` | `sessionsBoard.update`, `sessionsBoard.move`                                                                                                                                                                                                                                                                                                                                                            |
+| `operator.write` | `cards.pullRequests`, `cards.answered`                                                                                                                                                                                                                                                                                                                                                                  |
+| `operator.admin` | `cards.finish` (Land or close a linked pull request)                                                                                                                                                                                                                                                                                                                                                    |
 
 `workboard.cards.update`, `workboard.cards.move`, `workboard.cards.archive`, and
 `workboard.cards.delete` accept an optional `expectedUpdatedAt` request field.
@@ -1050,9 +1054,9 @@ Control UI bulk actions use each card's observed revision and stop on a conflict
 Remaining cards stay selected for review and retry; the batch does not silently
 retry against newer revisions or overwrite another client's changes.
 
-No RPC method requires `operator.admin`. Browsers connected with read-only
-operator access can inspect the board but cannot mutate cards. An admin scope
-widens accepted Workboard host paths. It does not change the methods available.
+Browsers with `operator.read` can inspect the board. Landing or closing a linked
+pull request requires `operator.admin` because it uses the Gateway host’s GitHub
+sign-in. Admin scope also widens the accepted Workboard host paths.
 
 ## Storage
 

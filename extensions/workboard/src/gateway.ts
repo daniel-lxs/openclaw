@@ -641,6 +641,7 @@ export function registerWorkboardGatewayMethods(params: {
       url: readStringParam(request.params, "url", { required: true }),
       action,
       head: normalizeOptionalString(request.params.head),
+      askId: normalizeOptionalString(request.params.askId),
       assertCurrent: request.sessionMutationCommitGuard,
     });
   });

@@ -158,30 +158,30 @@ export function cardProof(card: WorkboardCard): SwitchboardProof {
   const metadata = card.metadata;
   const verified = new Set(metadata?.automation?.report?.verified);
   const proof = metadata?.proof ?? [];
-  for (const entry of proof) {
-    if (verified.has(entry.id) && entry.label) {
-      verified.add(`label:${entry.label}`);
-    }
-  }
+  const attachments = metadata?.attachments ?? [];
+  const proofByLabel = Map.groupBy(proof, (entry) => entry.label);
+  const attachmentsByCaption = Map.groupBy(attachments, (entry) => entry.note || entry.fileName);
+  const groupedChecks = new Set<string>();
   const images: SwitchboardProof["images"] = [];
   const files: SwitchboardProof["files"] = [];
-  const imageCaptions = new Set<string>();
-  const fileCaptions = new Set<string>();
   const pullUrls = workboardCardPullRequestUrls(card);
-  for (const attachment of metadata?.attachments ?? []) {
+  for (const attachment of attachments) {
     const caption = attachment.note || attachment.fileName;
-    const item = {
-      id: attachment.id,
-      caption,
-      verified: verified.has(attachment.id) || verified.has(`label:${caption}`),
-    };
+    const item = { id: attachment.id, caption, verified: verified.has(attachment.id) };
+    const matches = proofByLabel.get(caption);
+    const related =
+      matches?.length === 1 && attachmentsByCaption.get(caption)?.length === 1
+        ? matches[0]
+        : undefined;
+    // Captions group presentation only. Repeated labels or differing verification need separate rows.
+    const grouped = related && verified.has(related.id) === item.verified ? related : undefined;
+    if (grouped) {
+      groupedChecks.add(grouped.id);
+    }
     if (attachment.mimeType && /^image\/(?:gif|jpeg|png|webp)$/.test(attachment.mimeType)) {
-      imageCaptions.add(caption);
       images.push({ ...item, mimeType: attachment.mimeType });
     } else {
-      fileCaptions.add(caption);
-      // A log carries the result of the check it belongs to.
-      const status = proof.findLast((entry) => entry.label === caption)?.status;
+      const status = grouped?.status;
       files.push(status && status !== "unknown" ? { ...item, status } : item);
     }
   }
@@ -191,9 +191,7 @@ export function cardProof(card: WorkboardCard): SwitchboardProof {
     const name = label || url;
     // A screenshot speaks for its entry, and a pull request has its own row.
     const shownElsewhere =
-      (label && imageCaptions.has(label)) ||
-      (label && fileCaptions.has(label)) ||
-      (url && pullUrls.some((pull) => url.startsWith(pull)));
+      groupedChecks.has(entry.id) || (url && pullUrls.some((pull) => url.startsWith(pull)));
     return !name || shownElsewhere
       ? []
       : [

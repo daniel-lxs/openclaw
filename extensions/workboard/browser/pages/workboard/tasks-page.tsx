@@ -298,11 +298,12 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
     card: WorkboardCard,
     pull: WorkboardPullRequest,
     action: "land" | "close",
+    askId?: string,
   ) => {
     try {
       const result = await host.request<{ outcome: "merged" | "closed" | "queued" }>(
         "workboard.cards.finish",
-        { id: card.id, url: pull.url, action, head: pull.head },
+        { id: card.id, url: pull.url, action, head: pull.head, ...(askId ? { askId } : {}) },
       );
       return result.outcome;
     } finally {
@@ -318,7 +319,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
     ask?: { id: string; text: string },
   ) =>
     act(key, t("workboard.tasks.landed", { name: pullName(pull.url) }), async () => {
-      if ((await finishPull(card, pull, "land")) === "queued") {
+      if ((await finishPull(card, pull, "land", ask?.id)) === "queued") {
         throw new Error(t("workboard.tasks.queued"));
       }
       // Landing also answers the merge decision, so the orchestrator hears of it.
@@ -381,6 +382,8 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
         !("error" in result) && result.state === "open" ? [result] : [],
       );
     const landable = () => openPulls().filter((pull) => !pull.blocker);
+    const allPullsKnown = () =>
+      prs().every((url) => results().some((result) => result.url === url && !("error" in result)));
     const reading = () => access().write && prs().length > 0 && !pulls()[card().id];
     const worker = () => card().sessionKey ?? card().execution?.sessionKey;
     const finished = () => card().status === "done" || card().status === "review";
@@ -542,7 +545,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
                 {t("workboard.tasks.mergeBranch")}
               </button>
             </Show>
-            <Show when={openPulls().length ? access().admin : access().write}>
+            <Show when={allPullsKnown() && (openPulls().length ? access().admin : access().write)}>
               <button
                 type="button"
                 class="switchboard-button"

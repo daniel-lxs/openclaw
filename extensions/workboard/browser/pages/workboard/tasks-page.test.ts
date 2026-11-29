@@ -4,7 +4,7 @@ import { workboardTestHost } from "../../test/host.setup.ts";
 import { createViewContext } from "../../test/host.ts";
 import { createTasksPage } from "./tasks-page.tsx";
 
-it("reads the pull request again after a refused Land", async () => {
+it("keeps an unreadable pull request on the board and refreshes it after a refused Land", async () => {
   const url = "https://github.com/acme/app/pull/7";
   const card = {
     id: "card",
@@ -15,14 +15,15 @@ it("reads the pull request again after a refused Land", async () => {
     metadata: { proof: [{ id: "p", status: "passed", createdAt: 1, url }] },
   };
   let head = "old";
+  let readable = false;
   const replies: Record<string, (params?: { head?: string }) => unknown> = {
     "workboard.cards.list": () => ({ cards: [card] }),
     "sessions.list": () => ({ sessions: [] }),
     "question.list": () => ({ questions: [] }),
     "workboard.cards.pullRequests": () => ({
-      pullRequests: [
-        { url, title: "Note", state: "open", head, checks: { passed: 0, failed: 0, pending: 0 } },
-      ],
+      pullRequests: readable
+        ? [{ url, title: "Note", state: "open", head, checks: { passed: 0, failed: 0, pending: 0 } }]
+        : [{ url, error: "Pull request read failed" }],
     }),
     "workboard.cards.finish": (params) => {
       if (params?.head !== "new") {
@@ -41,11 +42,16 @@ it("reads the pull request again after a refused Land", async () => {
   const container = document.body.appendChild(document.createElement("div"));
   const view = createTasksPage(container, createViewContext(fixture.host, {}));
   onTestFinished(() => view?.dispose?.());
-  const land = () =>
-    [...container.querySelectorAll("button")].find((button) => button.textContent === "Land");
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((element) => element.textContent === label);
+  const land = () => button("Land");
   const finishes = () =>
     request.mock.calls.filter(([method]) => method === "workboard.cards.finish");
 
+  await vi.waitFor(() => expect(container.textContent).toContain("Pull request read failed"));
+  expect(button("Close")).toBeUndefined();
+  readable = true;
+  button("Refresh")!.click();
   await vi.waitFor(() => expect(land()).toBeDefined());
   land()!.click();
   await vi.waitFor(() => expect(container.textContent).toContain("changed since you looked"));

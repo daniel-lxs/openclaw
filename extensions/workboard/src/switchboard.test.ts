@@ -207,7 +207,7 @@ describe("Switchboard view", () => {
     }
   });
 
-  it("copies a screenshot from the worker's managed worktree", async () => {
+  it("copies proof from the managed worktree and keeps checked IDs tied to the reviewed bytes", async () => {
     const home = await mkdtemp(path.join(tmpdir(), "sb-home-"));
     const worktree = await mkdtemp(path.join(tmpdir(), "sb-tree-"));
     onTestFinished(() =>
@@ -225,9 +225,24 @@ describe("Switchboard view", () => {
       store,
       worktreeDir: async () => await realpath(worktree),
     }).find((tool) => tool.name === "workboard_proof")!;
-    await proof.execute("call", { id: created.id, status: "passed", artifactPath: "test.log" });
-    expect((await store.get(created.id))!.metadata!.attachments?.map((a) => a.fileName)).toEqual([
-      "test.log",
+    const log = { id: created.id, label: "Validation", artifactPath: "test.log" };
+    await proof.execute("first", { ...log, status: "passed" });
+    const recorded = (await store.get(created.id))!.metadata!;
+    const attachment = recorded.attachments![0]!;
+    expect(attachment.fileName).toBe("test.log");
+    await reportWorkboardCard({
+      store,
+      id: created.id,
+      input: { verified: [recorded.proof![0]!.id, attachment.id] },
+      caller: { sessionKey: "agent:main:main", agentId: "main" },
+    });
+    await writeFile(path.join(worktree, "test.log"), "second result failed");
+    await proof.execute("second", { ...log, status: "failed" });
+    const view = cardProof((await store.get(created.id))!);
+    expect(view.files.map((file) => file.verified)).toEqual([true, false]);
+    expect(view.checks.map((check) => [check.status, check.verified])).toEqual([
+      ["passed", true],
+      ["failed", false],
     ]);
   });
 
@@ -263,6 +278,6 @@ describe("Switchboard view", () => {
 
     await expect(land("abc")).resolves.toEqual({ outcome: "merged", removed: true });
     expect(gh).toHaveBeenCalledWith(["pr", "merge", URL, "--merge", "--match-head-commit", "abc"]);
-    expect(archive).toHaveBeenCalledWith("land", true);
+    expect(archive).toHaveBeenCalledWith("land", true, { expectedUpdatedAt: target.updatedAt });
   });
 });

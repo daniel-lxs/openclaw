@@ -128,6 +128,8 @@ export async function finishCardPullRequest(params: {
   action: "land" | "close";
   /** Head commit the person was shown; required to land. */
   head?: string;
+  /** Merge decision whose Land button the person selected. */
+  askId?: string;
   assertCurrent?: () => void;
   gh?: RunGh;
 }): Promise<{ outcome: "merged" | "closed" | "queued"; removed: boolean }> {
@@ -136,13 +138,22 @@ export async function finishCardPullRequest(params: {
   if (!card || card.metadata?.archivedAt) {
     throw new Error("This item is already gone. Refresh the page.");
   }
-  const asked = card.metadata?.automation?.report?.asks?.some((ask) => ask.kind === "merge");
-  if (card.status !== "done" && card.status !== "review" && !asked) {
+  const mergeAsks =
+    card.metadata?.automation?.report?.asks?.filter((ask) => ask.kind === "merge") ?? [];
+  if (card.status !== "done" && card.status !== "review" && !mergeAsks.length) {
     throw new Error("This work is not finished yet.");
   }
   const urls = workboardCardPullRequestUrls(card);
   if (!urls.includes(url)) {
     throw new Error("That pull request is no longer linked to this item. Refresh the page.");
+  }
+  const selectedAsk = params.askId
+    ? mergeAsks.find((ask) => ask.id === params.askId)
+    : urls.length === 1 && mergeAsks.length === 1
+      ? mergeAsks[0]
+      : undefined;
+  if (params.askId && !selectedAsk) {
+    throw new Error("That merge decision has changed. Refresh the page.");
   }
   let pull = await readPullRequest(url, gh);
   if (pull.state === "open") {
@@ -174,23 +185,27 @@ export async function finishCardPullRequest(params: {
   } else if (action === "land" && pull.state === "closed") {
     throw new Error("This pull request was closed without merging.");
   }
-  const settledAsks = card.metadata?.automation?.report;
-  if (settledAsks?.asks?.some((ask) => ask.kind === "merge")) {
-    await store.updateReport(cardId, (current) => {
+  let latest = card;
+  if (selectedAsk) {
+    latest = await store.updateReport(cardId, (current) => {
       const report = current.metadata!.automation!.report!;
-      return { ...report, asks: report.asks?.filter((ask) => ask.kind !== "merge") };
+      return { ...report, asks: report.asks?.filter((ask) => ask.id !== selectedAsk.id) };
     });
   }
-  // A merge decision on unfinished work answers the question; the work itself stays listed.
-  if (card.status !== "done" && card.status !== "review") {
+  if (
+    (latest.status !== "done" && latest.status !== "review") ||
+    latest.metadata?.automation?.report?.asks?.length
+  ) {
     return { outcome: pull.state === "merged" ? "merged" : "closed", removed: false };
   }
   const others = await Promise.all(
-    urls.filter((other) => other !== url).map((other) => readPullRequest(other, gh)),
+    workboardCardPullRequestUrls(latest)
+      .filter((other) => other !== url)
+      .map((other) => readPullRequest(other, gh)),
   );
   const removed = others.every((other) => other.state !== "open");
   if (removed) {
-    await store.archive(cardId, true);
+    await store.archive(cardId, true, { expectedUpdatedAt: latest.updatedAt });
   }
   return { outcome: pull.state === "merged" ? "merged" : "closed", removed };
 }

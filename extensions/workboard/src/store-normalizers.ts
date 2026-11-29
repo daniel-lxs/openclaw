@@ -273,15 +273,13 @@ export function normalizeAutomation(
     assignment: options.assignment ?? fallback.assignment,
     // Only the follow-up owner writes or clears this; client metadata cannot name a session to wake.
     follow: options.follow === null ? undefined : (options.follow ?? fallback.follow),
-    // A handoff names the orchestrator, so its own task line is not shown as a second item.
+    // Seed the report on the first handoff. Later follows cannot transfer its asks or checked proof.
     report:
       options.report ??
+      fallback.report ??
       (options.follow
-        ? {
-            ...fallback.report,
-            by: { sessionKey: options.follow.sessionKey, agentId: options.follow.agentId },
-          }
-        : fallback.report),
+        ? { by: { sessionKey: options.follow.sessionKey, agentId: options.follow.agentId } }
+        : undefined),
   };
   // Legacy imports can retain empty workspace or authority objects.
   for (const [key, entry] of Object.entries(next)) {

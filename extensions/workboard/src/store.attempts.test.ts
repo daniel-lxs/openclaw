@@ -1,6 +1,8 @@
 import type { WorkboardCard } from "@openclaw/workboard-contract";
 import { expect, it } from "vitest";
 import { syncWorkboardSubagentEnded } from "./lifecycle-sync.js";
+import { recordWorkboardAnswer } from "./report.js";
+import { coordinator, setup, workerKey } from "./test/follow-ups.js";
 import { createWorkboardSqliteTestStore } from "./test/sqlite-store.js";
 
 type Store = ReturnType<typeof createWorkboardSqliteTestStore>;
@@ -188,3 +190,43 @@ it.each(["done", "blocked"] as const)(
     });
   },
 );
+
+it("keeps the report with its author when another session follows a reopened assignment", async () => {
+  const worker = { sessionKey: workerKey, sessionId: "worker-1" };
+  const { store, tool, followUps } = await setup(async () => ({
+    worker,
+    stop: async () => {},
+    replace: async () => worker,
+    release: () => {},
+  }));
+  try {
+    const { id } = await store.create({ title: "Publish the preview" });
+    await tool(coordinator, "workboard_assign").execute("assign", {
+      id,
+      action: "start",
+      agentId: "worker",
+    });
+    await tool(coordinator, "workboard_report").execute("report", {
+      id,
+      line: "The preview was checked.",
+      verified: ["desktop"],
+      next: { kind: "merge_branch" },
+    });
+    await tool(coordinator, "workboard_move").execute("done", { id, status: "done" });
+    await followUps.sweep();
+    const reopened = await recordWorkboardAnswer({
+      store,
+      id,
+      askId: undefined,
+      answer: "Merge",
+      accepted: true,
+    });
+    const next = { ...coordinator, sessionKey: "agent:main:release", sessionId: "release-session" };
+    await tool(next, "workboard_follow").execute("follow", { id, workerSessionKey: workerKey });
+    const automation = (await store.get(id))?.metadata?.automation;
+    expect(automation?.follow?.sessionKey).toBe(next.sessionKey);
+    expect(automation?.report).toEqual(reopened.metadata?.automation?.report);
+  } finally {
+    followUps.service.stop();
+  }
+});
