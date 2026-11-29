@@ -580,17 +580,28 @@ describe("sessions_send gating", () => {
     {
       disposition: "silent",
       delivered: false,
+      partialFailure: false,
+      expectedDisposition: "silent",
+      message: expect.not.stringContaining("delivered its final reply"),
+    },
+    {
+      disposition: "silent",
+      delivered: false,
+      partialFailure: true,
+      expectedDisposition: undefined,
       message: expect.not.stringContaining("delivered its final reply"),
     },
     {
       disposition: "empty",
       delivered: true,
+      partialFailure: false,
+      expectedDisposition: undefined,
       message:
         "The target delivered its final reply directly to its source conversation. Do not resend.",
     },
   ] as const)(
-    "reports $disposition completion without resending (delivered=$delivered)",
-    async ({ disposition, delivered, message }) => {
+    "reports $disposition completion without resending (delivered=$delivered, partialFailure=$partialFailure)",
+    async ({ disposition, delivered, partialFailure, expectedDisposition, message }) => {
       const targetSessionKey = "agent:main:other";
       const runId = "run-no-reply";
       const tool = createMainSessionsSendTool({ config: createAllSessionsConfig() });
@@ -604,6 +615,9 @@ describe("sessions_send gating", () => {
           runId,
           status: "ok",
           terminalReply: { disposition },
+          ...(partialFailure
+            ? { terminalDelivery: { status: "partial_failed", resultCount: 1 } }
+            : {}),
           terminalReceipt: delivered
             ? {
                 runId,
@@ -621,6 +635,7 @@ describe("sessions_send gating", () => {
       });
       const details = await sendDetails({ sessionKey: targetSessionKey, timeoutSeconds: 1 }, tool);
       expect(details).toMatchObject({ status: "no_reply", sessionKey: targetSessionKey, message });
+      expect(details.terminalReplyDisposition).toBe(expectedDisposition);
       expect(details.reply).toBeUndefined();
       expect(details.delivery).toBeUndefined();
       expect(runSessionsSendA2AFlow).not.toHaveBeenCalled();

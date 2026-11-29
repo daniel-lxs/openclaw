@@ -36,13 +36,19 @@ export function sendFailure(
 
 export function sendReplyResult(
   receipt: { runId: string; sessionKey: string; watched?: boolean },
-  result: { replyText?: string; replyTruncated?: true; sourceReplyDelivered?: boolean },
+  result: Pick<AgentWaitResult, "sourceReplyDelivered" | "silentReplyRunId"> & {
+    replyText?: string;
+    replyTruncated?: true;
+  },
 ) {
   const { replyText: reply, replyTruncated, sourceReplyDelivered } = result;
   if (!reply) {
     return jsonResult({
       ...receipt,
       status: "no_reply" as const,
+      ...(result.silentReplyRunId === receipt.runId
+        ? { terminalReplyDisposition: "silent" as const }
+        : {}),
       message: sourceReplyDelivered
         ? "The target delivered its final reply directly to its source conversation. Do not resend."
         : "The target finished its turn without a reply. It received the message; send a new one only if you still need an answer.",

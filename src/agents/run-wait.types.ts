@@ -16,5 +16,7 @@ export type AgentWaitResult = {
   timeoutPhase?: AgentRunTimeoutPhase;
   providerStarted?: boolean;
   terminalReply?: AgentRunTerminalReplySnapshot;
+  /** Native run that settled deliberately silent, with no failed terminal delivery. */
+  silentReplyRunId?: string;
   sourceReplyDelivered?: true;
 };

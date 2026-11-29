@@ -28,6 +28,7 @@ import {
   isTranscriptOnlyOpenClawAssistantMessage,
 } from "../shared/transcript-only-openclaw-assistant.js";
 import { sleep } from "../utils/sleep.js";
+import { normalizeAgentRunTerminalDeliverySnapshot } from "./agent-run-terminal-delivery.js";
 import { buildAgentRunTerminalOutcomeFromWaitResult } from "./agent-run-terminal-outcome.js";
 import { normalizeAgentRunTerminalReceipt } from "./agent-run-terminal-receipt.js";
 import { normalizeAgentRunTerminalReplySnapshot } from "./agent-run-terminal-reply.js";
@@ -192,6 +193,8 @@ export async function waitForAgentRun(params: {
             livenessState: wait?.livenessState,
             error: terminalOutcome?.error,
           });
+    const terminalReply = normalizeAgentRunTerminalReplySnapshot(wait?.terminalReply);
+    const delivery = normalizeAgentRunTerminalDeliverySnapshot(wait?.terminalDelivery);
     return {
       status: normalized.status,
       error: normalized.error,
@@ -203,7 +206,17 @@ export async function waitForAgentRun(params: {
       pendingError: wait?.pendingError === true ? true : undefined,
       timeoutPhase: normalizeAgentRunTimeoutPhase(wait?.timeoutPhase),
       providerStarted: normalizeProviderStarted(wait?.providerStarted),
-      terminalReply: normalizeAgentRunTerminalReplySnapshot(wait?.terminalReply),
+      terminalReply,
+      ...(rawStatus === "ok" &&
+      normalized.status === "ok" &&
+      wait?.runId === runId &&
+      wait.yielded !== true &&
+      terminalReply?.disposition === "silent" &&
+      (wait.terminalDelivery === undefined ||
+        delivery?.status === "sent" ||
+        delivery?.status === "suppressed")
+        ? { silentReplyRunId: runId }
+        : {}),
       sourceReplyDelivered:
         receipt?.runId === runId && receipt.sourceReplyDelivered === true ? true : undefined,
     };

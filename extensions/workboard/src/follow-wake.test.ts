@@ -1,6 +1,39 @@
 import { expect, it, vi } from "vitest";
 import { setup, MINUTE, coordinator, workerKey } from "./test/follow-ups.js";
 
+it("recovers a waited report only when its receiver's silence is unconfirmed", async () => {
+  const { store, tool, followUps, wakes } = await setup();
+  const cards = [];
+  for (const title of ["deliberately silent", "missing reply"]) {
+    const card = await store.create({ title });
+    cards.push(card);
+    await tool(coordinator, "workboard_follow").execute("follow", {
+      id: card.id,
+      workerSessionKey: workerKey,
+    });
+    const worker = {
+      agentId: "worker",
+      sessionKey: workerKey,
+      sessionId: "worker-1",
+      runId: card.id,
+    };
+    await tool(worker, "workboard_move").execute("close", { id: card.id, status: "done" });
+    await followUps.observePeerSend(card.id, "followup", {
+      details: {
+        runId: "recipient-" + card.id,
+        sessionKey: coordinator.sessionKey,
+        status: "no_reply",
+        ...(title === "deliberately silent" ? { terminalReplyDisposition: "silent" } : {}),
+      },
+    });
+  }
+  await followUps.sweep(Date.now() + 3 * MINUTE);
+  expect(wakes()).toHaveLength(1);
+  expect(wakes()[0]?.[0]).toContain(cards[1]!.id);
+  expect(wakes()[0]?.[0]).not.toContain(cards[0]!.id);
+  followUps.service.stop();
+});
+
 it("remembers the delivered card result across a silent worker echo and a restart", async () => {
   const { store, sessions, followUps, start, tool, onAgentEvent, wakes } = await setup();
   const { id } = await store.create({ title: "Verify the offline site" });

@@ -167,8 +167,8 @@ export class WorkboardResultDelivery {
     }
     for (const [id, card] of cards) {
       if (card.followerKey === receipt.sessionKey) {
-        // The send has custody. Its acceptance suppresses the immediate competing wake;
-        // the recipient's own settlement decides whether it handled the result.
+        // Acceptance suppresses the immediate competing wake. The recipient's
+        // own settlement decides whether it handled the result.
         card.reported = true;
         if (typeof receipt.runId === "string" && cards.size === 1) {
           const result = {
@@ -180,6 +180,10 @@ export class WorkboardResultDelivery {
           };
           // A waited send returns its recipient's owned, settled reply after the
           // corresponding lifecycle publication. An accepted send still needs that publication.
+          if (receipt.status === "no_reply" && receipt.terminalReplyDisposition === "silent") {
+            await this.store.runOperation(() => this.confirm(result, false));
+            return;
+          }
           if (
             receipt.status === "ok" &&
             typeof receipt.reply === "string" &&
