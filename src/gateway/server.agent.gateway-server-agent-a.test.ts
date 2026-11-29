@@ -5,6 +5,7 @@ import { configFor, modelDefinition } from "../agents/model-auth.fixtures.test-s
 import { resetPreparedModelCatalogStateForTest } from "../agents/prepared-model-runtime.test-support.js";
 import { listSessionPendingInputs } from "../config/sessions/session-accessor.js";
 import { createAbortError, racePromiseWithAbortSignal } from "../infra/abort-signal.js";
+import { onAgentRunAccepted } from "../infra/agent-run-acceptance.js";
 import { getAgentRunContext } from "../infra/agent-run-registry.js";
 import * as mediaStore from "../media/store.js";
 import { getActiveGatewayRootWorkCount } from "../process/gateway-work-admission.js";
@@ -178,6 +179,8 @@ describe("gateway server agent", () => {
       const expiredAt = Date.now() - 120_000;
       testState.sessionConfig = { reset: { mode: "idle", idleMinutes: 1 } };
       const execution = await observeGatewayRunExecution({ method: "agent", runId });
+      const observed = vi.fn<Parameters<typeof onAgentRunAccepted>[0]>();
+      const unsubscribe = onAgentRunAccepted(observed);
       try {
         await setTestSessionStore(
           kind === "expired"
@@ -202,6 +205,9 @@ describe("gateway server agent", () => {
           ...(kind === "requested" ? { sessionId: "requested-session" } : {}),
           ...(kind === "internal" ? { sessionEffects: "internal" } : {}),
         });
+        expect(observed.mock.calls.filter(([receipt]) => receipt.runId === runId)).toEqual(
+          kind === "internal" ? [] : [[{ sessionKey, runId, acceptedAt: expect.any(Number) }]],
+        );
         await execution.waitForCompletion(runId);
         const boundSessionId = vi
           .mocked(sessionLifecycle.beginSessionEffect)
@@ -227,6 +233,7 @@ describe("gateway server agent", () => {
           expect(boundSessionId).toBe("requested-session");
         }
       } finally {
+        unsubscribe();
         await execution.restore();
       }
     },

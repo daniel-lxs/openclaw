@@ -10,6 +10,7 @@ import { isCronOneShotContinuationJob } from "../../cron/service/one-shot-schedu
 import { resolveCronAuthenticatedChannelRequester } from "../../cron/tools-allow-provenance.js";
 import { resolveCronRunToolsAllow } from "../../cron/tools-allow.js";
 import { captureAgentRunLifecycleGeneration } from "../../infra/agent-events.js";
+import { publishAgentRunAccepted } from "../../infra/agent-run-acceptance.js";
 import { claimAgentRunContext, releaseAgentRunContext } from "../../infra/agent-run-registry.js";
 import { drainAgentRunTerminalWrites } from "../../infra/agent-run-terminal-writes.js";
 import { registerCronRunExecSource } from "../../infra/cron-run-exec-source.js";
@@ -56,6 +57,10 @@ export function prepareReplyTurnExecution(params: AgentTurnParams, runId: string
     }
     admittedRunContext.current = context;
     params.followupRun.run.skillLibraryAuthoring?.bind(context);
+    // Steered and collected inputs can have different IDs from the selected physical execution.
+    if (sessionKey && !params.getActiveSessionEntry()?.incognito) {
+      publishAgentRunAccepted(sessionKey, runId, Date.now());
+    }
   };
   const cronAdmission =
     automation && sessionKey

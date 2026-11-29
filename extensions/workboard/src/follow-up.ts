@@ -5,7 +5,6 @@ import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { isPathInside, root as openRoot } from "openclaw/plugin-sdk/file-access-runtime";
 import { resolveGlobalSingleton } from "openclaw/plugin-sdk/global-singleton";
 import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
-import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import type { OpenClawPluginApi, OpenClawPluginService } from "../api.js";
 import { assignmentLifecycleObservation } from "./assignment-attempts.js";
 import { WorkboardAssignments, type WorkboardAssignmentInput } from "./assignments.js";
@@ -50,7 +49,6 @@ export type WorkboardFollowInput = {
 type Owner = Pick<Parameters<OpenClawPluginService["start"]>[0], "logger"> & {
   results: WorkboardResultDelivery;
   assignments: WorkboardAssignments;
-  observe: WorkboardStore["recordAssignmentRun"];
 };
 
 function sharedState() {
@@ -431,6 +429,7 @@ export function createWorkboardFollowUps(params: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   let unsubscribe: (() => void) | undefined;
+  let unsubscribeAcceptance: (() => void) | undefined;
   let serviceOwner: Owner | undefined;
   const service: OpenClawPluginService & { stop: () => void } = {
     id: "workboard-follow-up",
@@ -440,11 +439,6 @@ export function createWorkboardFollowUps(params: {
         logger: ctx.logger,
         results: new WorkboardResultDelivery(store),
         assignments: new WorkboardAssignments(),
-        observe: AsyncResource.bind(async (observation, sender) => {
-          if (params.mayHaveAssignment?.(observation.sessionKey) !== false) {
-            await store.recordAssignmentRun(observation, sender);
-          }
-        }),
       };
       state.owner = serviceOwner = owner;
       state.progress.clear();
@@ -469,7 +463,20 @@ export function createWorkboardFollowUps(params: {
           })
           .catch((error: unknown) => warn(formatErrorMessage(error)));
       });
-      unsubscribe = params.runtime().events.onAgentEvent((event) => {
+      const observe = AsyncResource.bind(
+        (observation: Parameters<WorkboardStore["recordAssignmentRun"]>[0]) => {
+          if (params.mayHaveAssignment?.(observation.sessionKey) !== false) {
+            void store
+              .recordAssignmentRun(observation)
+              .catch((error: unknown) => warn(formatErrorMessage(error)));
+          }
+        },
+      );
+      const events = params.runtime().events;
+      unsubscribeAcceptance = events.onAgentRunAccepted(({ sessionKey, runId, acceptedAt }) =>
+        observe({ sessionKey, runId, status: "queued", at: acceptedAt }),
+      );
+      unsubscribe = events.onAgentEvent((event) => {
         const { runId, sessionKey, stream, data, ts } = event;
         if (stream === "tool" && data.phase === "result" && sessionKey) {
           state.progress.set(sessionKey, ts);
@@ -478,9 +485,7 @@ export function createWorkboardFollowUps(params: {
         if (stream === "lifecycle" && sessionKey) {
           const observation = assignmentLifecycleObservation(runId, sessionKey, data, ts);
           if (observation) {
-            void owner
-              .observe(observation)
-              .catch((error: unknown) => warn(formatErrorMessage(error)));
+            observe(observation);
           }
         }
         // An attempt can fail before fallback. Only the outer run publishes execution settlement.
@@ -511,6 +516,7 @@ export function createWorkboardFollowUps(params: {
       generation += 1;
       clearTimeout(timer);
       unsubscribe?.();
+      unsubscribeAcceptance?.();
       serviceOwner?.assignments.close();
       if (state.owner === serviceOwner) {
         state.owner = undefined;
@@ -615,28 +621,6 @@ export function createWorkboardFollowUps(params: {
       if (state.owner && sessionKey) {
         state.progress.set(sessionKey, at);
       }
-    },
-    async recordSendAcceptance(sender: WorkboardFollowCaller, mode: unknown, result: unknown) {
-      const receipt = asOptionalRecord(asOptionalRecord(result)?.details);
-      if (
-        !sender.sessionId ||
-        !sender.sessionKey ||
-        mode === "notify" ||
-        receipt?.targetDisposition === "steered" ||
-        !receipt ||
-        (receipt.sentBeforeError !== true &&
-          receipt.status !== "accepted" &&
-          receipt.status !== "ok" &&
-          receipt.status !== "no_reply") ||
-        typeof receipt.sessionKey !== "string" ||
-        typeof receipt.runId !== "string"
-      ) {
-        return;
-      }
-      await state.owner?.observe(
-        { status: "queued", sessionKey: receipt.sessionKey, runId: receipt.runId, at: Date.now() },
-        sender,
-      );
     },
     completionHandoff(card: WorkboardCard, caller: OpenClawPluginToolContext) {
       // The primary action committed before optional linked-result enrichment.

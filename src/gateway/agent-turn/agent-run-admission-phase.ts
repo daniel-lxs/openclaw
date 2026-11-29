@@ -16,6 +16,7 @@ import type {
 import { captureRequesterCronAuthorityAdmissionAssertion } from "../../agents/subagents/requester-cron-authority.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { assertAgentRunLifecycleGenerationCurrent } from "../../infra/agent-events.js";
+import { publishAgentRunAccepted } from "../../infra/agent-run-acceptance.js";
 import { claimAgentRunContext, getAgentRunContext } from "../../infra/agent-run-registry.js";
 import { isCronSessionKey } from "../../routing/session-key.js";
 import {
@@ -68,6 +69,7 @@ import {
   recordAgentRunUserTurnParticipant,
   reconcileAgentRunUserTurnCompletion,
   releasePreparedAgentRunUserTurnAfterFailure,
+  resolveAdmittedPeerResultSource,
   type PreparedAgentRunUserTurn,
 } from "./agent-run-user-turn.js";
 
@@ -265,15 +267,7 @@ export async function prepareAgentRunDispatch(
       });
     }
     if (params.resolvedSessionKey) {
-      const source = params.inputProvenance;
-      const returnedPeer =
-        params.client?.internal?.agentToolCaller &&
-        source?.kind === "inter_session" &&
-        source.sourceTool === "sessions_send" &&
-        source.sourceSessionKey &&
-        source.runId
-          ? { sessionKey: source.sourceSessionKey, runId: source.runId }
-          : undefined;
+      const returnedPeer = resolveAdmittedPeerResultSource(params);
       claimAgentRunContext(params.runId, {
         ...(returnedPeer ? { peerResultSource: returnedPeer } : {}),
         ...(params.suppressVisibleSessionEffects ? {} : { sessionKey: params.resolvedSessionKey }),
@@ -681,6 +675,9 @@ export async function prepareAgentRunDispatch(
     // may reject its execution after this synchronous ownership transfer.
     assertInputAdmissionCurrent = undefined;
     preparing = false;
+    if (admittedRunContext?.sessionKey && controlUiVisible && !params.sessionEntry?.incognito) {
+      publishAgentRunAccepted(admittedRunContext.sessionKey, params.runId, accepted.acceptedAt);
+    }
     params.io.emitAcceptance([true, accepted, undefined], { runId: params.runId });
     capturedOperator.armCancellation();
     if (lifecycleStorePath) {

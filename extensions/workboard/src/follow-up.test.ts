@@ -9,12 +9,14 @@ import { setup, MINUTE, coordinator, workerKey } from "./test/follow-ups.js";
 
 it("tracks a queued retry and its stopped predecessor as distinct physical attempts", async () => {
   const worker = { sessionKey: workerKey, sessionId: "worker-1" };
-  const { store, tool, onAgentEvent, followUps, start } = await setup(async () => ({
-    worker,
-    replace: async () => worker,
-    stop: vi.fn(),
-    release: vi.fn(),
-  }));
+  const { store, tool, onAgentEvent, onAgentRunAccepted, followUps, start } = await setup(
+    async () => ({
+      worker,
+      replace: async () => worker,
+      stop: vi.fn(),
+      release: vi.fn(),
+    }),
+  );
   const { id } = await store.create({ title: "Recover the programme" });
   await tool(coordinator, "workboard_assign").execute("assign", {
     action: "start",
@@ -33,18 +35,18 @@ it("tracks a queued retry and its stopped predecessor as distinct physical attem
   const at = Date.now();
   publish("old-run", "start", at);
   await expect.poll(() => store.get(id)).toMatchObject({ status: "running", runId: "old-run" });
-  await followUps.recordSendAcceptance(coordinator, undefined, {
-    details: {
-      status: "accepted",
-      targetDisposition: "queued",
-      sessionKey: workerKey,
-      runId: "new-run",
-    },
-  });
-  await expect(store.get(id)).resolves.toMatchObject({
-    runId: "old-run",
-    metadata: { attempts: [{ status: "running" }, { status: "queued" }] },
-  });
+  const accepted = onAgentRunAccepted.mock.calls.at(-1)![0];
+  accepted({ sessionKey: workerKey, runId: "new-run", acceptedAt: at + 1 });
+  accepted({ sessionKey: workerKey, runId: "new-run", acceptedAt: at + 1 });
+  await expect
+    .poll(() => store.get(id))
+    .toMatchObject({
+      runId: "old-run",
+      metadata: { attempts: [{ status: "running" }, { status: "queued" }] },
+    });
+  expect(
+    (await store.get(id))?.events?.filter((event) => event.kind === "attempt_accepted"),
+  ).toHaveLength(1);
   publish("old-run", "error", at + 5, true);
   publish("new-run", "start", at + 10);
   await expect.poll(() => store.get(id)).toMatchObject({ status: "running", runId: "new-run" });

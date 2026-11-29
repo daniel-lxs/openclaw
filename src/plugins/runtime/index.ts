@@ -5,6 +5,7 @@ import { withPreparedSessionCapabilityRead } from "../../agents/subagents/spawn/
 import { runWithLocalStateOwner } from "../../cli/local-state-owner.js";
 import { captureMemoryExactSessionReader } from "../../config/sessions/session-accessor.memory-exact-read.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
+import { onAgentRunAccepted } from "../../infra/agent-run-acceptance.js";
 import {
   listImageGenerationProviders,
   listMusicGenerationProviders,
@@ -349,7 +350,7 @@ export const createPluginRuntime: PluginRuntimeFactory = (
         ? { dispatchReplyFromConfig: _options.dispatchReplyFromConfig }
         : undefined,
     ),
-    events: { onAgentEvent, onSessionTranscriptUpdate },
+    events: { onAgentEvent, onAgentRunAccepted, onSessionTranscriptUpdate },
     logging: createRuntimeLogging(),
     state: base.state,
 

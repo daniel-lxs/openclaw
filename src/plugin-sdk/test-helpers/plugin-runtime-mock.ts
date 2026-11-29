@@ -536,6 +536,7 @@ export function createPluginRuntimeMock(overrides: PluginRuntimeMockOverrides = 
     },
     events: {
       onAgentEvent: vi.fn<PluginRuntime["events"]["onAgentEvent"]>(() => () => {}),
+      onAgentRunAccepted: vi.fn<PluginRuntime["events"]["onAgentRunAccepted"]>(() => () => {}),
       onSessionTranscriptUpdate: vi.fn<PluginRuntime["events"]["onSessionTranscriptUpdate"]>(
         () => () => {},
       ),

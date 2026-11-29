@@ -111,6 +111,21 @@ export function reconcileAgentRunUserTurnCompletion(
   });
 }
 
+/** Only a host-bound tool caller can identify the worker result its recipient is consuming. */
+export function resolveAdmittedPeerResultSource(params: {
+  client: AgentTurnPrincipal | null;
+  inputProvenance?: InputProvenance;
+}) {
+  const source = params.inputProvenance;
+  return params.client?.internal?.agentToolCaller &&
+    source?.kind === "inter_session" &&
+    source.sourceTool === "sessions_send" &&
+    source.sourceSessionKey &&
+    source.runId
+    ? { sessionKey: source.sourceSessionKey, runId: source.runId }
+    : undefined;
+}
+
 export function recordAgentRunUserTurnParticipant(
   params: {
     client: AgentTurnPrincipal | null;

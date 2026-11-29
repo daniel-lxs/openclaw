@@ -68,5 +68,6 @@ export async function setup(
     lines,
     wakes,
     onAgentEvent: vi.mocked(events.onAgentEvent),
+    onAgentRunAccepted: vi.mocked(events.onAgentRunAccepted),
   };
 }

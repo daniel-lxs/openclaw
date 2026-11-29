@@ -575,10 +575,12 @@ card's `id`, and the worker's `agentId`. It links a new idle worker. Send the
 brief to the returned `worker.sessionKey` when the inputs are ready. Reserve
 planned integration and verification workers in the original operator turn,
 even if they will start work later. Worker-reply turns can send to an existing
-worker, but they cannot enroll a new independent worker. Workboard records queued acceptance,
-actual start and terminal outcome against the worker session and run ID. A retry
-has its own attempt. Closing a deliverable preserves the outcomes of earlier
-failed or stopped attempts.
+worker, but they cannot enroll a new independent worker. When the runtime
+accepts a run for the worker, Workboard records the acceptance, start and
+terminal outcome against that session and run ID. This also covers a peer
+reply queued behind a busy worker. A retry gets its own attempt. Steering
+an existing run keeps its attempt. Closing a deliverable preserves the outcomes
+of earlier failed or stopped attempts.
 
 For a local Git assignment, each write-capable worker starts in its own managed
 worktree and branch at the selected checkout’s current commit. For a coordinator

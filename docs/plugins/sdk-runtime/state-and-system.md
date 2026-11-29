@@ -140,7 +140,7 @@ keep the existing synchronous fallback.
 
   </Accordion>
   <Accordion title="api.runtime.events">
-    Event subscriptions.
+    `onAgentRunAccepted` reports the session key, run ID and acceptance time when a visible, non-incognito session run is admitted. A queued run can start later. A message steered into an existing run uses its existing identity.
 
     ```typescript
     api.runtime.events.onAgentEvent((event) => {

@@ -125,7 +125,7 @@ export function assignmentRunPatch(
     ) {
       return undefined;
     }
-    // The first lifecycle event can precede the sender's admission receipt.
+    // A late admission observation adds the receipt without regressing the current run.
     return {};
   }
   if (old && (old.status === status || (old.status !== "queued" && old.status !== "running"))) {

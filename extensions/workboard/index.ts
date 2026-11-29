@@ -230,14 +230,8 @@ export default definePluginEntry({
     );
     api.on(
       "after_tool_call",
-      async (event, context) => {
-        await followUps.observePeerSend(
-          context.runId ?? event.runId,
-          event.params.mode,
-          event.result,
-        );
-        return followUps.recordSendAcceptance(context, event.params.mode, event.result);
-      },
+      (event, context) =>
+        followUps.observePeerSend(context.runId ?? event.runId, event.params.mode, event.result),
       { matcher: ["sessions_send"] },
     );
     api.on("agent_end", (event, context) =>

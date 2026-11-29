@@ -26,22 +26,10 @@ import {
 import { WorkboardWorkflowStore } from "./store-workflow.js";
 
 export class WorkboardNotificationStore extends WorkboardWorkflowStore {
-  async recordAssignmentRun(
-    observation: AssignmentRunObservation,
-    sender?: { sessionKey?: string; sessionId?: string },
-  ) {
+  async recordAssignmentRun(observation: AssignmentRunObservation) {
     await this.enqueueMutation(async () => {
       const cards = await this.listSessionCards(observation.sessionKey);
       for (const card of cards) {
-        const assignment = card.metadata?.automation?.assignment;
-        if (
-          sender &&
-          (!assignment ||
-            assignment.sessionKey !== sender.sessionKey ||
-            assignment.sessionId !== sender.sessionId)
-        ) {
-          continue;
-        }
         const patch = assignmentRunPatch(card, observation);
         if (patch) {
           await this.updateCard(card, patch, {
