@@ -1,5 +1,9 @@
 import type { QuestionRecord, SessionRow } from "@openclaw/gateway-protocol";
-import { workboardCardPullRequestUrls, type WorkboardCard } from "@openclaw/workboard-contract";
+import {
+  workboardCardPullRequestUrls,
+  type WorkboardCard,
+  type WorkboardProof,
+} from "@openclaw/workboard-contract";
 
 export type SwitchboardColumn = "needs" | "progress" | "done";
 export type SwitchboardTaskRow = SessionRow & { task: NonNullable<SessionRow["task"]> };
@@ -159,8 +163,20 @@ export function cardProof(card: WorkboardCard): SwitchboardProof {
   const verified = new Set(metadata?.automation?.report?.verified);
   const proof = metadata?.proof ?? [];
   const attachments = metadata?.attachments ?? [];
-  const proofByLabel = Map.groupBy(proof, (entry) => entry.label);
-  const attachmentsByCaption = Map.groupBy(attachments, (entry) => entry.note || entry.fileName);
+  const uniqueProofs = new Map<string, WorkboardProof | undefined>();
+  for (const entry of proof) {
+    if (entry.label) {
+      uniqueProofs.set(entry.label, uniqueProofs.has(entry.label) ? undefined : entry);
+    }
+  }
+  const captions = new Set<string>();
+  for (const attachment of attachments) {
+    const caption = attachment.note || attachment.fileName;
+    if (captions.has(caption)) {
+      uniqueProofs.delete(caption);
+    }
+    captions.add(caption);
+  }
   const groupedChecks = new Set<string>();
   const images: SwitchboardProof["images"] = [];
   const files: SwitchboardProof["files"] = [];
@@ -168,11 +184,7 @@ export function cardProof(card: WorkboardCard): SwitchboardProof {
   for (const attachment of attachments) {
     const caption = attachment.note || attachment.fileName;
     const item = { id: attachment.id, caption, verified: verified.has(attachment.id) };
-    const matches = proofByLabel.get(caption);
-    const related =
-      matches?.length === 1 && attachmentsByCaption.get(caption)?.length === 1
-        ? matches[0]
-        : undefined;
+    const related = uniqueProofs.get(caption);
     // Captions group presentation only. Repeated labels or differing verification need separate rows.
     const grouped = related && verified.has(related.id) === item.verified ? related : undefined;
     if (grouped) {

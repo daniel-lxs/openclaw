@@ -22,7 +22,15 @@ it("keeps an unreadable pull request on the board and refreshes it after a refus
     "question.list": () => ({ questions: [] }),
     "workboard.cards.pullRequests": () => ({
       pullRequests: readable
-        ? [{ url, title: "Note", state: "open", head, checks: { passed: 0, failed: 0, pending: 0 } }]
+        ? [
+            {
+              url,
+              title: "Note",
+              state: "open",
+              head,
+              checks: { passed: 0, failed: 0, pending: 0 },
+            },
+          ]
         : [{ url, error: "Pull request read failed" }],
     }),
     "workboard.cards.finish": (params) => {
