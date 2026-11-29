@@ -550,10 +550,19 @@ example, finish a card after a file wake. Workboard uses the coordinator's saved
 follow and sends one notice about the card. An explicit peer report to the
 coordinator after closure keeps its native delivery path.
 
-After the coordinator delivers a result it observed for a closed card, Workboard
-remembers that result for this assignment. Later activity in the worker session,
-including an empty peer reply, cannot trigger another notice for that result.
-An undelivered result remains eligible for recovery.
+Workboard records delivery for the specific closed card and revision. A recovery
+notice can carry several settled results for the same coordinator. Completing a
+managed card in its creating coordinator's session also supplies the pending
+terminal results of its direct dependencies. A successful visible response
+acknowledges the listed revisions. A revised outcome remains eligible for a new
+notice.
+
+If the coordinator answers the worker’s terminal message with `NO_REPLY`,
+Workboard records that it heard that worker run’s result, even when the message
+waited behind another turn. Workboard omits that revision from subsequent
+automatic notices. The coordinator can still include it in a project handoff.
+If transport fails to deliver a visible reply, the pending result can accompany
+the next independently due notice without starting another model turn on its own.
 
 Closing the card from the coordinator ends its follow. Marking a completed task
 **seen** also ends the follow without a wake. Follows survive a Gateway restart.
@@ -574,7 +583,9 @@ failed or stopped attempts.
 For a local Git assignment, each write-capable worker starts in its own managed
 worktree and branch at the selected checkout’s current commit. For a coordinator
 in a registered project worktree, the Gateway uses that project while branching
-from the coordinator’s checked-out revision. The tool returns
+from the coordinator’s checked-out revision. If the coordinator uses a plain
+operations workspace, Workboard looks for a repository in the target worker’s
+configured workspace. Uncommitted edits stay in the source checkout. The tool returns
 the branch and path. Work from that directory and include the commit in the
 handoff. An integration worker can bring accepted changes together on its own
 branch. A worker created with `permissionMode: "read-only"` can share the source

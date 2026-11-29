@@ -283,82 +283,116 @@ it.each([
   },
 );
 
-it("reports the exact closed dependent in its coordinator's completion, excluding unrelated cards", async () => {
-  let i = 0;
-  const { store, tool, onAgentEvent, followUps, sessions, wakes } = await setup(async () => {
-    const worker = { sessionKey: `agent:worker:related-${++i}`, sessionId: `worker-${i}` };
-    return { worker, stop: vi.fn(), replace: async () => worker, release: vi.fn() };
-  });
-  const parent = await store.create({ title: "Integrate the site" });
-  const child = await store.create({ title: "Independent QA", parents: [parent.id] });
-  const unrelated = await store.create({ title: "Separate request" });
-  for (const [index, card] of [parent, child, unrelated].entries()) {
-    await tool(coordinator, "workboard_assign").execute("assign", {
-      id: card.id,
-      action: "start",
-      agentId: "worker",
+it.each([false, true])(
+  "completes its own card when optional linked-result lookup fails=%s",
+  async (failRead) => {
+    let i = 0;
+    const { store, tool, onAgentEvent, followUps, sessions, wakes } = await setup(async () => {
+      const worker = { sessionKey: `agent:worker:related-${++i}`, sessionId: `worker-${i}` };
+      return { worker, stop: vi.fn(), replace: async () => worker, release: vi.fn() };
     });
-    const key = `agent:worker:related-${index + 1}`;
-    sessions.set(key, {
-      key,
-      sessionId: `worker-${index + 1}`,
-      run: "idle",
-      archived: false,
-      lastActivityAt: Date.now(),
+    const parent = await store.create({ title: "Integrate the site" });
+    const child = await store.create({ title: "Independent QA", parents: [parent.id] });
+    const unrelated = await store.create({
+      title: "Separate request",
+      ...(failRead ? { parents: [parent.id] } : {}),
     });
-    if (card !== parent) {
-      const actor = {
+    for (const [index, card] of [parent, child, unrelated].entries()) {
+      await tool(coordinator, "workboard_assign").execute("assign", {
+        id: card.id,
+        action: "start",
         agentId: "worker",
-        sessionKey: key,
+      });
+      const key = `agent:worker:related-${index + 1}`;
+      sessions.set(key, {
+        key,
         sessionId: `worker-${index + 1}`,
-        runId: "close-" + index,
-      };
-      await store.addComment(card.id, { body: "Could not launch the independent browser." });
-      await tool(actor, "workboard_move").execute("close", { id: card.id, status: "blocked" });
+        run: "idle",
+        archived: false,
+        lastActivityAt: Date.now(),
+      });
+      if (card !== parent) {
+        const actor = {
+          agentId: "worker",
+          sessionKey: key,
+          sessionId: `worker-${index + 1}`,
+          runId: "close-" + index,
+        };
+        await store.addComment(card.id, { body: "Could not launch the independent browser." });
+        await tool(actor, "workboard_move").execute("close", { id: card.id, status: "blocked" });
+      }
     }
-  }
-  const caller = { ...coordinator, runId: "integrated-visible-final" };
-  await tool(caller, "workboard_claim").execute("claim", { id: parent.id });
-  const complete = await tool(caller, "workboard_complete").execute("complete", {
-    id: parent.id,
-    summary: "Verified the integrated site.",
-  });
-  expect(complete.details).toMatchObject({
-    handoff: {
-      results: [
-        {
-          cardId: child.id,
-          status: "blocked",
-          summary: "Could not launch the independent browser.",
+    const caller = { ...coordinator, runId: "integrated-visible-final" };
+    await tool(caller, "workboard_claim").execute("claim", { id: parent.id });
+    const originalComplete = store.complete.bind(store);
+    let committed = false;
+    const write = vi.spyOn(store, "complete").mockImplementation(async (...args) => {
+      const saved = await originalComplete(...args);
+      committed = true;
+      return saved;
+    });
+    const read = store.get.bind(store);
+    const lookup = vi.spyOn(store, "get").mockImplementation(async (id) => {
+      if (failRead && committed && id === child.id)
+        throw new Error("Synthetic linked-card lookup failed after primary commit");
+      return read(id);
+    });
+    const complete = await tool(caller, "workboard_complete")
+      .execute("complete", {
+        id: parent.id,
+        summary: "Verified the integrated site.",
+      })
+      .finally(() => {
+        write.mockRestore();
+        lookup.mockRestore();
+      });
+    expect(committed).toBe(true);
+    expect(complete.details).toMatchObject({ card: { id: parent.id, status: "done" } });
+    if (failRead) {
+      expect(complete.details).not.toHaveProperty("handoff");
+    } else {
+      expect(complete.details).toMatchObject({
+        handoff: {
+          results: [
+            {
+              cardId: child.id,
+              status: "blocked",
+              summary: "Could not launch the independent browser.",
+            },
+          ],
         },
-      ],
-    },
-  });
-  expect((await store.get(child.id))?.metadata?.automation?.follow?.result?.reported).not.toBe(
-    true,
-  );
-  onAgentEvent.mock.calls.at(-1)![0]({
-    runId: caller.runId,
-    sessionKey: caller.sessionKey,
-    sessionId: caller.sessionId,
-    ts: Date.now(),
-    seq: 1,
-    stream: "lifecycle",
-    data: {
-      phase: "end",
-      executionSettled: true,
-      terminalReply: {
-        disposition: "visible",
-        text: "The integration passed. Independent QA could not launch its browser.",
+      });
+    }
+    expect((await store.get(child.id))?.metadata?.automation?.follow?.result?.reported).not.toBe(
+      true,
+    );
+    onAgentEvent.mock.calls.at(-1)![0]({
+      runId: caller.runId,
+      sessionKey: caller.sessionKey,
+      sessionId: caller.sessionId,
+      ts: Date.now(),
+      seq: 1,
+      stream: "lifecycle",
+      data: {
+        phase: "end",
+        executionSettled: true,
+        terminalReply: {
+          disposition: "visible",
+          text: "The integration passed. Independent QA could not launch its browser.",
+        },
       },
-    },
-  });
-  await vi.waitFor(async () =>
-    expect((await store.get(child.id))?.metadata?.automation?.follow?.result?.reported).toBe(true),
-  );
-  await followUps.sweep(Date.now() + 3 * MINUTE);
-  expect(wakes()).toHaveLength(1);
-  expect(wakes()[0]?.[0]).toContain(unrelated.id);
-  expect(wakes()[0]?.[0]).not.toContain(child.id);
-  followUps.service.stop();
-});
+    });
+    if (!failRead) {
+      await vi.waitFor(async () =>
+        expect((await store.get(child.id))?.metadata?.automation?.follow?.result?.reported).toBe(
+          true,
+        ),
+      );
+    }
+    await followUps.sweep(Date.now() + 3 * MINUTE);
+    expect(wakes()).toHaveLength(1);
+    expect(wakes()[0]?.[0]).toContain(unrelated.id);
+    expect(wakes()[0]?.[0].includes(child.id)).toBe(failRead);
+    followUps.service.stop();
+  },
+);

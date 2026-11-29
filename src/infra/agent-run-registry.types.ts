@@ -21,6 +21,8 @@ export type AgentRunContext = {
   /** Retained background work cannot add automatic delivery to a private run. */
   sessionEventDelivery?: false;
   sessionKey?: string;
+  /** The producing peer run behind this admitted native terminal handback. Descriptive only. */
+  peerResultSource?: Readonly<{ sessionKey: string; runId: string }>;
   /** Resolved agent owner, including for unscoped session keys. */
   agentId?: string;
   /** Owning run's sessionId; stamped onto lifecycle events. */

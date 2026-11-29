@@ -14,8 +14,8 @@ The checklist follows committed worker-run attempts and can update while the
 coordinator is idle. Each worker’s run determines its displayed activity.
 An authored Markdown note stays on the card. When an
 authored sequential plan is present, the worker checklist appears in its own
-section. The shared clear action clears the displayed progress until another
-assignment change or authored update. [Workboard assignments](/plugins/workboard#delegating-to-another-session)
+section. Clearing saved progress dismisses the existing checklist, including across a
+restart. A substantive assignment change can publish a new checklist. [Workboard assignments](/plugins/workboard#delegating-to-another-session)
 
 The card belongs to the parent session the user is talking to and its agent. Spawned sub-agents never receive `progress_card` or its prompt reminder, including visible dashboard children and resumed children. Their results return to the parent, which owns progress updates. The tool binds the session and agent from the running session; the model only supplies `markdown` and `plan`.
 

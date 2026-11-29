@@ -37,6 +37,65 @@ export function assignmentLifecycleObservation(
   };
 }
 
+function executionForAttempt(
+  card: WorkboardCard,
+  attempt: WorkboardRunAttempt,
+  status: WorkboardExecution["status"],
+  at: number,
+): WorkboardExecution {
+  return {
+    id: attempt.id,
+    kind: "agent-session",
+    mode: card.execution?.mode ?? "autonomous",
+    sessionKey: attempt.sessionKey,
+    runId: attempt.runId,
+    startedAt: attempt.startedAt,
+    updatedAt: at,
+    status,
+    ...(card.execution?.engine ? { engine: card.execution.engine } : {}),
+    ...(card.execution?.model ? { model: card.execution.model } : {}),
+  };
+}
+
+/** A worker can start on a closed deliverable before the coordinator explicitly reopens it. */
+export function reopenedAssignmentExecution(
+  previous: WorkboardCard,
+  card: WorkboardCard,
+): WorkboardExecution | undefined {
+  if (
+    (previous.status !== "done" && previous.status !== "blocked") ||
+    card.status === "done" ||
+    card.status === "blocked" ||
+    card.metadata?.archivedAt
+  ) {
+    return undefined;
+  }
+  const workerKey = card.metadata?.automation?.assignment?.workerSessionKey;
+  if (!workerKey || cardSessionKey(card) !== workerKey) {
+    return undefined;
+  }
+  let current: WorkboardRunAttempt | undefined;
+  for (const run of card.metadata?.attempts ?? []) {
+    if (
+      run.status === "running" &&
+      run.sessionKey === workerKey &&
+      run.runId &&
+      (!current || run.startedAt >= current.startedAt)
+    ) {
+      current = run;
+    }
+  }
+  if (
+    !current ||
+    (card.runId === current.runId &&
+      card.execution?.runId === current.runId &&
+      card.execution?.status === "running")
+  ) {
+    return undefined;
+  }
+  return executionForAttempt(card, current, "running", current.startedAt);
+}
+
 /** Apply one host observation to the exact physical run. Card closure is a separate fact. */
 export function assignmentRunPatch(
   card: WorkboardCard,
@@ -91,22 +150,19 @@ export function assignmentRunPatch(
   // Acceptance alone does not make a writer. A delayed settlement must not
   // move the card away from a later run already active in the same session.
   const prior = card.execution;
+  const manualBlock =
+    card.status === "blocked" && card.metadata?.lifecycleStatusSourceUpdatedAt === undefined;
   if (
     status === "queued" ||
     (prior?.runId !== undefined && prior.runId !== runId && prior.startedAt > startedAt) ||
-    (card.status === "done" && card.runId !== runId)
+    ((card.status === "done" || manualBlock) && card.runId !== runId)
   ) {
     return { metadata };
   }
-  const execution: WorkboardExecution = {
-    id: attempt.id,
-    kind: "agent-session",
-    mode: prior?.mode ?? "autonomous",
-    sessionKey,
-    runId,
-    startedAt,
-    updatedAt: at,
-    status: (
+  const execution = executionForAttempt(
+    card,
+    attempt,
+    (
       {
         running: "running",
         succeeded: card.status === "done" ? "done" : "review",
@@ -114,14 +170,11 @@ export function assignmentRunPatch(
         stopped: "idle",
       } as const
     )[status],
-    ...(prior?.engine ? { engine: prior.engine } : {}),
-    ...(prior?.model ? { model: prior.model } : {}),
-  };
+    at,
+  );
   const target = status === "running" ? "running" : status === "succeeded" ? "review" : "blocked";
   // Keep explicit deliverable decisions. A fresh run can resume an automatic
   // lifecycle block or review of the preceding run.
-  const manualBlock =
-    card.status === "blocked" && card.metadata?.lifecycleStatusSourceUpdatedAt === undefined;
   const changeStatus = card.status !== "done" && !manualBlock && card.status !== target;
   // A manual block of this execution already charged the retry budget.
   const chargeFailure =

@@ -154,6 +154,7 @@ export function registerAgentRunContext(
     existing.verboseLevel = context.verboseLevel;
   }
   existing.completionSource ??= context.completionSource;
+  existing.peerResultSource ??= context.peerResultSource;
   if (context.sessionEventDelivery === false) {
     existing.sessionEventDelivery = false;
   }

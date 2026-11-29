@@ -334,7 +334,9 @@ export type WorkboardFollow = {
     revision: string;
     workerRunId?: string;
     reported?: true;
-    /** An exact terminal handback answered silently, or an undelivered final, may join a separate due notice. */
+    /** The exact terminal handback was received and answered silently. No automatic notice for this revision. */
+    heardSilently?: true;
+    /** An undelivered final can join a separate due notice without triggering a model turn. */
     recovery?: "deferred";
   };
   /** Card state last written to the waiting session's task line. */

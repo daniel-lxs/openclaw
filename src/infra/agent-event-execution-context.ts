@@ -8,6 +8,7 @@ type Routing = Pick<
   | "sessionKey"
   | "sessionId"
   | "completionSource"
+  | "peerResultSource"
   | "isControlUiVisible"
   | "projectSessionLifecycle"
   | "projectSessionMessages"
@@ -53,6 +54,7 @@ export function recordAgentEventRouting(
   routing.sessionKey = context.sessionKey;
   routing.sessionId = context.sessionId;
   routing.completionSource = context.completionSource;
+  routing.peerResultSource = context.peerResultSource;
   routing.isControlUiVisible = context.isControlUiVisible;
   routing.projectSessionLifecycle = context.projectSessionLifecycle;
   routing.projectSessionMessages = context.projectSessionMessages;

@@ -522,6 +522,15 @@ function enrichAgentEvent(
     enumerable: false,
   };
   Object.defineProperty(enriched, "terminalPersistence", metadata);
+  // Only the admitted receiving run can supply this fact. Strip a producer's
+  // structural input and keep the authoritative reference off public wire payloads.
+  if (event.peerResultSource || routing?.peerResultSource) {
+    metadata.value =
+      event.stream === "lifecycle" && data.phase === "end" && data.executionSettled === true
+        ? routing?.peerResultSource
+        : undefined;
+    Object.defineProperty(enriched, "peerResultSource", metadata);
+  }
   metadata.value = assistantSource;
   Object.defineProperty(enriched, "assistantSource", metadata);
   metadata.value = assistantProjection;

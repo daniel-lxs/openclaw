@@ -116,6 +116,27 @@ it("checks the registered checkout before stop and the target sandbox before reu
     expect(stop).not.toHaveBeenCalled();
   }));
 
+it("can dispatch from a plain configured workspace project to the worker's Git checkout", () =>
+  withOpenClawTestState({ scenario: "minimal" }, async (state) => {
+    const repo = await initializeGitFixture(
+      state.root,
+      "worker-repository",
+      "input.txt",
+      "initial",
+    );
+    const cfg = {
+      agents: { entries: { main: { workspace: state.workspaceDir }, worker: { workspace: repo } } },
+    };
+    const { selectWorkerAssignmentCheckout } = await import("./server-plugin-worker-workspace.js");
+    const checkout = await selectWorkerAssignmentCheckout(
+      cfg,
+      "main",
+      { sessionRoot: state.workspaceDir, projectId: "workspace:main" },
+      "worker",
+    );
+    expect(checkout?.cwd).toBe(repo);
+  }));
+
 function exerciseIssuer(scopeName: string) {
   return withOpenClawTestState(
     { scenario: "minimal", prepareProfileCatalog: true },

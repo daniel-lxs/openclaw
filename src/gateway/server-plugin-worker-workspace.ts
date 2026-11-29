@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { resolveWorktreeBase } from "../agents/worktrees/base-ref.js";
 import { resolveRepositoryPaths } from "../agents/worktrees/repository-paths.js";
@@ -113,8 +114,17 @@ export async function selectWorkerAssignmentCheckout(
     }
     return source;
   }
-  if (coordinator.worktree || coordinator.projectId) {
+  if (coordinator.worktree) {
     throw new Error("The coordinator's selected project checkout is unavailable.");
+  }
+  if (coordinator.projectId) {
+    // The project picker also offers ordinary agent workspaces with no Git checkout.
+    // Only that same, still-configured workspace can fall back to the worker project.
+    const workspace = resolveWorkspaceProject(cfg, coordinator.projectId);
+    const root = workspace && (await resolveSessionProjectRootForRecord(workspace, false));
+    if (!root?.ok || root.value !== (await realpath(cwd))) {
+      throw new Error("The coordinator's selected project checkout is unavailable.");
+    }
   }
   const workerCwd = resolveAgentWorkspaceDir(cfg, workerAgent);
   return workerCwd !== cwd && (await findGitRootAsync(workerCwd))

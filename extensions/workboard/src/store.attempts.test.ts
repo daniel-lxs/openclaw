@@ -134,3 +134,57 @@ it("synchronizes an explicitly linked replacement session after a managed attemp
     execution: { sessionKey, status: "review" },
   });
 });
+
+it.each(["done", "blocked"] as const)(
+  "rebinds a reopened %s card to its running attempt without starting queued inputs",
+  async (closed) => {
+    const store = createWorkboardSqliteTestStore();
+    const { id } = await store.create({ title: "Integration" });
+    const sessionKey = "agent:worker:integration";
+    const owner = {
+      agentId: "main",
+      sessionKey: "agent:main:coord",
+      sessionId: "coordinator",
+      workerSessionKey: sessionKey,
+    };
+    const at = Date.now();
+    await store.updateFollow(
+      id,
+      () => ({ ...owner, startedAt: at, silenceMinutes: 1, deadlineAt: at + 60_000 }),
+      { sessionKey },
+      owner,
+    );
+    const observe = (runId: string, status: "queued" | "running" | "succeeded", offset: number) =>
+      store.recordAssignmentRun({ sessionKey, runId, status, at: at + offset });
+    await observe("initial", "running", 1);
+    await store.move(id, closed, undefined);
+    await observe("initial", "succeeded", 2);
+    await observe("verification", "queued", 3);
+    await expect(store.move(id, "review", undefined)).resolves.toMatchObject({
+      status: "review",
+      runId: "initial",
+    });
+    await store.move(id, closed, undefined);
+    await observe("silent-handback", "running", 4);
+    await expect(store.get(id)).resolves.toMatchObject({ status: closed, runId: "initial" });
+    await observe("silent-handback", "succeeded", 5);
+    await observe("verification", "running", 6);
+    await observe("later", "queued", 7);
+    await expect(store.get(id)).resolves.toMatchObject({ status: closed, runId: "initial" });
+    const reopened = await store.move(id, "review", undefined);
+    expect(reopened).toMatchObject({
+      status: "review",
+      sessionKey,
+      runId: "verification",
+      execution: { sessionKey, runId: "verification", status: "running", startedAt: at + 6 },
+      metadata: {
+        attempts: [
+          { runId: "initial", status: "succeeded" },
+          { runId: "verification", status: "running" },
+          { runId: "silent-handback", status: "succeeded" },
+          { runId: "later", status: "queued" },
+        ],
+      },
+    });
+  },
+);

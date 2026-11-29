@@ -240,9 +240,8 @@ export default definePluginEntry({
       },
       { matcher: ["sessions_send"] },
     );
-    api.on("agent_end", (event, context) => {
-      followUps.observePeerReply({ ...context, runId: event.runId ?? context.runId });
-      return store.runOperation(async () => {
+    api.on("agent_end", (event, context) =>
+      store.runOperation(async () => {
         await syncWorkboardAgentEnded({
           store,
           event,
@@ -250,8 +249,8 @@ export default definePluginEntry({
           readSessions: lifecycleSync.readSessions,
           onMatched: automationNudge.nudge,
         });
-      });
-    });
+      }),
+    );
     api.registerTool(
       (context) =>
         guardWorkboardToolsForWorkspaceAccess(

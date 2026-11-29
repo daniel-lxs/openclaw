@@ -11,7 +11,7 @@ import { assignmentLifecycleObservation } from "./assignment-attempts.js";
 import { WorkboardAssignments, type WorkboardAssignmentInput } from "./assignments.js";
 import {
   closedWorkboardResult,
-  hasReportedWorkboardResult,
+  skipClosedWorkboardNotice,
   WorkboardResultDelivery,
 } from "./follow-result.js";
 import { decideWorkboardFollow, oneLine, taskLine } from "./follow-up-policy.js";
@@ -93,7 +93,7 @@ export function createWorkboardFollowUps(params: {
   const isFollowed = (card: WorkboardCard) =>
     card.metadata?.automation?.follow &&
     !card.metadata.archivedAt &&
-    !hasReportedWorkboardResult(card);
+    !skipClosedWorkboardNotice(card);
 
   const patchFollow = (
     id: string,
@@ -267,7 +267,7 @@ export function createWorkboardFollowUps(params: {
         if (
           !current ||
           !follow ||
-          hasReportedWorkboardResult(current) ||
+          skipClosedWorkboardNotice(current) ||
           follow.startedAt !== card.metadata?.automation?.follow?.startedAt ||
           (workerFinished && !isClosed(current))
         ) {
@@ -639,10 +639,12 @@ export function createWorkboardFollowUps(params: {
       );
     },
     completionHandoff(card: WorkboardCard, caller: OpenClawPluginToolContext) {
-      return state.owner?.results.completionHandoff(card, caller);
-    },
-    observePeerReply(context: Parameters<WorkboardResultDelivery["observePeerReply"]>[0]) {
-      state.owner?.results.observePeerReply(context);
+      // The primary action committed before optional linked-result enrichment.
+      // A failed lookup returns no envelope and therefore binds no receipts.
+      return state.owner?.results.completionHandoff(card, caller).catch((error: unknown) => {
+        warn(`related results for completed card ${card.id}: ${formatErrorMessage(error)}`);
+        return undefined;
+      });
     },
     observePeerSend(runId: string | undefined, mode: unknown, result: unknown) {
       return state.owner?.results.observeSend(runId, mode, result);

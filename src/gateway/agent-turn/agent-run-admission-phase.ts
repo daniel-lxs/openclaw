@@ -266,7 +266,17 @@ export async function prepareAgentRunDispatch(
       });
     }
     if (params.resolvedSessionKey) {
+      const source = params.inputProvenance;
+      const returnedPeer =
+        params.client?.internal?.agentToolCaller &&
+        source?.kind === "inter_session" &&
+        source.sourceTool === "sessions_send" &&
+        source.sourceSessionKey &&
+        source.runId
+          ? { sessionKey: source.sourceSessionKey, runId: source.runId }
+          : undefined;
       claimAgentRunContext(params.runId, {
+        ...(returnedPeer ? { peerResultSource: returnedPeer } : {}),
         ...(params.suppressVisibleSessionEffects ? {} : { sessionKey: params.resolvedSessionKey }),
         agentId: getRpcSourceIdentity(activeRunAbort.entry).agentId,
         isControlUiVisible: controlUiVisible,

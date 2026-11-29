@@ -21,7 +21,6 @@ type ClosingCard = {
 type AgentEvent = Parameters<
   Parameters<OpenClawPluginApi["runtime"]["events"]["onAgentEvent"]>[0]
 >[0];
-type Run = { runId?: string; sessionKey?: string; sessionId?: string };
 type Observation = {
   id: string;
   revision: string;
@@ -79,11 +78,19 @@ export function hasReportedWorkboardResult(card: WorkboardCard): boolean {
   return result?.reported === true && result.revision === closedWorkboardResult(card);
 }
 
+/** A native return acknowledged with silence needs no automatic notice, but remains
+ * eligible for a later explicit, user-visible project completion handoff. */
+export function skipClosedWorkboardNotice(card: WorkboardCard): boolean {
+  const result = card.metadata?.automation?.follow?.result;
+  return Boolean(
+    (result?.reported || result?.heardSilently) && result.revision === closedWorkboardResult(card),
+  );
+}
+
 export class WorkboardResultDelivery {
   private readonly closing = new Map<string, Map<string, ClosingCard>>();
   private readonly queuedWakes = new Map<string, { revision: string; cancel: () => boolean }>();
   private readonly reports = new Map<string, Map<string, Observation>>();
-  private readonly peerReplies = new Map<string, { worker: string; runId: string }>();
 
   constructor(private readonly store: WorkboardStore) {}
 
@@ -287,39 +294,15 @@ export class WorkboardResultDelivery {
     void receipt.settled.then(forget, forget);
   }
 
-  /** Host-stamped source run on the native sessions_send terminal handback. */
-  observePeerReply(
-    caller: Run & {
-      inputProvenance?: {
-        kind: string;
-        sourceTool?: string;
-        sourceSessionKey?: string;
-        runId?: string;
-      };
-    },
-  ) {
-    const origin = caller.inputProvenance;
-    if (
-      caller.runId &&
-      origin?.kind === "inter_session" &&
-      origin.sourceTool === "sessions_send" &&
-      origin.sourceSessionKey &&
-      origin.runId
-    ) {
-      this.peerReplies.set(caller.runId, { worker: origin.sourceSessionKey, runId: origin.runId });
-    }
-  }
-
   takeSettlement(event: AgentEvent): (() => Promise<WorkboardCard[]>) | undefined {
     const closed = this.closing.get(event.runId);
     this.closing.delete(event.runId);
     const seen = this.reports.get(event.runId);
-    const peer = this.peerReplies.get(event.runId);
+    const peer = event.peerResultSource;
     if (!seen && !peer && !closed) {
       return undefined;
     }
     this.reports.delete(event.runId);
-    this.peerReplies.delete(event.runId);
     return async () => {
       const delivery = asOptionalRecord(event.data.terminalDelivery);
       const visible = asOptionalRecord(event.data.terminalReply)?.disposition === "visible";
@@ -358,7 +341,7 @@ export class WorkboardResultDelivery {
           !card.metadata?.archivedAt &&
           card.metadata?.automation?.follow?.startedAt === closing.startedAt &&
           closedWorkboardResult(card) === closing.revision &&
-          !hasReportedWorkboardResult(card)
+          !skipClosedWorkboardNotice(card)
         ) {
           ready.push(card);
         }
@@ -370,18 +353,18 @@ export class WorkboardResultDelivery {
   private async settleReports(
     event: AgentEvent,
     seen: Map<string, Observation> | undefined,
-    peer: { worker: string; runId: string } | undefined,
+    peer: AgentEvent["peerResultSource"],
     visible: boolean,
   ) {
     const observed = seen ?? new Map<string, Observation>();
     if (peer) {
       // A single native handback may name no card. Credit it only when the producing
       // run and its exact closed result identify one assignment.
-      const matching = (await this.store.listSessionCards(peer.worker)).filter((card) => {
+      const matching = (await this.store.listSessionCards(peer.sessionKey)).filter((card) => {
         const follow = card.metadata?.automation?.follow;
         return (
           follow?.sessionKey === event.sessionKey &&
-          follow?.workerSessionKey === peer.worker &&
+          follow?.workerSessionKey === peer.sessionKey &&
           follow.result?.workerRunId === peer.runId &&
           follow.result.revision === closedWorkboardResult(card)
         );
@@ -433,7 +416,7 @@ export class WorkboardResultDelivery {
             ? { workerRunId: follow.result.workerRunId }
             : {}),
           revision: result.revision,
-          ...(visible ? { reported: true as const } : { recovery: "deferred" as const }),
+          ...(visible ? { reported: true as const } : { heardSilently: true as const }),
         },
       };
     });
@@ -442,7 +425,7 @@ export class WorkboardResultDelivery {
     if (
       queued?.revision === result.revision &&
       stored?.revision === result.revision &&
-      (stored.reported || stored.recovery === "deferred")
+      (stored.reported || stored.heardSilently)
     ) {
       queued.cancel();
     }

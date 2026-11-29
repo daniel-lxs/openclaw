@@ -5,7 +5,7 @@ import type { OpenClawPluginApi } from "../api.js";
 import {
   closedWorkboardResult,
   describeWorkboardResult,
-  hasReportedWorkboardResult,
+  skipClosedWorkboardNotice,
   type WorkboardResultDelivery,
 } from "./follow-result.js";
 import { oneLine } from "./follow-up-policy.js";
@@ -117,7 +117,7 @@ export function createWorkboardWake(params: {
             follow.startedAt === n.card.metadata!.automation!.follow!.startedAt &&
             follow.workerSessionKey === n.card.metadata!.automation!.follow!.workerSessionKey &&
             closedWorkboardResult(latest) === n.closure!.revision &&
-            !hasReportedWorkboardResult(latest) &&
+            !skipClosedWorkboardNotice(latest) &&
             !follow.woke?.includes(`result:${n.closure!.revision}`)
           );
         });

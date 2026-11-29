@@ -45,6 +45,8 @@ export type AgentEventPayload = {
   preamble?: AgentEvent["preamble"];
   /** Internal, non-enumerable gateway lifecycle generation that owns this run. */
   lifecycleGeneration?: string;
+  /** In-process attribution for the native handback consumed by this terminal run. Never serialized or used as authority. */
+  readonly peerResultSource?: AgentRunContext["peerResultSource"];
   sessionKey?: string;
   /**
    * sessionId the run was bound to when it started. Lifecycle persistence uses

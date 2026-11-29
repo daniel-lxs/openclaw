@@ -539,20 +539,11 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
     }
     lifecycle(source, source === "independent" ? "error" : "end", true);
     if (source === "reported" || source === "queued" || source.endsWith("peer")) {
-      if (source.endsWith("peer")) {
-        followUps.observePeerReply({
-          ...coordinator,
-          runId: `report-${source}`,
-          inputProvenance: {
-            kind: "inter_session",
-            sourceTool: "sessions_send",
-            sourceSessionKey: workerKey,
-            runId: source,
-          },
-        });
-      }
       onAgentEvent.mock.calls.at(-1)![0]({
         runId: `report-${source}`,
+        ...(source.endsWith("peer")
+          ? { peerResultSource: { sessionKey: workerKey, runId: source } }
+          : {}),
         sessionKey: coordinator.sessionKey,
         sessionId: coordinator.sessionId,
         ts: Date.now(),
@@ -570,7 +561,7 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
         await vi.waitFor(async () =>
           expect((await store.get(card.id))?.metadata?.automation?.follow?.result).toMatchObject({
             workerRunId: source,
-            recovery: "deferred",
+            heardSilently: true,
           }),
         );
         expect((await store.get(card.id))?.metadata?.automation?.follow?.result?.reported).not.toBe(

@@ -10,6 +10,7 @@ import type {
 import { resolveNonNegativeIntegerOption } from "openclaw/plugin-sdk/number-runtime";
 import { normalizeOptionalString } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { definedFields } from "../record-fields.js";
+import { reopenedAssignmentExecution } from "./assignment-attempts.js";
 import { observeManagedCards, publishManagedCard } from "./assignment-card-changes.js";
 import type { PersistedWorkboardCard } from "./persistence-types.js";
 import { normalizeAutomationPatch, normalizeCardAutomation } from "./store-automation.js";
@@ -568,8 +569,13 @@ export class WorkboardCoreStore extends WorkboardBoardStore {
       ...(startedAt ? { startedAt } : {}),
       ...(completedAt ? { completedAt } : {}),
     });
+    const resumed = reopenedAssignmentExecution(existing, next);
+    if (resumed) {
+      next.runId = resumed.runId;
+      next.execution = resumed;
+    }
     next.metadata = trimMetadataToBudget(
-      syncExecutionAttemptMetadata(next.metadata ?? {}, execution, now),
+      syncExecutionAttemptMetadata(next.metadata ?? {}, next.execution, now),
       options,
     );
     next.events = appendEvent(

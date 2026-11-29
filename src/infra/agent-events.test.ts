@@ -1033,3 +1033,29 @@ describe("live agent model projection", () => {
     });
   });
 });
+
+test("an admitted peer handback source accompanies only its private, settled receiver event", () => {
+  const received = captureEvents();
+  const source = { sessionKey: "agent:source:handback-private", runId: "producing-run-private" };
+  registerRun("receiver", { sessionKey: "agent:main:receiver", peerResultSource: source });
+  sendEvent("receiver", "lifecycle", { phase: "start", startedAt: Date.now() });
+  sendEvent("receiver", "lifecycle", { phase: "finishing" });
+  sendEvent("receiver", "lifecycle", {
+    phase: "end",
+    executionSettled: true,
+    terminalReply: { disposition: "silent" },
+  });
+  expect(received.map((event) => event.peerResultSource)).toEqual([undefined, undefined, source]);
+  const terminal = received.at(-1)!;
+  expect(terminal.data).not.toHaveProperty("peerResultSource");
+  expect({ ...terminal }).not.toHaveProperty("peerResultSource");
+  expect(JSON.stringify(terminal)).not.toContain(source.sessionKey);
+  registerRun("unrelated", { sessionKey: "agent:main:unrelated" });
+  emitAgentEvent({
+    runId: "unrelated",
+    stream: "lifecycle",
+    peerResultSource: source,
+    data: { phase: "end", executionSettled: true },
+  });
+  expect(received.at(-1)?.peerResultSource).toBeUndefined();
+});
