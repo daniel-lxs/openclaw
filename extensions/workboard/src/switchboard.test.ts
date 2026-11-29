@@ -1,0 +1,127 @@
+import type { WorkboardCard } from "@openclaw/workboard-contract";
+import { workboardCardPullRequestUrls } from "@openclaw/workboard-contract";
+import { describe, expect, it, vi } from "vitest";
+import { buildSwitchboard, cardProof } from "../browser/pages/workboard/switchboard-model.js";
+import { finishCardPullRequest } from "./pull-requests.js";
+import { recordWorkboardAnswer, reportWorkboardCard } from "./report.js";
+import type { WorkboardStore } from "./store.js";
+import { createWorkboardSqliteTestStore } from "./test/sqlite-store.js";
+
+const URL = "https://github.com/acme/app/pull/7";
+const card = (id: string, patch: Partial<WorkboardCard> = {}): WorkboardCard => ({
+  id,
+  title: id,
+  status: "running",
+  priority: "normal",
+  labels: [],
+  position: 0,
+  createdAt: 1,
+  updatedAt: 1,
+  ...patch,
+});
+
+describe("Switchboard view", () => {
+  it("sorts work into needs you, in progress and done", () => {
+    const by = { sessionKey: "agent:main:main", agentId: "main" };
+    const asked = {
+      automation: { report: { by, asks: [{ id: "a", kind: "ship", text: "Ship?", at: 1 }] } },
+    };
+    const { columns, notStarted } = buildSwitchboard(
+      [
+        card("asked", { status: "done", metadata: asked as WorkboardCard["metadata"] }),
+        card("stuck", { status: "blocked" }),
+        card("working", { sessionKey: "agent:worker:a" }),
+        card("finished", { status: "done" }),
+        card("dismissed", { status: "done", metadata: { archivedAt: 2 } }),
+        card("idea", { status: "backlog" }),
+      ],
+      [by.sessionKey, "agent:worker:a", "agent:other:main"].map((key) => ({
+        key,
+        task: { state: "done", line: "Ready.", revision: 1, updatedAt: 1 },
+      })) as never,
+      [],
+    );
+    expect(columns.needs.map((entry) => entry.key)).toEqual(["card:asked", "card:stuck"]);
+    expect(columns.progress.map((entry) => entry.key)).toEqual(["card:working"]);
+    expect(columns.done.map((entry) => entry.key)).toEqual([
+      "card:finished",
+      "session:undefined:agent:other:main",
+    ]);
+    expect(notStarted).toBe(1);
+  });
+
+  it("marks only what the orchestrator verified", async () => {
+    const store = createWorkboardSqliteTestStore();
+    const created = await store.create({ title: "Fix", sessionKey: "agent:worker:a" });
+    const proven = await store.addProof(created.id, { status: "passed", command: "npm test" });
+    const proofId = proven.metadata!.proof![0]!.id;
+    const report = (sessionKey: string) =>
+      reportWorkboardCard({
+        store,
+        id: created.id,
+        input: { verified: [proofId] },
+        caller: { sessionKey, agentId: "main" },
+      });
+    expect(cardProof(proven).checks[0]!.verified).toBe(false);
+    await expect(report("agent:worker:a")).rejects.toThrow(/worker cannot report/);
+    expect(cardProof(await report("agent:main:main")).checks[0]!.verified).toBe(true);
+    await expect(report("agent:other:main")).rejects.toThrow(/Another orchestrator/);
+  });
+
+  it("drops a spent next step once the person says ship", async () => {
+    const store = createWorkboardSqliteTestStore();
+    const created = await store.create({ title: "Fix" });
+    const reported = await reportWorkboardCard({
+      store,
+      id: created.id,
+      input: { ask: { kind: "ship", text: "Ship it?" }, next: { kind: "merge_branch" } },
+      caller: { sessionKey: "agent:main:main", agentId: "main" },
+    });
+    const answered = await recordWorkboardAnswer({
+      store,
+      id: created.id,
+      askId: reported.metadata!.automation!.report!.asks![0]!.id,
+      answer: "Ship it",
+      accepted: true,
+    });
+    const report = answered.metadata!.automation!.report!;
+    expect(report.next).toBeUndefined();
+    expect(report.asks).toBeUndefined();
+    expect(report.line).toBe('You answered "Ship it". The orchestrator moves next.');
+  });
+
+  it("lands only the commit the person was shown, never by rebase", async () => {
+    const target = card("land", {
+      status: "done",
+      metadata: { proof: [{ id: "p", status: "passed", createdAt: 1, url: `${URL}/files` }] },
+    });
+    expect(workboardCardPullRequestUrls(target)).toEqual([URL]);
+    const archive = vi.fn(async () => target);
+    const store = { get: async () => target, archive } as unknown as WorkboardStore;
+    let state = "OPEN";
+    const gh = vi.fn(async (args: string[]) => {
+      if (args[0] === "api") {
+        return JSON.stringify({ allow_squash_merge: false, allow_merge_commit: true });
+      }
+      if (args[1] === "merge") {
+        state = "MERGED";
+        return "";
+      }
+      return JSON.stringify({
+        state,
+        headRefOid: "abc",
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "CLEAN",
+      });
+    });
+    const land = (head: string) =>
+      finishCardPullRequest({ store, cardId: "land", url: URL, action: "land", head, gh });
+
+    await expect(land("old")).rejects.toThrow(/changed since you looked/);
+    expect(gh.mock.calls.every(([args]) => args[1] === "view")).toBe(true);
+
+    await expect(land("abc")).resolves.toEqual({ outcome: "merged", removed: true });
+    expect(gh).toHaveBeenCalledWith(["pr", "merge", URL, "--merge", "--match-head-commit", "abc"]);
+    expect(archive).toHaveBeenCalledWith("land", true);
+  });
+});

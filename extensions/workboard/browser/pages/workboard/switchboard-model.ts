@@ -1,0 +1,203 @@
+import type { QuestionRecord, SessionRow } from "@openclaw/gateway-protocol";
+import { workboardCardPullRequestUrls, type WorkboardCard } from "@openclaw/workboard-contract";
+
+export type SwitchboardColumn = "needs" | "progress" | "done";
+export type SwitchboardTaskRow = SessionRow & { task: NonNullable<SessionRow["task"]> };
+export type SwitchboardEntry = { key: string; at: number } & (
+  | { kind: "card"; card: WorkboardCard; stuck: boolean }
+  | { kind: "session"; row: SwitchboardTaskRow }
+  | { kind: "question"; question: QuestionRecord }
+);
+
+// The store fills in these sentences when nobody gave a result or reason.
+const PLACEHOLDER = /^Workboard card (?:completed\.|blocked\.|moved to \w+\.)$/;
+
+function columnFor(card: WorkboardCard): SwitchboardColumn | undefined {
+  const follow = card.metadata?.automation?.follow;
+  if (card.metadata?.automation?.report?.asks?.length) {
+    return "needs";
+  }
+  if (card.status === "blocked") {
+    // While the orchestrator still follows it, the next move is not the person's.
+    return follow ? "progress" : "needs";
+  }
+  if (card.status === "done" || (card.status === "review" && !follow)) {
+    return "done";
+  }
+  const started =
+    follow ||
+    card.sessionKey ||
+    card.execution ||
+    card.status === "running" ||
+    card.status === "ready" ||
+    card.status === "scheduled";
+  return started ? "progress" : undefined;
+}
+
+export function cardStatusLine(card: WorkboardCard): string | undefined {
+  const reported = card.metadata?.automation?.report?.line;
+  if (reported) {
+    return reported;
+  }
+  const finished = card.status === "done" || card.status === "review";
+  if (!finished && card.status !== "blocked") {
+    return undefined;
+  }
+  const message = card.metadata?.notifications?.findLast(
+    (event) => event.kind === (finished ? "completed" : "failed"),
+  )?.message;
+  return (
+    (finished ? card.metadata?.automation?.summary : card.metadata?.workerProtocol?.detail) ??
+    (message && !PLACEHOLDER.test(message) ? message : undefined)
+  );
+}
+
+export function buildSwitchboard(
+  cards: readonly WorkboardCard[],
+  sessions: readonly SwitchboardTaskRow[],
+  questions: readonly QuestionRecord[],
+) {
+  const columns: Record<SwitchboardColumn, SwitchboardEntry[]> = {
+    needs: [],
+    progress: [],
+    done: [],
+  };
+  let notStarted = 0;
+  // Sessions a card already stands for, archived cards included, are not listed twice.
+  const covered = new Set<string>();
+  const orchestrators = new Set<string>();
+  const asking = new Set<string>();
+  for (const card of cards) {
+    const automation = card.metadata?.automation;
+    for (const key of [
+      card.sessionKey,
+      card.execution?.sessionKey,
+      automation?.follow?.workerSessionKey,
+    ]) {
+      if (key) {
+        covered.add(key);
+      }
+    }
+    const orchestrator = automation?.report?.by.sessionKey;
+    if (orchestrator) {
+      orchestrators.add(orchestrator);
+    }
+    if (card.metadata?.archivedAt) {
+      continue;
+    }
+    const column = columnFor(card);
+    if (orchestrator && column === "needs") {
+      asking.add(orchestrator);
+    }
+    if (column) {
+      columns[column].push({
+        kind: "card",
+        key: `card:${card.id}`,
+        at: card.updatedAt,
+        card,
+        stuck: card.status === "blocked",
+      });
+    } else {
+      notStarted += 1;
+    }
+  }
+  for (const row of sessions) {
+    const { state, seen, updatedAt } = row.task;
+    // A waiting orchestrator with nothing listed for the person must not go unnoticed.
+    const listed = orchestrators.has(row.key) && (state !== "waiting" || asking.has(row.key));
+    if (covered.has(row.key) || listed || state === "dropped" || (state === "done" && seen)) {
+      continue;
+    }
+    const column = state === "waiting" ? "needs" : state === "done" ? "done" : "progress";
+    columns[column].push({
+      kind: "session",
+      key: `session:${row.agentId}:${row.key}`,
+      at: updatedAt,
+      row,
+    });
+  }
+  for (const question of questions) {
+    columns.needs.push({
+      kind: "question",
+      key: `question:${question.id}`,
+      at: question.createdAtMs,
+      question,
+    });
+  }
+  for (const entries of Object.values(columns)) {
+    entries.sort((left, right) => right.at - left.at);
+  }
+  return { columns, notStarted };
+}
+
+export type SwitchboardProof = {
+  images: Array<{ id: string; caption: string; mimeType: string; verified: boolean }>;
+  files: Array<{
+    id: string;
+    caption: string;
+    verified: boolean;
+    status?: "passed" | "failed" | "skipped";
+  }>;
+  checks: Array<{
+    id: string;
+    label: string;
+    status: "passed" | "failed" | "skipped" | "unknown";
+    url?: string;
+    verified: boolean;
+  }>;
+};
+
+export function cardProof(card: WorkboardCard): SwitchboardProof {
+  const metadata = card.metadata;
+  const verified = new Set(metadata?.automation?.report?.verified);
+  const proof = metadata?.proof ?? [];
+  for (const entry of proof) {
+    if (verified.has(entry.id) && entry.label) {
+      verified.add(`label:${entry.label}`);
+    }
+  }
+  const images: SwitchboardProof["images"] = [];
+  const files: SwitchboardProof["files"] = [];
+  const imageCaptions = new Set<string>();
+  const fileCaptions = new Set<string>();
+  const pullUrls = workboardCardPullRequestUrls(card);
+  for (const attachment of metadata?.attachments ?? []) {
+    const caption = attachment.note || attachment.fileName;
+    const item = {
+      id: attachment.id,
+      caption,
+      verified: verified.has(attachment.id) || verified.has(`label:${caption}`),
+    };
+    if (attachment.mimeType && /^image\/(?:gif|jpeg|png|webp)$/.test(attachment.mimeType)) {
+      imageCaptions.add(caption);
+      images.push({ ...item, mimeType: attachment.mimeType });
+    } else {
+      fileCaptions.add(caption);
+      // A log carries the result of the check it belongs to.
+      const status = proof.findLast((entry) => entry.label === caption)?.status;
+      files.push(status && status !== "unknown" ? { ...item, status } : item);
+    }
+  }
+  const checks = proof.flatMap((entry) => {
+    const label = entry.label || entry.command || entry.note;
+    const url = entry.url && /^https?:\/\//i.test(entry.url) ? entry.url : undefined;
+    const name = label || url;
+    // A screenshot speaks for its entry, and a pull request has its own row.
+    const shownElsewhere =
+      (label && imageCaptions.has(label)) ||
+      (label && fileCaptions.has(label)) ||
+      (url && pullUrls.some((pull) => url.startsWith(pull)));
+    return !name || shownElsewhere
+      ? []
+      : [
+          {
+            id: entry.id,
+            label: name,
+            status: entry.status,
+            ...(url ? { url } : {}),
+            verified: verified.has(entry.id),
+          },
+        ];
+  });
+  return { images, files, checks };
+}

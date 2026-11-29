@@ -1,11 +1,14 @@
 import { WORKBOARD_STATUSES, type WorkboardCard } from "@openclaw/workboard-contract";
 import { jsonResult, readStringParam } from "openclaw/plugin-sdk/core";
+import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { resolveIntegerOption } from "openclaw/plugin-sdk/number-runtime";
 import type { AnyAgentTool, OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
-import { asRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
+import { asNonArrayRecord, asRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { Type } from "typebox";
 import { redactClaimToken } from "./card-redaction.js";
 import type { WorkboardFollowUps } from "./follow-up.js";
+import { isProofFilePath, readProofFile } from "./proof-image.js";
+import { reportWorkboardCard } from "./report.js";
 import { normalizeCappedStringList } from "./store-string-lists.js";
 import type { WorkboardStore } from "./store.js";
 import {
@@ -141,8 +144,33 @@ const toolSchemas = {
     command: Type.Optional(Type.String({ description: "Command or exact step run." })),
     url: Type.Optional(Type.String({ description: "Proof or artifact URL." })),
     note: Type.Optional(Type.String({ description: "Short proof note." })),
-    artifactPath: Type.Optional(Type.String({ description: "Optional local artifact path." })),
+    artifactPath: Type.Optional(
+      Type.String({
+        description:
+          "Local artifact path. A screenshot (png, jpg, gif, webp) or log (log, txt, md, json) inside your workspace is copied to the card and shown to the person.",
+      }),
+    ),
     token: ScopedClaimTokenField,
+  }),
+  report: strictObject({
+    id: cardIdField(),
+    line: Type.Optional(Type.String({ minLength: 1, maxLength: 240 })),
+    ask: Type.Optional(
+      strictObject({
+        kind: Type.Union(
+          (["question", "merge", "ship", "post"] as const).map((kind) => Type.Literal(kind)),
+        ),
+        text: Type.String({ minLength: 1, maxLength: 240, description: "One line." }),
+      }),
+    ),
+    withdraw: Type.Optional(Type.String({ description: "Ask id that no longer needs an answer." })),
+    next: Type.Optional(
+      strictObject({
+        kind: Type.Union([Type.Literal("try"), Type.Literal("merge_branch"), Type.Literal("none")]),
+        url: Type.Optional(Type.String({ maxLength: 2000 })),
+      }),
+    ),
+    verified: Type.Optional(Type.Array(Type.String(), { maxItems: 40 })),
   }),
   complete: strictObject({
     id: cardIdField(),
@@ -395,7 +423,7 @@ export function createWorkboardTools(params: {
       name: "workboard_proof",
       label: "Workboard Proof",
       description:
-        "Attach proof or artifact metadata to a Workboard card after running tests, checks, or producing screenshots/logs. Returns proofId; pass it to workboard_complete when that call reports the terminal status for this proof.",
+        "Attach proof or artifact metadata to a Workboard card after running tests, checks, or producing screenshots/logs. The person judges finished work from it: give each check its status, label screenshots (Before, After) and pass the pull request URL as url. Returns proofId; pass it to workboard_complete when that call reports the terminal status for this proof.",
       parameters: toolSchemas.proof,
       execute: async (_toolCallId, rawParams) => {
         const { record, id, scope } = await readScopedCardToolParams(rawParams);
@@ -414,7 +442,43 @@ export function createWorkboardTools(params: {
               scope,
             )
           : await store.addProof(id, record, scope);
-        return redactedProofResult(card);
+        const result = redactedProofResult(card);
+        const file = typeof record.artifactPath === "string" ? record.artifactPath.trim() : "";
+        if (!file || !isProofFilePath(file)) {
+          return result;
+        }
+        try {
+          const copy = await readProofFile(params.context?.workspaceDir, file);
+          const label = typeof record.label === "string" ? record.label : record.note;
+          await store.addAttachment(
+            id,
+            { ...copy, note: label },
+            scope,
+            params.context?.assertInputCommitAllowed,
+          );
+          return result;
+        } catch (error) {
+          return jsonResult({
+            ...asNonArrayRecord(result.details),
+            fileNotCopied: formatErrorMessage(error),
+          });
+        }
+      },
+    },
+    {
+      name: "workboard_report",
+      label: "Workboard Report",
+      description:
+        "Orchestrator only: what the person sees for a card. line is one sentence on what is true now and who moves next; set it on every change. ask adds a question only the person can answer, or a merge, ship or post decision; it stays until they answer. next offers them a step on finished work: try (with url) or merge_branch; set none once it no longer applies. verified lists proof or attachment ids you opened and checked yourself; never mark a worker's claim you did not check. A pull request linked in proof gets its own Land button.",
+      parameters: toolSchemas.report,
+      execute: async (_toolCallId, rawParams) => {
+        const record = asNonArrayRecord(rawParams);
+        const id = readStringParam(record, "id", { required: true });
+        return jsonResult({
+          card: redactClaimToken(
+            await reportWorkboardCard({ store, id, input: record, caller: params.context }),
+          ),
+        });
       },
     },
     {
@@ -447,6 +511,17 @@ export function createWorkboardTools(params: {
         const attachment = await store.getAttachment(id);
         if (!attachment) {
           throw new Error(`attachment not found: ${id}`);
+        }
+        const { mimeType } = attachment.attachment;
+        // As an image block the model sees the screenshot instead of its base64 text.
+        if (mimeType && /^image\/(?:gif|jpeg|png|webp)$/.test(mimeType)) {
+          return {
+            content: [
+              { type: "text" as const, text: JSON.stringify(attachment.attachment) },
+              { type: "image" as const, data: attachment.contentBase64, mimeType },
+            ],
+            details: { attachment: attachment.attachment },
+          };
         }
         return jsonResult(attachment);
       },

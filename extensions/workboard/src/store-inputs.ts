@@ -5,6 +5,7 @@ import type {
   WorkboardDiagnostic,
   WorkboardEvent,
   WorkboardFollow,
+  WorkboardReport,
   WorkboardLaunchState,
   WorkboardWorkspace,
   WorkboardWorkspaceAccess,
@@ -50,6 +51,7 @@ export type WorkboardUpdateCardOptions = {
   automationFollow?: WorkboardFollow | null;
   assignment?: WorkboardAutomation["assignment"];
   ownsAssignmentAttempts?: true;
+  automationReport?: WorkboardReport;
   allowMetadataDependencyLinks?: boolean;
   enforceStatusHolds?: boolean;
   event?: Omit<WorkboardEvent, "id" | "at">;
