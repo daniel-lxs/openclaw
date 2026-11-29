@@ -724,6 +724,12 @@ that same key and call `workboard_follow` with the card's id. If it has none, ca
 branch to merge into. Close the card as done only after you verify the result. If it fails,
 block the card, set `line` to what failed, and `ask` what to do when there is a
 choice to make.
+
+When the work is finished and the next step is the person's, close the card as done
+in the same turn and offer the button: set `next` to `merge_branch` or `try`, or
+link the pull request so it gets **Land**. Never leave a finished card in review
+saying the person moves next. A decision you need before the work can finish still
+goes in `ask`.
 ```
 
 For the worker:
