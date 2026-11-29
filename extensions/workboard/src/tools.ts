@@ -525,7 +525,7 @@ export function createWorkboardTools(params: {
           const id = readStringParam(args[1] as Record<string, unknown>, "id");
           if (id) {
             // The card change is committed; the sweep retries a follow-up that fails here.
-            await followUps.sync(id, params.context?.sessionKey).catch(() => undefined);
+            await followUps.sync(id, params.context).catch(() => undefined);
           }
         }
         return result;

@@ -218,6 +218,13 @@ export default definePluginEntry({
         });
       }),
     );
+    api.on(
+      "after_tool_call",
+      (event, context) => {
+        followUps.observePeerSend(context.runId ?? event.runId, event.params.mode, event.result);
+      },
+      { matcher: ["sessions_send"] },
+    );
     api.on("agent_end", (event, context) =>
       store.runOperation(async () => {
         await syncWorkboardAgentEnded({
