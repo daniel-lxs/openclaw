@@ -735,6 +735,10 @@ only when the result is final, success or failure), say what you are waiting for
 and end the turn. If the file is outside your workspace, say so and ask for a
 path inside it. Do not claim the card. When Workboard wakes you, read the file, comment the outcome on
 the card, and move the card to `done` or `blocked`.
+
+Never resolve a merge conflict yourself. Abort the merge or rebase, move the card
+to `blocked`, name the conflicting files, and stop so the person can be asked what
+to do.
 ```
 
 ## Dispatch
