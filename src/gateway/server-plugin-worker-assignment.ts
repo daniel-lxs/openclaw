@@ -32,6 +32,7 @@ import {
   isSessionControllerWorkActive,
 } from "../sessions/session-controller.lifecycle.js";
 import { operatorScopeSatisfied } from "../shared/operator-scope-compat.js";
+import { authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import type { TrustedAgentToolCaller } from "./server-methods/client-types.js";
 import { captureOperatorToolGatewayContinuationContext } from "./server-plugin-in-process-dispatch.js";
 
@@ -264,26 +265,32 @@ export async function createWorkboardWorkerAssignment({
         }
       },
     );
-    const create = async (
+    const prepareCreate = (
       callId: string,
-      assertCurrent: SessionSourceAssertion,
       settings: Pick<SessionsCreateParams, "permissionMode" | "cwd" | "toolOverrides" | "label">,
-    ) => {
-      const session = await createOperatorToolSession(
-        {
-          agentId,
-          ...settings,
-          idempotencyKey:
-            "workboard-assignment:" + createHash("sha256").update(callId).digest("hex"),
-        },
-        authority,
-        {
-          agentId: coordinatorAgent,
-          sessionKey: coordinatorKey,
-          requesterOrigin: selected.requesterOrigin,
-          assertCurrent,
-        },
-      );
+    ): SessionsCreateParams => {
+      const request = {
+        agentId,
+        label: settings.label,
+        cwd: settings.cwd,
+        permissionMode: settings.permissionMode,
+        // The native scope owner reserves explicit tool overrides for admins.
+        ...(settings.toolOverrides !== undefined ? { toolOverrides: settings.toolOverrides } : {}),
+        idempotencyKey: "workboard-assignment:" + createHash("sha256").update(callId).digest("hex"),
+      };
+      const access = authorizeOperatorScopesForMethod("sessions.create", authority.scopes, request);
+      if (!access.allowed) {
+        throw new Error(`Creating a worker with these settings requires ${access.missingScope}.`);
+      }
+      return request;
+    };
+    const create = async (request: SessionsCreateParams, assertCurrent: SessionSourceAssertion) => {
+      const session = await createOperatorToolSession(request, authority, {
+        agentId: coordinatorAgent,
+        sessionKey: coordinatorKey,
+        requesterOrigin: selected.requesterOrigin,
+        assertCurrent,
+      });
       if (session.runError) {
         throw new Error(session.runError.message);
       }
@@ -304,14 +311,12 @@ export async function createWorkboardWorkerAssignment({
       coordinator.source,
       assertAuthority,
     ]);
-    let worker = await custody.runWithRequester(() =>
-      create(JSON.stringify([initial.instance.instanceId, toolCallId]), initialGuard, {
-        label,
-        // A new independent destination has no per-session grants. Apply only the
-        // requester's ceilings; explicit enables belong to the coordinator alone.
-        ...narrowSessionEventSettings(coordinator.entry, undefined),
-      }),
-    );
+    // Fresh destination settings start at the agent defaults. Retain only requester ceilings.
+    const first = prepareCreate(JSON.stringify([initial.instance.instanceId, toolCallId]), {
+      label,
+      ...narrowSessionEventSettings(coordinator.entry, undefined),
+    });
+    let worker = await custody.runWithRequester(() => create(first, initialGuard));
     let busy = false;
     const publicWorker = () =>
       Object.freeze({ sessionKey: worker.sessionKey, sessionId: worker.sessionId });
@@ -396,8 +401,11 @@ export async function createWorkboardWorkerAssignment({
           }
           // Decide whether the new destination can retain every old restriction
           // before stopping the current writer. A separate session cannot inherit enables.
-          const successorSettings = policy
-            ? narrowSessionEventSettings(policy.entry, undefined)
+          const successor = policy
+            ? prepareCreate(JSON.stringify([old.sessionId, "replace"]), {
+                cwd: policy.entry?.sessionRoot,
+                ...narrowSessionEventSettings(policy.entry, undefined),
+              })
             : undefined;
           // Reacquire the row in this invocation. Another writer may have retired
           // the issuing turn's prepared SQLite view while its operator remained valid.
@@ -415,11 +423,8 @@ export async function createWorkboardWorkerAssignment({
             sessionKey: coordinatorKey,
             assertCurrent: guard,
           });
-          if (replace) {
-            worker = await create(JSON.stringify([old.sessionId, "replace"]), afterStop, {
-              cwd: policy?.entry?.sessionRoot,
-              ...successorSettings,
-            });
+          if (successor) {
+            worker = await create(successor, afterStop);
           }
           return publicWorker();
         });

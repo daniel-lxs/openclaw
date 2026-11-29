@@ -24,16 +24,22 @@ import {
 } from "./server-plugin-in-process-dispatch.test-support.js";
 import { createWorkboardWorkerAssignment } from "./server-plugin-worker-assignment.js";
 
-it("a later coordinator turn can stop only its own assignment while the creating device retains authority", () =>
-  withOpenClawTestState({ scenario: "minimal", prepareProfileCatalog: true }, async () => {
+it.each(["operator.admin", "operator.write"])(
+  "a %s issuer keeps scoped stop and replacement on a later coordinator turn",
+  exerciseIssuer,
+);
+
+function exerciseIssuer(scopeName: string) {
+  return withOpenClawTestState({ scenario: "minimal", prepareProfileCatalog: true }, async () => {
     await captureRuntimeConfigAsyncReader()();
     const ownKey = "agent:main:dashboard:coordinator";
     const otherKey = "agent:main:dashboard:unrelated";
     const worker = { key: "agent:main:dashboard:worker", sessionId: "worker-incarnation" };
     const ownId = "coordinator-incarnation";
+    const admin = scopeName === "operator.admin";
     const client = createOperatorClient({
       profileName: "assignment-owner",
-      scopes: ["operator.admin"],
+      scopes: [scopeName],
     });
     const createdActor = {
       type: "human" as const,
@@ -41,14 +47,17 @@ it("a later coordinator turn can stop only its own assignment while the creating
       id: client.authenticatedUserProfile!.profileId,
     };
     const created = vi.fn();
-    const successor = { key: "agent:main:dashboard:successor", sessionId: "successor-incarnation" };
+    const successor = {
+      key: "agent:main:dashboard:successor",
+      sessionId: "successor-incarnation",
+    };
     const stop = vi.fn();
     let revokeAtStop = false;
     let independentProcess = false;
     const context = createContext([
       [
         "sessions.create",
-        "operator.sessions.write",
+        "dynamic",
         "sessions",
         async ({ params, respond, client: creatingClient }) => {
           const next = created.mock.calls.length === 0 ? worker : successor;
@@ -123,12 +132,16 @@ it("a later coordinator turn can stop only its own assignment while the creating
       {
         sessionId: ownId,
         updatedAt: Date.now(),
-        permissionMode: "full",
-        toolOverrides: {
-          mcpServers: { extra: true, blocked: false },
-          skills: { extra: true },
-          webSearch: true,
-        },
+        ...(admin
+          ? {
+              permissionMode: "full" as const,
+              toolOverrides: {
+                mcpServers: { extra: true, blocked: false },
+                skills: { extra: true },
+                webSearch: true,
+              },
+            }
+          : {}),
       },
     );
     let count = 0;
@@ -187,7 +200,11 @@ it("a later coordinator turn can stop only its own assignment while the creating
       try {
         const birth = created.mock.calls[0]?.[0];
         expect(birth.permissionMode).toBeUndefined();
-        expect(birth.toolOverrides).toEqual({ mcpServers: { blocked: false } });
+        if (admin) {
+          expect(birth.toolOverrides).toEqual({ mcpServers: { blocked: false } });
+        } else {
+          expect(birth).not.toHaveProperty("toolOverrides");
+        }
         expect(birth.label).toBe("Assignment");
         await expect(turn(otherKey, false, () => held.stop())).rejects.toThrow(
           /creating coordinator/,
@@ -222,12 +239,22 @@ it("a later coordinator turn can stop only its own assignment while the creating
             skills: { ...restrictions.skills, explicitlyEnabledOnOldWorker: true },
           },
         });
+        if (!admin) {
+          // An existing deny cannot be dropped just to make the write-only issuer eligible.
+          await expect(turn(ownKey, false, () => held.replace())).rejects.toThrow(/operator.admin/);
+          expect(stop).toHaveBeenCalledTimes(2);
+          await upsertSessionEntryCore(workerScope, { toolOverrides: {} });
+        }
         await expect(turn(ownKey, false, () => held.replace())).resolves.toMatchObject({
           sessionId: successor.sessionId,
         });
         const replacement = created.mock.calls[1]?.[0];
         expect(replacement.permissionMode).toBe("read-only");
-        expect(replacement.toolOverrides).toEqual(restrictions);
+        if (admin) {
+          expect(replacement.toolOverrides).toEqual(restrictions);
+        } else {
+          expect(replacement).not.toHaveProperty("toolOverrides");
+        }
         expect(replacement.label).toBeUndefined();
         revokeAtStop = true;
         await expect(turn(ownKey, false, () => held.stop())).rejects.toThrow();
@@ -240,4 +267,5 @@ it("a later coordinator turn can stop only its own assignment while the creating
       issued.release();
       device.release();
     }
-  }));
+  });
+}

@@ -563,6 +563,9 @@ brief to the returned `worker.sessionKey`, then record the accepted run with
 
 On a silence wake, read the worker's last actions with `sessions_history`. To
 correct it, use `sessions_send` with `mode: "steer"` and inspect the receipt.
+If the active run has a different requester, send the correction with
+`mode: "followup"` and `timeoutSeconds: 0`. A queued correction waits for
+the current run to finish. Use replacement when the current run cannot finish.
 To replace it, call `workboard_assign` with `action: "replace"`, the card ID,
 and `expectedWorkerSessionKey` from the card. The Gateway rechecks the original
 operator's authority, stops the old session, clears queued inputs, and waits for
@@ -614,7 +617,8 @@ turn. The worker's reply starts a new turn. Do not poll `sessions_list` or
 `sessions_history` while waiting; read history only for a specific piece of
 evidence or a delivery problem. To continue an assignment, send to the same key
 and follow the card again. On a silence wake, inspect the worker's recent
-history. Steer it if a correction will help. If it needs replacing, use
+history. Steer it if a correction will help. If the requester differs and the
+run can finish, queue the correction with `mode: "followup"`. For replacement, use
 `workboard_assign` with `action: "replace"`, the card ID, and its current
 `expectedWorkerSessionKey`. Send the new brief only after it returns the fresh
 worker. If it refuses, keep the card with its current worker. Update the
