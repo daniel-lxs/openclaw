@@ -539,7 +539,7 @@ and sets the coordinator's task line. It then wakes the coordinator once when:
 - the worker is still running but has completed no tool or model call for
   `silenceMinutes` (once per handoff); after 3 minutes a note is appended to the
   task line, and removed when the worker moves again. This needs a runtime that
-  reports `after_tool_call` or `model_call_ended`, and at least one such report
+  reports a session-keyed tool result or `model_call_ended`, and at least one such report
 - the card is still open at the deadline (`deadlineMinutes`, default 60)
 
 A visible worker answering the coordinator's `sessions_send` returns its result

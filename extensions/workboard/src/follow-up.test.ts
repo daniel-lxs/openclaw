@@ -288,7 +288,7 @@ it("refuses to hand a card to another worker while its current worker is still r
 
 it("notes a silent running worker on the line, wakes once, and leaves other lines alone", async () => {
   await withStateDirEnv("workboard-quiet-", async () => {
-    const { store, system, sessions, followUps, tool, wakes } = await setup();
+    const { store, system, sessions, followUps, tool, wakes, onAgentEvent } = await setup();
     const at = { agentId: coordinator.agentId, sessionKey: coordinator.sessionKey };
     const storePath = resolveStorePath(undefined, { agentId: coordinator.agentId });
     const write = (state: "parked" | "waiting", line: string, displayNote?: string) =>
@@ -327,7 +327,14 @@ it("notes a silent running worker on the line, wakes once, and leaves other line
     worker.run = "idle";
     await followUps.sweep(startedAt + 40 * MINUTE);
     worker.run = "active";
-    followUps.noteProgress(workerKey, startedAt + MINUTE);
+    onAgentEvent.mock.calls.at(-1)![0]({
+      runId: "original",
+      seq: 2,
+      ts: startedAt + MINUTE,
+      stream: "tool",
+      sessionKey: workerKey,
+      data: { phase: "result" },
+    });
     await followUps.sweep(startedAt + 41 * MINUTE);
     expect(notes()).toEqual([]);
 
@@ -366,7 +373,21 @@ it("notes a silent running worker on the line, wakes once, and leaves other line
 });
 
 it("delivers an independent worker's closed card on run end and leaves a peer reply to its sender", async () => {
-  const { store, tool, wakes, onAgentEvent, followUps } = await setup();
+  const { store, sessions, tool, wakes, onAgentEvent, followUps } = await setup();
+  const quietWorker = "agent:worker:quiet-sibling";
+  const quietCard = await store.create({ title: "Quiet sibling" });
+  sessions.set(quietWorker, {
+    ...sessions.get(workerKey)!,
+    key: quietWorker,
+    sessionId: "quiet-worker",
+    run: "active",
+  });
+  await tool(coordinator, "workboard_follow").execute("follow", {
+    id: quietCard.id,
+    workerSessionKey: quietWorker,
+  });
+  const progressAt = Date.now();
+  followUps.noteProgress(quietWorker, progressAt);
   const lifecycle = (runId: string, phase: "end" | "error", executionSettled?: true) =>
     onAgentEvent.mock.calls.at(-1)?.[0]({
       runId,
@@ -426,5 +447,8 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
       );
     }
   }
+  // Checking only a finished worker must leave its still-running sibling's silence clock intact.
+  await followUps.sweep(progressAt + 11 * MINUTE);
+  expect(wakes().filter(([notice]) => notice.includes(quietCard.id))).toHaveLength(1);
   followUps.service.stop();
 });

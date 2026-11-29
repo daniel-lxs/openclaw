@@ -599,17 +599,23 @@ export function createWorkboardFollowUps(params: {
           })
           .catch((error: unknown) => warn(formatErrorMessage(error)));
       });
-      unsubscribe = params.runtime().events.onAgentEvent(({ runId, stream, data, ts }) => {
-        // An attempt can fail before fallback. Only the outer run publishes execution settlement.
-        if (stream !== "lifecycle" || data.executionSettled !== true) {
-          return;
-        }
-        const closed = owner.pending.get(runId);
-        if (closed) {
-          owner.pending.delete(runId);
-          finish(closed, ts);
-        }
-      });
+      unsubscribe = params
+        .runtime()
+        .events.onAgentEvent(({ runId, sessionKey, stream, data, ts }) => {
+          if (stream === "tool" && data.phase === "result" && sessionKey) {
+            state.progress.set(sessionKey, ts);
+            return;
+          }
+          // An attempt can fail before fallback. Only the outer run publishes execution settlement.
+          if (stream !== "lifecycle" || data.executionSettled !== true) {
+            return;
+          }
+          const closed = owner.pending.get(runId);
+          if (closed) {
+            owner.pending.delete(runId);
+            finish(closed, ts);
+          }
+        });
       const run = async () => {
         try {
           await store.runOperation(() => sweep());
@@ -642,7 +648,7 @@ export function createWorkboardFollowUps(params: {
     sync,
     /** A completed tool or model call; facts about a running session do not move until it ends. */
     noteProgress(sessionKey: string | undefined, at = Date.now()) {
-      if (sessionKey) {
+      if (state.owner && sessionKey) {
         state.progress.set(sessionKey, at);
       }
     },
