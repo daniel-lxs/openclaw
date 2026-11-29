@@ -4958,7 +4958,8 @@ workboard-inline-text {
 .switchboard-line,
 .switchboard-empty,
 .switchboard-footer,
-.switchboard-item small {
+.switchboard-item small,
+.switchboard-item [role="alert"] {
   color: var(--muted);
   font-size: var(--control-ui-text-sm);
 }
@@ -5125,4 +5126,3 @@ workboard-inline-text {
   max-width: 100%;
   max-height: 80vh;
 }
-
