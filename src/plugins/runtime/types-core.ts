@@ -453,6 +453,8 @@ export type PluginRuntimeCore = {
     captureSessionGeneration: typeof import("./runtime-session-notice.js").capturePluginSessionGeneration;
     /** Post this plugin's background notice to the session generation it observed. */
     postSessionNotice: typeof import("./runtime-session-notice.js").postPluginSessionNotice;
+    /** Write the session's current task line from a fact this plugin owns. */
+    recordSessionTask: typeof import("./runtime-session-task.js").recordPluginSessionTask;
     runCommandWithTimeout: typeof import("../../process/exec.js").runCommandWithTimeout;
     formatNativeDependencyHint: typeof import("./native-deps.js").formatNativeDependencyHint;
   };

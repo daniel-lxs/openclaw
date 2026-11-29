@@ -11,7 +11,10 @@ import {
   composeSessionSourceAssertion,
   type SessionSourceAssertion,
 } from "../../../config/sessions/session-source-authority.js";
-import type { StoredSessionTask } from "../../../config/sessions/session-task.js";
+import {
+  HOST_SESSION_TASK_RUN_ID,
+  type StoredSessionTask,
+} from "../../../config/sessions/session-task.js";
 import { stripInvisibleUnicode } from "../../../infra/unicode-visibility.js";
 import { emitSessionLifecycleEvent } from "../../../sessions/session-lifecycle-events.js";
 import type { ToolOutcomeObservation } from "../../agent-tools.before-tool-call.types.js";
@@ -85,6 +88,11 @@ export async function prepareSessionTaskTurn(input: {
 }) {
   const { params, assertCurrent } = input;
   const wake = isWorkboardTaskWake(params.inputProvenance);
+  // Worker replies and plugin wakes advance a task the session already carries.
+  const followUp =
+    params.inputProvenance?.kind === "inter_session" ||
+    (params.inputProvenance?.kind === "internal_system" &&
+      params.inputProvenance.sourceTool === "plugin");
   const interactive =
     params.trigger === "user" ||
     params.trigger === "manual" ||
@@ -102,6 +110,7 @@ export async function prepareSessionTaskTurn(input: {
     params.trigger === "cron" ||
     params.trigger === "memory" ||
     (!wake &&
+      !followUp &&
       (!interactive ||
         params.inputProvenance?.kind === "internal_system" ||
         params.inputProvenance?.kind === "inter_session"))
@@ -112,6 +121,9 @@ export async function prepareSessionTaskTurn(input: {
   const previousTask = (
     await readSessionEntryReadOnlyInWorker({ ...target, sessionKey }, assertCurrent)
   )?.task;
+  if (followUp && (!previousTask || previousTask.state === "dropped")) {
+    return undefined;
+  }
   let workCount = 0;
   let lastLine =
     previousTask?.runId === params.runId ? { workCount, task: previousTask } : undefined;
@@ -217,6 +229,15 @@ export async function prepareSessionTaskTurn(input: {
       }
     },
     needsLine: () => lastLine?.workCount !== workCount && (workCount > 0 || wake || hasOpenTask),
+    recordedByHost: async () => {
+      const current = (
+        await readSessionEntryReadOnlyInWorker({ ...target, sessionKey }, assertCurrent)
+      )?.task;
+      return (
+        current?.runId === HOST_SESSION_TASK_RUN_ID &&
+        current.revision > (lastLine?.task.revision ?? previousTask?.revision ?? 0)
+      );
+    },
     requestCorrection: () => {
       if (correction) {
         return false;

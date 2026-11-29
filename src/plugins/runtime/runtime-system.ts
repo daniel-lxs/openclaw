@@ -5,6 +5,7 @@ import {
   capturePluginSessionGeneration,
   postPluginSessionNotice,
 } from "./runtime-session-notice.js";
+import { recordPluginSessionTask } from "./runtime-session-task.js";
 import { enqueueSystemEventFromSdk } from "./system-events.js";
 import type { PluginRuntime } from "./types.js";
 
@@ -16,6 +17,7 @@ export function createRuntimeSystem(): PluginRuntime["system"] {
     enqueueSystemEvent: enqueueSystemEventFromSdk,
     captureSessionGeneration: capturePluginSessionGeneration,
     postSessionNotice: postPluginSessionNotice,
+    recordSessionTask: recordPluginSessionTask,
     runCommandWithTimeout,
     formatNativeDependencyHint,
   };

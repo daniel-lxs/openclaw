@@ -20,10 +20,16 @@ const targets = resolveGlobalSingleton(
 export async function captureSessionEventTarget(
   agentId: string,
   sessionKey: string,
+  /** Narrowing only: without it, a wake with no live caller acts as the session's principal. */
+  limit?: { toolsAllow: string[] },
 ): Promise<SessionEventTarget> {
   const assertCurrent = getPluginRuntimeGatewayRequestScope()?.assertSystemOwnerCurrent;
   assertCurrent?.();
-  const target = await captureSessionEventTargetForHost(agentId, sessionKey, { assertCurrent });
+  const target = await captureSessionEventTargetForHost(agentId, sessionKey, {
+    assertCurrent,
+    // An empty requester is a known non-owner, which also rules out the principal fallback.
+    ...(limit ? { requesterOwner: {}, producerPolicy: { toolsAllow: [...limit.toolsAllow] } } : {}),
+  });
   assertCurrent?.();
   // SAFETY: This mint registers the fresh handle in the private WeakMap; redemption rejects copies and validates the host-captured target.
   const handle = Object.freeze({}) as SessionEventTarget;

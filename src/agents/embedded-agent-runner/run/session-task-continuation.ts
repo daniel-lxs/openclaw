@@ -29,7 +29,8 @@ export async function settleSessionTaskTurn({
   if (
     params.config?.tools?.taskTurnCheck === false ||
     !task.needsLine() ||
-    params.abortSignal?.aborted
+    params.abortSignal?.aborted ||
+    (await task.recordedByHost())
   ) {
     return;
   }

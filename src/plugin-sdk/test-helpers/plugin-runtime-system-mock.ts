@@ -30,6 +30,9 @@ export function createPluginSystemRuntimeMock(): PluginRuntime["system"] {
     postSessionNotice: vi
       .fn<PluginRuntime["system"]["postSessionNotice"]>()
       .mockResolvedValue({ status: "posted", delivered: false }),
+    recordSessionTask: vi
+      .fn<PluginRuntime["system"]["recordSessionTask"]>()
+      .mockResolvedValue(true),
     runCommandWithTimeout: vi.fn<PluginRuntime["system"]["runCommandWithTimeout"]>(),
     formatNativeDependencyHint: vi.fn<PluginRuntime["system"]["formatNativeDependencyHint"]>(
       () => "",

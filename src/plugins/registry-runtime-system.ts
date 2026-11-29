@@ -77,6 +77,7 @@ export function createPluginSystemRuntime(params: {
     enqueueSystemEvent: (...args) => route(() => system.enqueueSystemEvent(...args)),
     captureSessionGeneration: (...args) => route(() => system.captureSessionGeneration(...args)),
     postSessionNotice: (...args) => route(() => system.postSessionNotice(...args)),
+    recordSessionTask: (...args) => route(() => system.recordSessionTask(...args)),
     runCommandWithTimeout: (...args) =>
       runWithPluginScope(() => system.runCommandWithTimeout(...args)),
   } satisfies PluginRuntime["system"];

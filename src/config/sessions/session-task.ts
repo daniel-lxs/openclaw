@@ -3,6 +3,8 @@ import type {
   SessionTaskInput,
 } from "../../../packages/gateway-protocol/src/schema/session-task.js";
 
+export const HOST_SESSION_TASK_RUN_ID = "host:session-task";
+
 export type StoredSessionTask = SessionTask & {
   runId: string;
   wakeRevision?: number;

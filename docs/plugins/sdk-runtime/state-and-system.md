@@ -92,6 +92,15 @@ keep the existing synchronous fallback.
     whether a reply was delivered. Commit producer bookkeeping only after
     acceptance and inspect settlement before reporting completion.
 
+    `recordSessionTask({ agentId, sessionKey, sessionId, task })` writes the
+    session's current task line (`{ state, line }`) from a fact the plugin owns,
+    without marking session activity. It returns `false` once that session id has
+    been reset or removed.
+
+    Pass `{ toolsAllow }` as a third argument when the event is deferred work
+    registered by a model: the resulting turn has no owner authority and may call
+    only those tools. It can only narrow.
+
     `captureSessionEventTarget(agentId, sessionKey)` returns an opaque handle
     bound to the original session generation and captured authority. Capture it
     before asynchronous work and pass it as `expectedTarget`; copied or

@@ -2,9 +2,12 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expectDefined } from "@openclaw/normalization-core";
 import { expect, it } from "vitest";
+import { applySessionEntryOperation } from "../../../config/sessions/session-accessor.sqlite-entry.js";
 import { createSessionCompoundWorkerFixture } from "../../../config/sessions/session-compound-worker.test-support.js";
+import { HOST_SESSION_TASK_RUN_ID } from "../../../config/sessions/session-task.js";
 import { withOpenClawTestState } from "../../../test-utils/openclaw-test-state.js";
 import { wrapToolWithBeforeToolCallHook } from "../../agent-tools.before-tool-call.js";
+import type { ToolOutcomeObservation } from "../../agent-tools.before-tool-call.types.js";
 import {
   createToolSearchCatalogRef,
   createToolSearchTools,
@@ -84,5 +87,45 @@ it.each([
     expect(read()?.task).toMatchObject({ ...task, runId, revision: 1 });
     await turn.run(() => dispatch.execute("work-call", { id: "write_handoff", args: {} }));
     expect(turn.needsLine()).toBe(true);
+  });
+});
+
+it("tracks a worker reply turn and keeps the line a card event wrote during it", async () => {
+  await withOpenClawTestState({ scenario: "minimal" }, async () => {
+    const { scope, read } = createSessionCompoundWorkerFixture();
+    const reply = (runId: string) =>
+      prepareSessionTaskTurn({
+        params: {
+          ...scope,
+          sessionFile: scope.storePath,
+          workspaceDir: path.dirname(scope.storePath),
+          runId,
+          prompt: "The audit is finished.",
+          timeoutMs: 5_000,
+          trigger: "user",
+          inputProvenance: { kind: "inter_session", sourceTool: "sessions_send" },
+        },
+        target: () => scope,
+        assertCurrent: () => {},
+      });
+    const record = (line: string, runId: string) =>
+      applySessionEntryOperation(
+        scope,
+        {
+          kind: "session-task",
+          expected: { sessionId: scope.sessionId },
+          change: { kind: "line", task: { state: "parked", line }, runId, now: Date.now() },
+        },
+        {},
+      );
+    await expect(reply("reply-without-task")).resolves.toBeUndefined();
+    await record("The audit is with the worker.", "handoff");
+
+    const turn = expectDefined(await reply("reply-turn"), "admitted reply turn");
+    turn.observeTool({ toolName: "workboard_move" } as ToolOutcomeObservation);
+    await expect(turn.recordedByHost()).resolves.toBe(false);
+    await record("The audit is done.", HOST_SESSION_TASK_RUN_ID);
+    await expect(turn.recordedByHost()).resolves.toBe(true);
+    expect(read()?.task).toMatchObject({ line: "The audit is done.", revision: 2 });
   });
 });

@@ -47,6 +47,17 @@ beforeEach(() => {
 });
 
 describe("plugin session-event boundary", () => {
+  it("captures limited deferred work without owner authority or extra tools", async () => {
+    await system().captureSessionEventTarget(address.agentId, address.sessionKey, {
+      toolsAllow: ["progress_card"],
+    });
+    expect(host.capture).toHaveBeenCalledExactlyOnceWith(address.agentId, address.sessionKey, {
+      assertCurrent: undefined,
+      requesterOwner: {},
+      producerPolicy: { toolsAllow: ["progress_card"] },
+    });
+  });
+
   it("forwards only public fields and fixes the event source", async () => {
     const expectedTarget = await captureTarget();
     expect(Object.isFrozen(expectedTarget)).toBe(true);
