@@ -14,6 +14,9 @@ export const DEFAULT_FOLLOW_DEADLINE_MINUTES = 60;
 const FACTS_BATCH = 40;
 const MAX_WATCH_BYTES = 64 * 1024;
 export const MAX_SESSION_KEY_LENGTH = 512;
+/** A running worker this long without a tool result or model reply is noted on the task line. */
+const QUIET_NOTE_MS = 3 * 60_000;
+const QUIET_NOTE = " · No tool result or model reply since ";
 /** Wake turns carry no owner authority and only what following up needs. */
 const WAKE_TOOLS = [
   "progress_card",
@@ -49,12 +52,21 @@ type Owner = Pick<Parameters<OpenClawPluginService["start"]>[0], "logger">;
 
 function sharedState() {
   // Prepared tool closures do not start services; they reach the active scheduler through this.
-  return resolveGlobalSingleton<{ owner?: Owner; waking: Set<string> }>(
+  return resolveGlobalSingleton<{
+    owner?: Owner;
+    waking: Set<string>;
+    /** Last completed tool or model call per worker; a runtime that reports none is never quiet. */
+    progress: Map<string, number>;
+    /** Last time each worker was seen not running, so a new run is not counted from an old one. */
+    idle: Map<string, number>;
+  }>(
     Symbol.for("openclaw.workboard.followUpState"),
-    () => ({ waking: new Set() }),
+    () => ({ waking: new Set(), progress: new Map(), idle: new Map() }),
     (state) => {
       state.owner = undefined;
       state.waking.clear();
+      state.progress.clear();
+      state.idle.clear();
     },
   );
 }
@@ -67,10 +79,15 @@ export function decideWorkboardFollow(input: {
   now: number;
   followerActivityAt: number;
   worker?: { active: boolean; activityAt: number };
+  /** Since when a running worker has completed no tool or model call. */
+  quietSince?: number;
   /** The person marked the waiting session's finished task as seen. */
   seen?: boolean;
-}): { wake?: { key: string; reason: "deadline" | "unheard" | "never-started" }; settled?: true } {
-  const { follow, closedAt, now, worker } = input;
+}): {
+  wake?: { key: string; reason: "deadline" | "quiet" | "unheard" | "never-started" };
+  settled?: true;
+} {
+  const { follow, closedAt, now, worker, quietSince } = input;
   const woke = follow.woke ?? [];
   // A wake now would rewrite the task line and put seen work back in front of them.
   if (input.seen) {
@@ -80,7 +97,13 @@ export function decideWorkboardFollow(input: {
     return { wake: { key: "deadline", reason: "deadline" } };
   }
   if (worker?.active || (follow.watch && !follow.watch.firedAt)) {
-    return {};
+    // Once per handoff: a slow build must not cost a wake for every long step.
+    return closedAt === undefined &&
+      quietSince !== undefined &&
+      now - quietSince >= follow.silenceMinutes * 60_000 &&
+      !woke.some((entry) => entry.startsWith("quiet:"))
+      ? { wake: { key: `quiet:${quietSince}`, reason: "quiet" } }
+      : {};
   }
   const workerAt = worker?.activityAt ?? 0;
   const started = workerAt > follow.startedAt;
@@ -204,7 +227,7 @@ export function createWorkboardFollowUps(params: {
     );
   };
 
-  const seenByPerson = async (follow: WorkboardFollow) => {
+  const followerTask = async (follow: WorkboardFollow) => {
     const { agent, config } = params.runtime();
     const { agentId, sessionKey, sessionId } = follow;
     const entry = await agent.session.getSessionEntryAsync({
@@ -212,7 +235,36 @@ export function createWorkboardFollowUps(params: {
       sessionKey,
       storePath: agent.session.resolveStorePath(config.current().session?.store, { agentId }),
     });
-    return entry?.sessionId === sessionId && entry.task?.state === "done" && entry.task.seen;
+    return entry?.sessionId === sessionId ? entry.task : undefined;
+  };
+
+  /**
+   * Add or remove one note after the words already on an unfinished line. Lines that
+   * wait on a person or report a finish are left alone.
+   */
+  const noteQuiet = async (
+    follow: WorkboardFollow,
+    quiet: ReadonlyArray<{ title: string; since: number }>,
+  ) => {
+    const task = await followerTask(follow);
+    if (!task || (task.state !== "active" && task.state !== "parked")) {
+      return;
+    }
+    const base = task.line.split(QUIET_NOTE)[0]!;
+    const since = Math.min(...quiet.map((entry) => entry.since));
+    const note = quiet.length
+      ? `${QUIET_NOTE}${new Date(since).toISOString().slice(11, 16)} UTC: ${oneLine(quiet.map((entry) => `"${oneLine(entry.title, 40)}"`).join(", "), 90)}.`
+      : "";
+    const line = `${note ? oneLine(base, 240 - note.length) : base}${note}`;
+    if (line === task.line) {
+      return;
+    }
+    await params.runtime().system.recordSessionTask({
+      agentId: follow.agentId,
+      sessionKey: follow.sessionKey,
+      sessionId: follow.sessionId,
+      task: { state: task.state, line },
+    });
   };
 
   /** Apply a card change now; the waiting session closing its own card ends the follow-up. */
@@ -304,8 +356,15 @@ export function createWorkboardFollowUps(params: {
   };
 
   const sweep = async (now = Date.now()) => {
+    /** Per waiting session: its quiet workers, and whether any running one is still unknown. */
+    const waiting = new Map<
+      string,
+      { follow: WorkboardFollow; quiet: { title: string; since: number }[]; unknown: boolean }
+    >();
     const cards = await followed();
     if (!cards.length) {
+      state.progress.clear();
+      state.idle.clear();
       return;
     }
     const keys = [
@@ -317,6 +376,13 @@ export function createWorkboardFollowUps(params: {
       ),
     ];
     const facts = new Map<string, SessionFact>();
+    for (const map of [state.progress, state.idle]) {
+      for (const key of map.keys()) {
+        if (!keys.includes(key)) {
+          map.delete(key);
+        }
+      }
+    }
     const readable = keys.filter((key) => key.length <= MAX_SESSION_KEY_LENGTH);
     for (let start = 0; start < readable.length; start += FACTS_BATCH) {
       const batch = await params
@@ -333,6 +399,10 @@ export function createWorkboardFollowUps(params: {
         const follow = current?.metadata?.automation?.follow;
         if (!current || !follow) {
           continue;
+        }
+        const seen = facts.get(follow.workerSessionKey);
+        if (seen && seen.run !== "active") {
+          state.idle.set(follow.workerSessionKey, now);
         }
         const follower = facts.get(follow.sessionKey);
         if (follower && (follower.sessionId !== follow.sessionId || follower.archived)) {
@@ -366,9 +436,25 @@ export function createWorkboardFollowUps(params: {
             }),
           });
         }
+        const progressAt = state.progress.get(follow.workerSessionKey);
+        const running =
+          worker?.run === "active" && !isClosed(current) && !(watch && !watch.firedAt);
+        const quietSince =
+          running && progressAt !== undefined
+            ? Math.max(progressAt, follow.startedAt, state.idle.get(follow.workerSessionKey) ?? 0)
+            : undefined;
+        const entry = waiting.get(follow.sessionKey) ?? { follow, quiet: [], unknown: false };
+        waiting.set(follow.sessionKey, entry);
+        if (quietSince !== undefined && now - quietSince >= QUIET_NOTE_MS) {
+          entry.quiet.push({ title: current.title, since: quietSince });
+        }
+        // After a restart nothing is known about a running worker, so an earlier note stays.
+        entry.unknown ||= running && progressAt === undefined;
+        const task = current.status === "done" ? await followerTask(follow) : undefined;
         const decision = decideWorkboardFollow({
           follow,
-          ...(current.status === "done" ? { seen: await seenByPerson(follow) } : {}),
+          ...(quietSince === undefined ? {} : { quietSince }),
+          ...(task ? { seen: task.state === "done" && task.seen === true } : {}),
           ...(isClosed(current) ? { closedAt: current.updatedAt } : {}),
           now,
           followerActivityAt: follower.lastActivityAt,
@@ -387,6 +473,8 @@ export function createWorkboardFollowUps(params: {
             text: [
               {
                 deadline: "The deadline set at handoff passed and the card is still open.",
+                quiet:
+                  "The worker is still running but has completed no tool or model call for the silence period. It can still write, so do not give its work to another worker while it runs.",
                 unheard: "The worker stopped and this session has not run since its last activity.",
                 "never-started": "The worker session has shown no activity since the handoff.",
               }[reason],
@@ -398,7 +486,7 @@ export function createWorkboardFollowUps(params: {
             delivered: (latest) => ({
               ...latest,
               woke: [
-                ...(latest.woke ?? []).filter((entry) => entry.split(":")[0] !== key.split(":")[0]),
+                ...(latest.woke ?? []).filter((prior) => prior.split(":")[0] !== key.split(":")[0]),
                 key,
               ],
             }),
@@ -406,6 +494,13 @@ export function createWorkboardFollowUps(params: {
         }
       } catch (error) {
         warn(`card ${card.id}: ${formatErrorMessage(error)}`);
+      }
+    }
+    for (const { follow, quiet, unknown } of waiting.values()) {
+      if (quiet.length || !unknown) {
+        await noteQuiet(follow, quiet).catch((error: unknown) =>
+          warn(`quiet note for ${follow.sessionKey}: ${formatErrorMessage(error)}`),
+        );
       }
     }
   };
@@ -417,6 +512,8 @@ export function createWorkboardFollowUps(params: {
     start(ctx) {
       const current = ++generation;
       state.owner = { logger: ctx.logger };
+      state.progress.clear();
+      state.idle.clear();
       const run = async () => {
         try {
           await store.runOperation(() => sweep());
@@ -443,6 +540,12 @@ export function createWorkboardFollowUps(params: {
     service,
     sweep,
     sync,
+    /** A completed tool or model call; facts about a running session do not move until it ends. */
+    noteProgress(sessionKey: string | undefined, at = Date.now()) {
+      if (sessionKey) {
+        state.progress.set(sessionKey, at);
+      }
+    },
     async follow(cardId: string, input: WorkboardFollowInput, caller: WorkboardFollowCaller) {
       const { sessionKey, sessionId, agentId } = caller;
       if (!sessionKey || !sessionId || !agentId) {
@@ -458,6 +561,21 @@ export function createWorkboardFollowUps(params: {
         throw new Error("workerSessionKey must be the exact agent session key.");
       }
       const startedAt = Date.now();
+      const current = await store.get(cardId);
+      const before = current?.metadata?.automation?.follow;
+      // Closing a card drops its follow-up, so the linked session still counts.
+      const previous = before?.workerSessionKey ?? current?.sessionKey;
+      if (previous && previous !== input.workerSessionKey && previous !== sessionKey) {
+        // Stopping a session needs authority this turn does not have, so keep one writer.
+        const { sessions } = await params
+          .runtime()
+          .gateway.readSessionFacts({ sessionKeys: [previous] });
+        if (sessions.some((session) => session.run === "active")) {
+          throw new Error(
+            `${previous} is still running and can still write. Do not hand this card to another worker until that run ends. Wait, or ask the person to stop that session.`,
+          );
+        }
+      }
       await store.updateFollow(
         cardId,
         (card) => {
@@ -468,8 +586,11 @@ export function createWorkboardFollowUps(params: {
           if (existing && existing.sessionKey !== sessionKey) {
             throw new Error(`card is already followed by ${existing.sessionKey}.`);
           }
-          const watch =
-            existing?.workerSessionKey === input.workerSessionKey ? existing.watch : undefined;
+          const same = existing?.workerSessionKey === input.workerSessionKey;
+          const watch = same ? existing.watch : undefined;
+          const quietWoke = same
+            ? existing.woke?.filter((entry) => entry.startsWith("quiet:"))
+            : [];
           return {
             sessionKey,
             sessionId,
@@ -481,6 +602,7 @@ export function createWorkboardFollowUps(params: {
               startedAt + (input.deadlineMinutes ?? DEFAULT_FOLLOW_DEADLINE_MINUTES) * 60_000,
             ...(input.note ? { note: oneLine(input.note, 400) } : {}),
             ...(watch && !watch.firedAt ? { watch } : {}),
+            ...(quietWoke?.length ? { woke: quietWoke } : {}),
           };
         },
         {

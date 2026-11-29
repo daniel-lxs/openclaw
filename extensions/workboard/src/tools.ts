@@ -469,7 +469,7 @@ export function createWorkboardTools(params: {
       name: "workboard_follow",
       label: "Workboard Follow",
       description:
-        "Stop waiting inside the turn. After a worker session accepts a card's brief, pass id and workerSessionKey: this records the handoff, sets this session's task line, and wakes this session once if the worker goes quiet, its result goes unseen, or the deadline passes. Closing the card cancels it. Then end the turn. A worker waiting on an external result passes id, watchPath and watchFor instead, then ends its turn; Workboard checks the file and wakes it.",
+        "Stop waiting inside the turn. After a worker session accepts a card's brief, pass id and workerSessionKey: this records the handoff, sets this session's task line, and wakes this session once if the worker goes quiet, its result goes unseen, or the deadline passes. Closing the card cancels it. Before giving the card to a different worker, follow the new one first and send its brief only if accepted: it is refused while the old worker still runs. Then end the turn. A worker waiting on an external result passes id, watchPath and watchFor instead, then ends its turn; Workboard checks the file and wakes it.",
       parameters: toolSchemas.follow,
       execute: async (_toolCallId, rawParams) => {
         const record = rawParams as Record<string, unknown>;

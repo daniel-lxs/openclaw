@@ -536,6 +536,10 @@ and sets the coordinator's task line. It then wakes the coordinator once when:
 
 - the worker stops and the coordinator has not run since (`silenceMinutes`,
   default 10; one minute once the card is closed or the worker's watch has fired)
+- the worker is still running but has completed no tool or model call for
+  `silenceMinutes` (once per handoff); after 3 minutes a note is appended to the
+  task line, and removed when the worker moves again. This needs a runtime that
+  reports `after_tool_call` or `model_call_ended`, and at least one such report
 - the card is still open at the deadline (`deadlineMinutes`, default 60)
 
 The worker's reply normally reaches the coordinator first, which makes the
@@ -543,6 +547,12 @@ silence wake unnecessary. A `done` card whose task you marked **seen** ends the
 follow-up without a wake. Closing the card cancels the follow-up, and the
 follow-up survives a Gateway restart. The check runs once a minute. A card that
 reaches `done` or `blocked` updates the coordinator's task line.
+
+A card cannot move to another worker while its current worker is running, so two
+workers do not write the same files. A coordinator turn cannot stop an
+independent session: that needs the owner, its creator, or its assigned human.
+Follow the new worker before sending it the brief, and send only if accepted. A
+send that is only queued behind a run is not visible to this check.
 
 A worker waiting on an external result calls `workboard_follow` with
 `watchPath` (a file in its workspace) and `watchFor` (text that appears only once
@@ -578,7 +588,12 @@ with `sessions_send` and `timeoutSeconds: 0`. When the send is accepted, call
 turn. The worker's reply starts a new turn. Do not poll `sessions_list` or
 `sessions_history` while waiting; read history only for a specific piece of
 evidence or a delivery problem. To continue an assignment, send to the same key
-and follow the card again. Close the card with the verified result.
+and follow the card again. To give a card to a different worker, follow that
+worker first and send the brief only if the follow is accepted; if it is refused,
+the old worker is still running, so wait or ask the person to stop it. Update the
+detailed progress card when a worker hands off, fails, or is replaced. When a
+later worker message changes nothing you already reported, answer exactly
+`NO_REPLY`. Close the card with the verified result.
 ```
 
 For the worker:

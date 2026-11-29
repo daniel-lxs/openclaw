@@ -226,3 +226,82 @@ it("does not quote the store's own filler message as the result", async () => {
     line: '"Compatibility run" is done. Ready for you.',
   });
 });
+
+it("refuses to hand a card to another worker while its current worker is still running", async () => {
+  const { store, sessions, tool } = await setup();
+  const card = await store.create({ title: "Programme module" });
+  const follow = (workerSessionKey: string) =>
+    tool(coordinator, "workboard_follow").execute("follow", { id: card.id, workerSessionKey });
+  const replacement = "agent:worker:replacement";
+  await follow(workerKey);
+  sessions.get(workerKey)!.run = "active";
+  await expect(follow(replacement)).rejects.toThrow("still running");
+  await follow(workerKey);
+  await tool(coordinator, "workboard_move").execute("block", { id: card.id, status: "blocked" });
+  await expect(follow(replacement)).rejects.toThrow("still running");
+  sessions.get(workerKey)!.run = "idle";
+  await follow(replacement);
+  await expect(store.get(card.id)).resolves.toMatchObject({ sessionKey: replacement });
+});
+
+it("notes a silent running worker on the line, wakes once, and leaves other lines alone", async () => {
+  await withStateDirEnv("workboard-quiet-", async () => {
+    const { store, system, sessions, followUps, tool, wakes } = await setup();
+    const at = { agentId: coordinator.agentId, sessionKey: coordinator.sessionKey };
+    const storePath = resolveStorePath(undefined, { agentId: coordinator.agentId });
+    const write = (state: "parked" | "waiting", line: string) =>
+      upsertSessionEntry({
+        ...at,
+        storePath,
+        entry: {
+          sessionId: coordinator.sessionId,
+          updatedAt: 1,
+          task: { state, line, revision: 1, updatedAt: 1, runId: "model" },
+        },
+      });
+    const line = async () => (await getSessionEntryAsync({ ...at, storePath }))?.task?.line;
+    vi.mocked(system.recordSessionTask).mockImplementation(async ({ task }) => {
+      await write(task.state as "parked", task.line);
+      return true;
+    });
+    const card = await store.create({ title: "Programme module" });
+    await tool(coordinator, "workboard_follow").execute("follow", {
+      id: card.id,
+      workerSessionKey: workerKey,
+      deadlineMinutes: 120,
+    });
+    const startedAt = Date.now();
+    const worker = sessions.get(workerKey)!;
+    const noted = / · No tool result or model reply since \d\d:\d\d UTC: "Programme module"\.$/;
+    worker.lastActivityAt = startedAt + MINUTE;
+    sessions.get(coordinator.sessionKey)!.lastActivityAt = startedAt + 2 * MINUTE;
+    await write("parked", "The Programme worker is continuing the module.");
+
+    worker.run = "active";
+    await followUps.sweep(startedAt + 30 * MINUTE);
+    await expect(line()).resolves.not.toMatch(noted);
+    worker.run = "idle";
+    await followUps.sweep(startedAt + 40 * MINUTE);
+    worker.run = "active";
+    followUps.noteProgress(workerKey, startedAt + MINUTE);
+    await followUps.sweep(startedAt + 41 * MINUTE);
+    await expect(line()).resolves.not.toMatch(noted);
+
+    await followUps.sweep(startedAt + 44 * MINUTE);
+    await expect(line()).resolves.toMatch(noted);
+    await expect(line()).resolves.toContain("continuing the module.");
+    await followUps.sweep(startedAt + 51 * MINUTE);
+    await vi.waitFor(async () =>
+      expect((await store.get(card.id))?.metadata?.automation?.follow?.woke).toHaveLength(1),
+    );
+    followUps.noteProgress(workerKey, startedAt + 52 * MINUTE);
+    await followUps.sweep(startedAt + 52 * MINUTE);
+    await expect(line()).resolves.toBe("The Programme worker is continuing the module.");
+    await followUps.sweep(startedAt + 70 * MINUTE);
+    expect(wakes().map(([, options]) => options.sessionKey)).toEqual([coordinator.sessionKey]);
+
+    await write("waiting", "Need your approval for the migration.");
+    await followUps.sweep(startedAt + 80 * MINUTE);
+    await expect(line()).resolves.toBe("Need your approval for the migration.");
+  });
+});

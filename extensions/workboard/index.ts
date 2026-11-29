@@ -202,6 +202,12 @@ export default definePluginEntry({
     }
     api.on("gateway_start", (_event, context) => lifecycleSync.onGatewayStart(context.abortSignal));
     api.on("gateway_stop", () => lifecycleSync.onGatewayStop());
+    api.on("after_tool_call", (_event, context) => followUps.noteProgress(context.sessionKey));
+    api.on("model_call_ended", (event) => {
+      if (event.outcome === "completed") {
+        followUps.noteProgress(event.sessionKey);
+      }
+    });
     api.on("subagent_ended", (event) =>
       store.runOperation(async () => {
         await syncWorkboardSubagentEnded({
