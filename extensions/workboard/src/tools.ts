@@ -196,6 +196,23 @@ const toolSchemas = {
     token: claimTokenField(),
     reason: Type.Optional(Type.String({ description: "Blocker summary." })),
   }),
+  assign: strictObject({
+    id: cardIdField(),
+    action: Type.Union([Type.Literal("start"), Type.Literal("stop"), Type.Literal("replace")]),
+    agentId: Type.Optional(Type.String({ description: "Worker agent for a new assignment." })),
+    label: Type.Optional(Type.String({ description: "Session label for a new assignment." })),
+    expectedWorkerSessionKey: Type.Optional(
+      Type.String({
+        description: "For stop or replace, copy the current worker key from the card.",
+      }),
+    ),
+    silenceMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 1440 })),
+    deadlineMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 10080 })),
+    note: Type.Optional(
+      Type.String({ description: "Reminder repeated when the coordinator wakes." }),
+    ),
+    token: claimTokenField("Claim token for claimed cards."),
+  }),
   follow: strictObject({
     id: cardIdField(),
     workerSessionKey: Type.Optional(
@@ -465,6 +482,46 @@ export function createWorkboardTools(params: {
     ...createWorkboardOrchestrationTools({ store, ownerId }),
   ];
   if (followUps) {
+    tools.push({
+      name: "workboard_assign",
+      label: "Manage Worker Assignment",
+      description:
+        "Start a managed assignment on an unassigned card with the original operator's authority. Only its creating coordinator can stop or replace that worker. Replace waits for Stop to settle and returns a fresh idle worker of the same agent. Send the brief to worker.sessionKey with sessions_send after success.",
+      parameters: toolSchemas.assign,
+      execute: async (toolCallId, rawParams) => {
+        const { record, id } = await readScopedCardToolParams(rawParams);
+        const action = readStringParam(record, "action", { required: true });
+        if (action !== "start" && action !== "stop" && action !== "replace") {
+          throw new Error("Choose start, stop, or replace.");
+        }
+        if (
+          action !== "start" &&
+          ["agentId", "label", "silenceMinutes", "deadlineMinutes", "note"].some(
+            (key) => record[key] !== undefined,
+          )
+        ) {
+          throw new Error("Only start accepts worker or follow-up settings.");
+        }
+        const input =
+          action === "start"
+            ? ({
+                action,
+                agentId: readStringParam(record, "agentId", { required: true }),
+                label: readStringParam(record, "label"),
+                silenceMinutes: record.silenceMinutes as number | undefined,
+                deadlineMinutes: record.deadlineMinutes as number | undefined,
+                note: readStringParam(record, "note"),
+              } as const)
+            : ({
+                action,
+                expectedWorkerSessionKey: readStringParam(record, "expectedWorkerSessionKey", {
+                  required: true,
+                }),
+              } as const);
+        const result = await followUps.assign(id, input, params.context ?? {}, toolCallId);
+        return jsonResult({ ...result, card: redactClaimToken(result.card) });
+      },
+    });
     tools.push({
       name: "workboard_follow",
       label: "Workboard Follow",

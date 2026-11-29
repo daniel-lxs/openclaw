@@ -19,7 +19,9 @@ const MINUTE = 60_000;
 const coordinator = { agentId: "main", sessionKey: "agent:main:origin", sessionId: "origin-1" };
 const workerKey = "agent:worker:job";
 
-async function setup() {
+async function setup(
+  createWorkerAssignment?: OpenClawPluginApi["runtime"]["gateway"]["createWorkerAssignment"],
+) {
   const store = createWorkboardSqliteTestStore();
   const { system, events } = createPluginRuntimeMock();
   const sessions = new Map(
@@ -37,6 +39,7 @@ async function setup() {
     agent: { session: { getSessionEntryAsync, resolveStorePath } },
     config: { current: () => ({}) },
     gateway: {
+      createWorkerAssignment,
       readSessionFacts: async ({ sessionKeys }: { sessionKeys: readonly string[] }) => ({
         sessions: sessionKeys.flatMap((key) => sessions.get(key) ?? []),
       }),
@@ -72,6 +75,56 @@ async function setup() {
     onAgentEvent: vi.mocked(events.onAgentEvent),
   };
 }
+
+it("keeps the card on its current worker during replacement and drops stop rights on restart", async () => {
+  const settled = Promise.withResolvers<void>();
+  const stopping = Promise.withResolvers<void>();
+  const successor = { sessionKey: "agent:worker:successor", sessionId: "successor-1" };
+  let worker = { sessionKey: workerKey, sessionId: "worker-1" };
+  const { store, followUps, tool, start } = await setup(async () => ({
+    get worker() {
+      return worker;
+    },
+    replace: async () => {
+      stopping.resolve();
+      await settled.promise;
+      worker = successor;
+      return worker;
+    },
+    stop: vi.fn(),
+    release: vi.fn(),
+  }));
+  const { id } = await store.create({ title: "Produce one report" });
+  const assign = tool(coordinator, "workboard_assign");
+  await assign.execute("start", { id, action: "start", agentId: "worker" });
+  const replace = () =>
+    assign.execute("replace", { id, action: "replace", expectedWorkerSessionKey: workerKey });
+  const pending = replace();
+  await stopping.promise;
+  try {
+    await expect(replace()).rejects.toThrow(/in progress/);
+    await expect(store.get(id)).resolves.toMatchObject({ sessionKey: workerKey });
+  } finally {
+    settled.resolve();
+    await pending;
+  }
+  await expect(store.get(id)).resolves.toMatchObject({ sessionKey: successor.sessionKey });
+  await expect(replace()).rejects.toThrow(/different worker/);
+  await followUps.service.stop?.({} as never);
+  const restarted = start();
+  try {
+    await expect(
+      restarted.assign(
+        id,
+        { action: "stop", expectedWorkerSessionKey: successor.sessionKey },
+        coordinator,
+        "stop",
+      ),
+    ).rejects.toThrow(/live managed assignment/);
+  } finally {
+    await restarted.service.stop?.({} as never);
+  }
+});
 
 it("wakes the waiting session once for a result it has not seen, across a restart", async () => {
   const { store, system, sessions, start, followUps, tool, lines, wakes } = await setup();

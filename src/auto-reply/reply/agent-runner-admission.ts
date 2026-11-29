@@ -17,6 +17,7 @@ import {
   bindGatewayContextResolver,
   getPluginRuntimeGatewayRequestScope,
 } from "../../plugins/runtime/gateway-request-scope.js";
+import { bindWorkboardEventAuthority } from "../../plugins/runtime/workboard-event-authority.js";
 import { captureCommandOwnerAssertion } from "../command-owner-authority.js";
 import type { AgentTurnParams } from "./agent-runner-execution.types.js";
 import { resolveReplyScheduledToolPolicy } from "./agent-runner-run-params.js";
@@ -49,6 +50,10 @@ export function prepareReplyTurnExecution(params: AgentTurnParams, runId: string
   }
   const onAdmitted = (context: AdmittedRunContext) => {
     bindGatewayContextResolver(context, gatewayContextResolver);
+    const producer = params.followupRun.run.internalEventExecution?.workboardEventProducer;
+    if (producer) {
+      bindWorkboardEventAuthority(context.operationalRunInstance, producer);
+    }
     admittedRunContext.current = context;
     params.followupRun.run.skillLibraryAuthoring?.bind(context);
   };

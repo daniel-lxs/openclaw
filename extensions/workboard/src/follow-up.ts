@@ -8,6 +8,7 @@ import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry
 import { isSubagentSessionKey } from "openclaw/plugin-sdk/routing";
 import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import type { OpenClawPluginApi, OpenClawPluginService } from "../api.js";
+import { WorkboardAssignments, type WorkboardAssignmentInput } from "./assignments.js";
 import { cardRunId, cardSessionKey } from "./store-card-helpers.js";
 import type { WorkboardStore } from "./store.js";
 
@@ -59,6 +60,7 @@ type ClosingCard = {
 };
 type Owner = Pick<Parameters<OpenClawPluginService["start"]>[0], "logger"> & {
   pending: Map<string, Map<string, ClosingCard>>;
+  assignments: WorkboardAssignments;
 };
 
 function sharedState() {
@@ -74,6 +76,7 @@ function sharedState() {
     Symbol.for("openclaw.workboard.followUpState"),
     () => ({ waking: new Set(), progress: new Map(), idle: new Map() }),
     (state) => {
+      state.owner?.assignments.close();
       state.owner = undefined;
       state.waking.clear();
       state.progress.clear();
@@ -203,10 +206,8 @@ export function createWorkboardFollowUps(params: {
   const state = sharedState();
   const warn = (message: string) => state.owner?.logger.warn(`workboard follow-up: ${message}`);
 
-  const followed = async () =>
-    (await store.list()).filter(
-      (card) => card.metadata?.automation?.follow && !card.metadata.archivedAt,
-    );
+  const isFollowed = (card: WorkboardCard) =>
+    card.metadata?.automation?.follow && !card.metadata.archivedAt;
 
   const patchFollow = (
     id: string,
@@ -228,9 +229,10 @@ export function createWorkboardFollowUps(params: {
     if (follow.line === line) {
       return;
     }
-    const stillOpen = (await followed()).filter(
+    const stillOpen = (await store.list()).filter(
       (other) =>
         other.id !== card.id &&
+        !other.metadata?.archivedAt &&
         other.metadata?.automation?.follow?.sessionKey === follow.sessionKey &&
         !isClosed(other),
     ).length;
@@ -518,7 +520,12 @@ export function createWorkboardFollowUps(params: {
               }[reason],
               `Worker session: ${follow.workerSessionKey}.`,
               ...(follow.note ? [`Note left at handoff: ${follow.note}`] : []),
-              "Check only what is needed, update the card, and end the turn.",
+              ...(state.owner?.assignments.owns(current, follow) &&
+              (reason === "quiet" || reason === "deadline")
+                ? [
+                    `Inspect the worker’s recent history. Steer a correction if appropriate. To replace this worker, use workboard_assign with action replace, id ${current.id} and expectedWorkerSessionKey ${follow.workerSessionKey}. Send a new brief only after it returns the fresh idle worker.`,
+                  ]
+                : ["Check only what is needed, update the card, and end the turn."]),
             ],
             // One entry per reason, so later worker activity never evicts the deadline.
             delivered: (latest) =>
@@ -549,7 +556,9 @@ export function createWorkboardFollowUps(params: {
   };
 
   const sweep = async (now = Date.now()) => {
-    const cards = await followed();
+    const all = await store.list();
+    state.owner?.assignments.prune(all);
+    const cards = all.filter(isFollowed);
     const workers = new Set(
       cards.map((card) => card.metadata!.automation!.follow!.workerSessionKey),
     );
@@ -571,7 +580,11 @@ export function createWorkboardFollowUps(params: {
     id: "workboard-follow-up",
     start(ctx) {
       const current = ++generation;
-      const owner: Owner = { logger: ctx.logger, pending: new Map() };
+      const owner: Owner = {
+        logger: ctx.logger,
+        pending: new Map(),
+        assignments: new WorkboardAssignments(),
+      };
       state.owner = serviceOwner = owner;
       state.progress.clear();
       state.idle.clear();
@@ -635,11 +648,96 @@ export function createWorkboardFollowUps(params: {
       generation += 1;
       clearTimeout(timer);
       unsubscribe?.();
+      serviceOwner?.assignments.close();
       if (state.owner === serviceOwner) {
         state.owner = undefined;
       }
       serviceOwner = undefined;
     },
+  };
+
+  const follow = async (
+    cardId: string,
+    input: WorkboardFollowInput,
+    caller: WorkboardFollowCaller,
+    binding?: { previous?: string },
+  ) => {
+    const { sessionKey, sessionId, agentId } = caller;
+    if (!sessionKey || !sessionId || !agentId) {
+      throw new Error("workboard_follow needs the calling agent session.");
+    }
+    if (input.workerSessionKey === sessionKey) {
+      throw new Error("workerSessionKey must name the worker's session, not this one.");
+    }
+    if (
+      input.workerSessionKey.length > MAX_SESSION_KEY_LENGTH ||
+      !input.workerSessionKey.startsWith("agent:")
+    ) {
+      throw new Error("workerSessionKey must be the exact agent session key.");
+    }
+    state.owner?.assignments.assertFollow(cardId, input.workerSessionKey, caller);
+    const startedAt = Date.now();
+    const current = await store.get(cardId);
+    const before = current?.metadata?.automation?.follow;
+    // Closing a card drops its follow-up, so the linked session still counts.
+    const previous = before?.workerSessionKey ?? (current && cardSessionKey(current));
+    if (!binding && previous && previous !== input.workerSessionKey && previous !== sessionKey) {
+      // Stopping a session needs authority this turn does not have, so keep one writer.
+      const { sessions } = await params
+        .runtime()
+        .gateway.readSessionFacts({ sessionKeys: [previous] });
+      const priorWorker = sessions.find((session) => session.key === previous);
+      if (!priorWorker) {
+        throw new Error(
+          `Workboard cannot verify whether ${previous} can still write. Ask the person to check that worker before assigning its work to someone else.`,
+        );
+      }
+      if (priorWorker.run === "active") {
+        throw new Error(
+          `${previous} is still running and can still write. Do not hand this card to another worker until that run ends. Wait, or ask the person to stop that session.`,
+        );
+      }
+    }
+    await store.updateFollow(
+      cardId,
+      (card) => {
+        if (binding && (card.metadata?.archivedAt || cardSessionKey(card) !== binding.previous)) {
+          throw new Error("Card assignment changed during worker creation.");
+        }
+        if (card.status === "done") {
+          throw new Error("card is done; there is nothing left to wait for.");
+        }
+        const existing = card.metadata?.automation?.follow;
+        if (existing && existing.sessionKey !== sessionKey) {
+          throw new Error(`card is already followed by ${existing.sessionKey}.`);
+        }
+        const same = existing?.workerSessionKey === input.workerSessionKey;
+        const watch = same ? existing.watch : undefined;
+        const quietWoke =
+          same && (!input.runId || input.runId === cardRunId(card))
+            ? existing.woke?.filter((entry) => entry.startsWith("quiet:"))
+            : [];
+        return {
+          sessionKey,
+          sessionId,
+          agentId,
+          workerSessionKey: input.workerSessionKey,
+          startedAt,
+          silenceMinutes: input.silenceMinutes ?? DEFAULT_FOLLOW_SILENCE_MINUTES,
+          deadlineAt:
+            startedAt + (input.deadlineMinutes ?? DEFAULT_FOLLOW_DEADLINE_MINUTES) * 60_000,
+          ...(input.note ? { note: oneLine(input.note, 400) } : {}),
+          ...(watch && !watch.firedAt ? { watch } : {}),
+          ...(quietWoke?.length ? { woke: quietWoke } : {}),
+        };
+      },
+      {
+        sessionKey: input.workerSessionKey,
+        ...(input.runId ? { runId: input.runId } : {}),
+      },
+    );
+    await sync(cardId);
+    return (await store.get(cardId))!;
   };
 
   return {
@@ -675,79 +773,19 @@ export function createWorkboardFollowUps(params: {
         }
       }
     },
-    async follow(cardId: string, input: WorkboardFollowInput, caller: WorkboardFollowCaller) {
-      const { sessionKey, sessionId, agentId } = caller;
-      if (!sessionKey || !sessionId || !agentId) {
-        throw new Error("workboard_follow needs the calling agent session.");
+    follow,
+    async assign(
+      id: string,
+      input: WorkboardAssignmentInput,
+      caller: WorkboardFollowCaller,
+      toolCallId: string,
+    ) {
+      const assignments = state.owner?.assignments;
+      const create = params.runtime().gateway.createWorkerAssignment;
+      if (!assignments || !create) {
+        throw new Error("Managed worker assignments require the active Workboard Gateway.");
       }
-      if (input.workerSessionKey === sessionKey) {
-        throw new Error("workerSessionKey must name the worker's session, not this one.");
-      }
-      if (
-        input.workerSessionKey.length > MAX_SESSION_KEY_LENGTH ||
-        !input.workerSessionKey.startsWith("agent:")
-      ) {
-        throw new Error("workerSessionKey must be the exact agent session key.");
-      }
-      const startedAt = Date.now();
-      const current = await store.get(cardId);
-      const before = current?.metadata?.automation?.follow;
-      // Closing a card drops its follow-up, so the linked session still counts.
-      const previous = before?.workerSessionKey ?? (current && cardSessionKey(current));
-      if (previous && previous !== input.workerSessionKey && previous !== sessionKey) {
-        // Stopping a session needs authority this turn does not have, so keep one writer.
-        const { sessions } = await params
-          .runtime()
-          .gateway.readSessionFacts({ sessionKeys: [previous] });
-        const priorWorker = sessions.find((session) => session.key === previous);
-        if (!priorWorker) {
-          throw new Error(
-            `Workboard cannot verify whether ${previous} can still write. Ask the person to check that worker before assigning its work to someone else.`,
-          );
-        }
-        if (priorWorker.run === "active") {
-          throw new Error(
-            `${previous} is still running and can still write. Do not hand this card to another worker until that run ends. Wait, or ask the person to stop that session.`,
-          );
-        }
-      }
-      await store.updateFollow(
-        cardId,
-        (card) => {
-          if (card.status === "done") {
-            throw new Error("card is done; there is nothing left to wait for.");
-          }
-          const existing = card.metadata?.automation?.follow;
-          if (existing && existing.sessionKey !== sessionKey) {
-            throw new Error(`card is already followed by ${existing.sessionKey}.`);
-          }
-          const same = existing?.workerSessionKey === input.workerSessionKey;
-          const watch = same ? existing.watch : undefined;
-          const quietWoke =
-            same && (!input.runId || input.runId === cardRunId(card))
-              ? existing.woke?.filter((entry) => entry.startsWith("quiet:"))
-              : [];
-          return {
-            sessionKey,
-            sessionId,
-            agentId,
-            workerSessionKey: input.workerSessionKey,
-            startedAt,
-            silenceMinutes: input.silenceMinutes ?? DEFAULT_FOLLOW_SILENCE_MINUTES,
-            deadlineAt:
-              startedAt + (input.deadlineMinutes ?? DEFAULT_FOLLOW_DEADLINE_MINUTES) * 60_000,
-            ...(input.note ? { note: oneLine(input.note, 400) } : {}),
-            ...(watch && !watch.firedAt ? { watch } : {}),
-            ...(quietWoke?.length ? { woke: quietWoke } : {}),
-          };
-        },
-        {
-          sessionKey: input.workerSessionKey,
-          ...(input.runId ? { runId: input.runId } : {}),
-        },
-      );
-      await sync(cardId);
-      return (await store.get(cardId))!;
+      return await assignments.apply({ id, input, caller, toolCallId, store, create, follow });
     },
     async watch(
       cardId: string,

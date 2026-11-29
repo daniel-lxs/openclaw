@@ -27,7 +27,10 @@ import {
   createRegisteredChannelRuntimeResolver,
   createScopedPluginChannelRuntime,
 } from "./registry-runtime-channel.js";
-import { createPluginRuntimeFacades } from "./registry-runtime-facades.js";
+import {
+  createPluginRuntimeFacades,
+  createPluginRuntimeGatewayFacade,
+} from "./registry-runtime-facades.js";
 import { runPluginForkedTurnAsOwner } from "./registry-runtime-forked-turn.js";
 import { createPluginSystemRuntime } from "./registry-runtime-system.js";
 import type { PluginRegistryState } from "./registry-state.js";
@@ -395,54 +398,13 @@ export function createPluginRuntimeResolver(state: PluginRegistryState) {
           return facades[prop](getRuntimeProperty());
         }
         if (prop === "gateway") {
-          const gateway: PluginRuntime["gateway"] = getRuntimeProperty();
-          const withIdentity = gateway.withUserProfileIdentity;
-          const resolveGitHubAccount = gateway.resolveGitHubAccount;
-          return {
-            isAvailable: () => runWithPluginScope(() => gateway.isAvailable(), false),
-            request: async (method, params, options) => {
-              const { assertGatewaySessionRequestOwned } = await loadSessionOwnership();
-              return await runWithPluginScope(async () => {
-                await assertGatewaySessionRequestOwned(method, params);
-                return await gateway.request(method, params, options);
-              });
-            },
-            openPluginPanel: (params) =>
-              runWithCurrentPluginScope(() => gateway.openPluginPanel(params)),
-            readSessionFacts: (params) =>
-              runWithCurrentPluginScope(() => gateway.readSessionFacts(params)),
-            appendAgentMessage: (params) =>
-              runWithCurrentPluginScope(() => gateway.appendAgentMessage(params)),
-            withSessionFacts: (select, run) =>
-              runWithCurrentPluginScope(() =>
-                gateway.withSessionFacts(select, (snapshot) => {
-                  assertRuntimeCurrent();
-                  return run(snapshot);
-                }),
-              ),
-            subscribeSessionChanges: (listener) =>
-              runWithPluginScope(() =>
-                gateway.subscribeSessionChanges((event) =>
-                  runWithPluginScope(() => listener(event)),
-                ),
-              ),
-            withUserProfileIdentity: withIdentity
-              ? async (params, run) =>
-                  await runWithCurrentPluginScope(() =>
-                    withIdentity(params, async (assertIdentityCurrent) => {
-                      const assertCurrent = () => {
-                        assertRuntimeCurrent();
-                        assertIdentityCurrent();
-                      };
-                      assertCurrent();
-                      return await run(assertCurrent);
-                    }),
-                  )
-              : undefined,
-            resolveGitHubAccount: resolveGitHubAccount
-              ? (params) => runWithCurrentPluginScope(() => resolveGitHubAccount(params))
-              : undefined,
-          } satisfies PluginRuntime["gateway"];
+          return createPluginRuntimeGatewayFacade(getRuntimeProperty(), record, {
+            invokeSelectedRuntime,
+            runWithPluginScope,
+            runWithCurrentPluginScope,
+            assertRuntimeCurrent,
+            loadSessionOwnership,
+          });
         }
         if (prop === "hooks") {
           const hooks: PluginRuntime["hooks"] = getRuntimeProperty();

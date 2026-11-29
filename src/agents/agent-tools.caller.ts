@@ -14,11 +14,39 @@ import {
   buildPluginToolGroups,
   expandPolicyWithPluginGroups,
   normalizeToolPolicyName,
+  toolPolicyRestrictsTools,
 } from "./tool-policy.js";
 import {
   getGatewayToolCallerIdentity,
   wrapToolWithGatewayCallerIdentity,
 } from "./tools/gateway-caller-context.js";
+
+/** Only the actual Workboard tool receives the independent-assignment capability. */
+function assignmentCaller(
+  options: OpenClawCodingToolsOptions | undefined,
+  policy: ResolvedConversationCapabilityProfile["policy"],
+): "operator" | "event" | "restricted" {
+  const assignmentWake =
+    options?.trigger === "event" &&
+    options.inputProvenance?.kind === "internal_system" &&
+    options.inputProvenance.sourceTool === "plugin";
+  const restricted =
+    (!assignmentWake &&
+      (Boolean(policy.runtimeToolPolicyForInheritance) ||
+        (options?.inputProvenance !== undefined &&
+          options.inputProvenance.kind !== "external_user") ||
+        (options?.trigger !== undefined && !["manual", "user"].includes(options.trigger)))) ||
+    policy.delegated ||
+    policy.inheritedToolPolicySource === "sender" ||
+    Boolean(policy.subagentPolicy || options?.sandbox?.enabled) ||
+    [
+      policy.groupPolicy,
+      policy.senderPolicy,
+      policy.inheritedToolPolicy,
+      policy.sandboxPolicy,
+    ].some(toolPolicyRestrictsTools);
+  return restricted ? "restricted" : assignmentWake ? "event" : "operator";
+}
 
 /** Carries the coding surface's prepared policy and requesting route into plugin delegation. */
 export function createCodingToolsGatewayCaller(params: {
@@ -101,8 +129,17 @@ export function createCodingToolsGatewayCaller(params: {
         }
       : undefined;
   return (tool: Parameters<typeof wrapToolWithGatewayCallerIdentity>[0]) => {
-    if (!identity || !assertDelegationCurrent || allowedWithoutDelegation(tool)) {
-      return wrapToolWithGatewayCallerIdentity(tool, identity);
+    const caller =
+      identity &&
+      tool.name === "workboard_assign" &&
+      getPluginToolMeta(tool)?.pluginId === "workboard"
+        ? {
+            ...identity,
+            workerAssignmentCaller: assignmentCaller(options, capabilityProfile.policy),
+          }
+        : identity;
+    if (!caller || !assertDelegationCurrent || allowedWithoutDelegation(tool)) {
+      return wrapToolWithGatewayCallerIdentity(tool, caller);
     }
     const guarded = bindAgentToolSourceExecutionGuard(tool, assertDelegationCurrent);
     // The generic hook fence covers preparation/approval waits; receipt authority
@@ -112,10 +149,10 @@ export function createCodingToolsGatewayCaller(params: {
         ? rewrapToolWithBeforeToolCallHook(guarded)
         : guarded,
       {
-        ...identity,
+        ...caller,
         receiptAuthority: () => {
           assertDelegationCurrent();
-          return identity.receiptAuthority?.() ?? true;
+          return caller.receiptAuthority?.() ?? true;
         },
       },
     );

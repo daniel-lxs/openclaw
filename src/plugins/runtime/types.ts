@@ -210,6 +210,16 @@ export type RuntimeAgentMessage = {
 
 export type RuntimeAgentMessageResult = { messageId: string; replayed: boolean };
 
+type AssignmentWorker = Readonly<{ sessionKey: string; sessionId: string }>;
+
+/** In-process custody of the independent sessions created for one Workboard assignment. */
+export type RuntimeWorkerAssignment = {
+  readonly worker: AssignmentWorker;
+  stop(): Promise<void>;
+  replace(): Promise<AssignmentWorker>;
+  release(): void;
+};
+
 /** Trusted in-process runtime surface injected into native plugins. */
 export type PluginRuntime = PluginRuntimeCore & {
   gateway: {
@@ -241,6 +251,12 @@ export type PluginRuntime = PluginRuntimeCore & {
      * caller may write, without a model run. The caller is named as the Inbox sender.
      */
     appendAgentMessage: (params: RuntimeAgentMessage) => Promise<RuntimeAgentMessageResult>;
+    /** Workboard only. Enroll an idle worker under its creating coordinator and live operator. */
+    createWorkerAssignment?: (params: {
+      agentId: string;
+      label?: string;
+      toolCallId: string;
+    }) => Promise<RuntimeWorkerAssignment>;
     /** Keyed fact invalidations; callers own unsubscribe. Broad store changes are excluded. */
     subscribeSessionChanges: (
       listener: (event: { agentId: string; sessionKey: string; factsInvalidated?: string }) => void,

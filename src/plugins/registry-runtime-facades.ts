@@ -1,3 +1,4 @@
+import type { PluginRecord } from "./registry-types.js";
 import type { PluginRuntime } from "./runtime/types.js";
 
 /** One namespace projection belongs to its runtime source, not the invocation reading it. */
@@ -81,4 +82,81 @@ export function createPluginRuntimeFacades(invokeSelectedRuntime: <T>(run: () =>
       "prepareWorkspaceAuthority",
     ]),
   };
+}
+
+/** Every Gateway operation runs under the installed plugin's identity and current registry. */
+export function createPluginRuntimeGatewayFacade(
+  gateway: PluginRuntime["gateway"],
+  record: PluginRecord,
+  {
+    invokeSelectedRuntime,
+    runWithPluginScope,
+    runWithCurrentPluginScope,
+    assertRuntimeCurrent,
+    loadSessionOwnership,
+  }: {
+    invokeSelectedRuntime: <T>(run: () => T) => T;
+    runWithPluginScope: <T>(run: () => T, requireActive?: boolean) => T;
+    runWithCurrentPluginScope: <T>(run: () => Promise<T>) => Promise<T>;
+    assertRuntimeCurrent: () => void;
+    loadSessionOwnership: () => Promise<
+      Pick<
+        ReturnType<
+          typeof import("./registry-runtime-session-ownership.js").createPluginSessionOwnership
+        >,
+        "assertGatewaySessionRequestOwned"
+      >
+    >;
+  },
+): PluginRuntime["gateway"] {
+  const withIdentity = gateway.withUserProfileIdentity;
+  const resolveGitHubAccount = gateway.resolveGitHubAccount;
+  const createAssignment = gateway.createWorkerAssignment;
+  return {
+    isAvailable: () => runWithPluginScope(() => gateway.isAvailable(), false),
+    request: async (method, params, options) => {
+      const { assertGatewaySessionRequestOwned } = await loadSessionOwnership();
+      return await runWithPluginScope(async () => {
+        await assertGatewaySessionRequestOwned(method, params);
+        return await gateway.request(method, params, options);
+      });
+    },
+    openPluginPanel: (params) => runWithCurrentPluginScope(() => gateway.openPluginPanel(params)),
+    readSessionFacts: (params) => runWithCurrentPluginScope(() => gateway.readSessionFacts(params)),
+    appendAgentMessage: (params) =>
+      runWithCurrentPluginScope(() => gateway.appendAgentMessage(params)),
+    createWorkerAssignment:
+      record.id === "workboard" &&
+      (record.origin === "bundled" || record.trustedOfficialInstall) &&
+      createAssignment
+        ? (params) => invokeSelectedRuntime(() => createAssignment(params))
+        : undefined,
+    withSessionFacts: (select, run) =>
+      runWithCurrentPluginScope(() =>
+        gateway.withSessionFacts(select, (snapshot) => {
+          assertRuntimeCurrent();
+          return run(snapshot);
+        }),
+      ),
+    subscribeSessionChanges: (listener) =>
+      runWithPluginScope(() =>
+        gateway.subscribeSessionChanges((event) => runWithPluginScope(() => listener(event))),
+      ),
+    withUserProfileIdentity: withIdentity
+      ? async (params, run) =>
+          await runWithCurrentPluginScope(() =>
+            withIdentity(params, async (assertIdentityCurrent) => {
+              const assertCurrent = () => {
+                assertRuntimeCurrent();
+                assertIdentityCurrent();
+              };
+              assertCurrent();
+              return await run(assertCurrent);
+            }),
+          )
+      : undefined,
+    resolveGitHubAccount: resolveGitHubAccount
+      ? (params) => runWithCurrentPluginScope(() => resolveGitHubAccount(params))
+      : undefined,
+  } satisfies PluginRuntime["gateway"];
 }

@@ -87,6 +87,8 @@ type GatewayToolCallerIdentity = {
   receiptAdmissions?: readonly GatewayToolCallerReceiptAdmission[];
   /** Captured conversation policy for tools delegated through another tool's transport. */
   assertToolAllowed?: (toolName: string) => void;
+  /** Independent assignments cannot turn a child or a sender's tool ceiling into a new root. */
+  workerAssignmentCaller?: "operator" | "event" | "restricted";
   /** Exact Gateway-owned worker claim; never sourced from model or RPC arguments. */
   workerTurnClaim?: WorkerSessionTurnClaim;
   /** Prepared caller sandbox for the explicit current-workspace base refresh; never RPC data. */
@@ -665,6 +667,11 @@ export async function withGatewayToolCallerIdentity<T>(
       ),
       receiptAdmissions: receiptAdmissions.length ? receiptAdmissions : undefined,
       assertToolAllowed,
+      workerAssignmentCaller:
+        inheritedOwner?.workerAssignmentCaller === "restricted" ||
+        identity.workerAssignmentCaller === "restricted"
+          ? "restricted"
+          : inheritedValue("workerAssignmentCaller"),
       approvalSignals: approvalSignals.length ? approvalSignals : undefined,
       workerTurnClaim: inheritedValue("workerTurnClaim"),
       workerTurnExecutionIdentityCapability: inheritedValue(

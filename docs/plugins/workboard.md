@@ -478,6 +478,7 @@ do not need it: each worker run is granted `workboard_heartbeat`,
 | `workboard_comment` / `workboard_proof`                                                                                                          | Add handoff notes or attach proof/artifact references.                                                                                                                                                                          |
 | `workboard_unblock`                                                                                                                              | Move blocked work back to `todo`.                                                                                                                                                                                               |
 | `workboard_follow`                                                                                                                               | Record a handoff to a worker session, or watch the worker's result file. See Delegating to another session.                                                                                                                     |
+| `workboard_assign`                                                                                                                               | Create a worker for an unassigned card, stop it, or replace it with a fresh idle worker.                                                                                                                                        |
 | `workboard_move`                                                                                                                                 | Move a card to another status; claimed cards require the caller's agent claim scope.                                                                                                                                            |
 | `workboard_dispatch`                                                                                                                             | Nudge dependency promotion or stale-claim cleanup without launching workers; worker launch uses Gateway or slash-command dispatch.                                                                                              |
 
@@ -554,14 +555,29 @@ Closing the card from the coordinator ends its follow. Marking a completed task
 Workboard checks for recovery and file results once a minute. A card that reaches
 `done` or `blocked` updates the coordinator's task line.
 
-A card cannot move to another worker while its current worker is running, so two
-workers do not write the same files. A coordinator turn cannot stop an
-independent session: that needs the owner, its creator, or its assigned human.
-Follow the new worker before sending it the brief, and send only if accepted. A
-send that is only queued behind a run is not visible to this check. If the
-previous session is unavailable, Workboard also refuses reassignment. Have the
-person verify that the old writer has stopped before moving its unfinished work
-to a new card.
+To manage a worker through a silence wake, start the assignment in the original
+operator turn. Call `workboard_assign` with `action: "start"`, the unassigned
+card's `id`, and the worker's `agentId`. It links a new idle worker. Send the
+brief to the returned `worker.sessionKey`, then record the accepted run with
+`workboard_follow`.
+
+On a silence wake, read the worker's last actions with `sessions_history`. To
+correct it, use `sessions_send` with `mode: "steer"` and inspect the receipt.
+To replace it, call `workboard_assign` with `action: "replace"`, the card ID,
+and `expectedWorkerSessionKey` from the card. The Gateway rechecks the original
+operator's authority, stops the old session, clears queued inputs, and waits for
+its execution to end. A surviving managed background process blocks replacement.
+Send the new brief only after the tool returns the successor's idle session.
+Use `action: "stop"` with the same arguments to stop without creating a successor.
+
+The creating coordinator can exercise this authority during an authorized
+operator turn or a Workboard wake. Revoking the original operator's access
+disables it. Follows survive a restart, but this authority lasts only for the
+current Workboard service. For an assignment made by ordinary `workboard_follow`,
+or after a restart, an authorized operator can stop the old session. Follow the
+new worker before sending its brief. Ordinary reassignment checks current run
+activity and refuses an unavailable previous session. It cannot see a send
+queued behind another run.
 
 A worker waiting on an external result calls `workboard_follow` with
 `watchPath` (a file in its workspace) and `watchFor` (text that appears only once
@@ -590,16 +606,18 @@ The coordinator needs `sessions_create`, `sessions_send`, `sessions_list`,
 its workspace `AGENTS.md`:
 
 ```markdown
-For each new assignment, create an idle visible session with `sessions_create`
-(`agentId: "worker"`, no task or message). Send the brief once to that exact key
+For each new assignment, create the Workboard card and call `workboard_assign`
+with `action: "start"`, its ID, and `agentId: "worker"`. Send the brief once to the returned key
 with `sessions_send` and `timeoutSeconds: 0`. When the send is accepted, call
 `workboard_follow` with the card id, the session key and the runId, then end the
 turn. The worker's reply starts a new turn. Do not poll `sessions_list` or
 `sessions_history` while waiting; read history only for a specific piece of
 evidence or a delivery problem. To continue an assignment, send to the same key
-and follow the card again. To give a card to a different worker, follow that
-worker first and send the brief only if the follow is accepted; if it is refused,
-the old worker is still running, so wait or ask the person to stop it. Update the
+and follow the card again. On a silence wake, inspect the worker's recent
+history. Steer it if a correction will help. If it needs replacing, use
+`workboard_assign` with `action: "replace"`, the card ID, and its current
+`expectedWorkerSessionKey`. Send the new brief only after it returns the fresh
+worker. If it refuses, keep the card with its current worker. Update the
 detailed progress card when a worker hands off, fails, or is replaced. When a
 later worker message changes nothing you already reported, answer exactly
 `NO_REPLY`. Close the card with the verified result.

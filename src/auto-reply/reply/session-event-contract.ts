@@ -80,6 +80,8 @@ export type SessionEventTarget = {
 export type SessionEventOptions = {
   agentId: string;
   sessionKey: string;
+  /** Internal producer bound to the admitted execution; never accepted from plugin options or RPC. */
+  workboardEventProducer?: object;
   source:
     | "exec"
     | "node"
@@ -187,6 +189,7 @@ export type SessionEventExecution = {
   assertCurrent?: () => void;
   /** Bind the original absent target to the normal session writer before its first commit. */
   bindSessionCreation?: (operation: SessionEntryCreationOperation) => () => void;
+  workboardEventProducer?: SessionEventOptions["workboardEventProducer"];
   beforeStart?: () => Promise<void>;
   /** Scheduled source admission precedes native preparation and lifecycle start. */
   beforeScheduledStart?: (runId: string) => Promise<void>;

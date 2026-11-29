@@ -60,6 +60,8 @@ function createRuntimeGateway(): PluginRuntime["gateway"] {
       (await loadGatewayPluginRuntime()).withTrustedPluginSessionFacts(select, run),
     appendAgentMessage: async (params) =>
       (await loadGatewayPluginRuntime()).appendTrustedPluginAgentMessage(params),
+    createWorkerAssignment: async (params) =>
+      (await loadGatewayPluginRuntime()).createWorkboardWorkerAssignment(params),
     subscribeSessionChanges: subscribeRuntimeSessionChanges,
     withUserProfileIdentity: async (params, run) => {
       const captured = {

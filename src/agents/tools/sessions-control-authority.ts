@@ -146,7 +146,13 @@ export async function prepareSessionControlTarget(params: {
         release();
       }
     });
-    return { sessionId, lifecycleRevision, assertCurrent, release };
+    return {
+      storePath: facts.storageTarget.storePath,
+      sessionId,
+      lifecycleRevision,
+      assertCurrent,
+      release,
+    };
   } catch (error) {
     release();
     throw error;

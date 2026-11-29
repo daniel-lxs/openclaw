@@ -582,6 +582,7 @@ function enqueueSessionEventAttempt(
           operation = owned;
         },
         internalEventExecution: {
+          workboardEventProducer: options.workboardEventProducer,
           prepareInput: async (recorder) => {
             inputRecorder = recorder;
             if (

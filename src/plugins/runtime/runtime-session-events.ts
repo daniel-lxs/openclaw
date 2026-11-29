@@ -6,6 +6,7 @@ import {
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { DeliveryContext } from "../../utils/delivery-context.types.js";
 import { getPluginRuntimeGatewayRequestScope } from "./gateway-request-scope.js";
+import { captureWorkboardEventProducer } from "./workboard-event-authority.js";
 
 declare const capturedTarget: unique symbol;
 type SessionEventTarget = { readonly [capturedTarget]: true };
@@ -51,7 +52,8 @@ export function enqueueSessionEvent(
     createIfMissing?: true;
   },
 ) {
-  const assertCurrent = getPluginRuntimeGatewayRequestScope()?.assertSystemOwnerCurrent;
+  const scope = getPluginRuntimeGatewayRequestScope();
+  const assertCurrent = scope?.assertSystemOwnerCurrent;
   assertCurrent?.();
   const expectedTarget = options.expectedTarget ? targets.get(options.expectedTarget) : undefined;
   if (options.expectedTarget && !expectedTarget) {
@@ -63,6 +65,12 @@ export function enqueueSessionEvent(
     agentId: options.agentId,
     sessionKey: options.sessionKey,
     source: "plugin",
+    ...(expectedTarget &&
+    assertCurrent &&
+    scope?.pluginId === "workboard" &&
+    (scope.pluginOrigin === "bundled" || scope.pluginTrustedOfficialInstall === true)
+      ? { workboardEventProducer: captureWorkboardEventProducer(assertCurrent) }
+      : {}),
     contextKey: options.contextKey,
     deliveryContext: options.deliveryContext,
     abortSignal: options.abortSignal,

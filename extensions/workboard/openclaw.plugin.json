@@ -119,7 +119,8 @@
       "workboard_protocol_violation",
       "workboard_unblock",
       "workboard_move",
-      "workboard_follow"
+      "workboard_follow",
+      "workboard_assign"
     ]
   },
   "commandAliases": [
@@ -234,6 +235,9 @@
       "optional": true
     },
     "workboard_follow": {
+      "optional": true
+    },
+    "workboard_assign": {
       "optional": true
     }
   },

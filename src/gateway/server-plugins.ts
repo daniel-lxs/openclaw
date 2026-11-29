@@ -86,6 +86,13 @@ export {
 };
 export { createGatewaySubagentRuntime } from "./server-plugin-subagent-runtime.js";
 
+export const createWorkboardWorkerAssignment: NonNullable<
+  PluginRuntime["gateway"]["createWorkerAssignment"]
+> = async (params) => {
+  const owner = await import("./server-plugin-worker-assignment.js");
+  return owner.createWorkboardWorkerAssignment(params);
+};
+
 export async function dispatchTrustedPluginGatewayMethod<T>(
   method: string,
   params: Record<string, unknown> = {},
@@ -342,6 +349,7 @@ function createGatewayPluginRuntimeBindings(
           withTrustedPluginSessionFacts(select, run, resolveBoundGatewayContext),
         appendAgentMessage: (params) =>
           appendTrustedPluginAgentMessage(params, resolveBoundGatewayContext),
+        createWorkerAssignment: createWorkboardWorkerAssignment,
         subscribeSessionChanges: subscribeRuntimeSessionChanges,
         withUserProfileIdentity: (params, run) =>
           withTrustedPluginUserProfileIdentity(params, run, resolveBoundGatewayContext),

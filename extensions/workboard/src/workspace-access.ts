@@ -69,6 +69,7 @@ export const WORKBOARD_CARD_TOOL_NAMES = [
   "workboard_unblock",
   "workboard_move",
   "workboard_follow",
+  "workboard_assign",
 ] as const;
 
 const WORKBOARD_TOOL_NAMES = [

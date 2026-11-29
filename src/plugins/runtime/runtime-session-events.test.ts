@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createOperationalRunInstanceRef } from "../../agents/operational-run-instance.js";
 import type {
   SessionEventOptions,
   SessionEventTarget,
@@ -6,6 +7,10 @@ import type {
 import { createDeferredCore } from "../../shared/deferred.js";
 import { withPluginRuntimeGatewayRequestScope } from "./gateway-request-scope.js";
 import { createRuntimeBase } from "./runtime-base.js";
+import {
+  bindWorkboardEventAuthority,
+  readWorkboardEventAuthority,
+} from "./workboard-event-authority.js";
 
 const host = vi.hoisted(() => ({
   capture: vi.fn<(...args: unknown[]) => Promise<SessionEventTarget>>(),
@@ -76,6 +81,7 @@ describe("plugin session-event boundary", () => {
       cfg: {},
       deps: {},
       scheduledAutomation: { assertCurrent: vi.fn() },
+      workboardEventProducer: {},
       onAdopted: vi.fn(),
       occurrences: [{ id: "forged" }],
       deliver: false,
@@ -107,6 +113,35 @@ describe("plugin session-event boundary", () => {
     }
     expect(host.enqueue).not.toHaveBeenCalled();
   });
+
+  it.each(["workboard", "another-plugin"])(
+    "binds only Workboard's admitted wake for %s",
+    async (pluginId) => {
+      const expectedTarget = await captureTarget();
+      const assertCurrent = vi.fn();
+      const instance = createOperationalRunInstanceRef("event");
+      withPluginRuntimeGatewayRequestScope(
+        {
+          pluginId,
+          pluginOrigin: "bundled",
+          isWebchatConnect: () => false,
+          assertSystemOwnerCurrent: assertCurrent,
+        },
+        () =>
+          system().enqueueSessionEvent("Workboard follow-up", {
+            ...address,
+            expectedTarget,
+            contextKey: "workboard:follow:card",
+          }),
+      );
+      const event: SessionEventOptions = host.enqueue.mock.calls[0][1];
+      bindWorkboardEventAuthority(instance, event.workboardEventProducer);
+      expect(readWorkboardEventAuthority(instance)).toBe(
+        pluginId === "workboard" ? assertCurrent : undefined,
+      );
+      expect(readWorkboardEventAuthority(createOperationalRunInstanceRef("event"))).toBeUndefined();
+    },
+  );
 
   it("rejects capture when its owner retires during host preparation", async () => {
     const pending = createDeferredCore<SessionEventTarget>();

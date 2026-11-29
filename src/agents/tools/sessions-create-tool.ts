@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import type { SessionsCreateParams } from "../../../packages/gateway-protocol/src/schema/sessions-create.js";
 import { composeSessionSourceAssertion } from "../../config/sessions/session-source-authority.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import type { TrustedAgentToolCaller } from "../../gateway/server-methods/client-types.js";
 import { operatorScopeSatisfied } from "../../shared/operator-scope-compat.js";
 import {
   assertAdmittedRunOperatorAuthority,
@@ -95,10 +97,43 @@ async function createSessionFromTool(
         .update(JSON.stringify([caller.operationalRunInstance.instanceId, toolCallId]))
         .digest("hex"),
   };
+  const result = await createOperatorToolSession(request, authority, {
+    agentId: caller.agentId,
+    sessionKey: caller.sessionKey,
+    executionIdentityToken: caller.executionIdentityToken,
+    requesterOrigin: selection.requesterOrigin,
+    assertCurrent: composeSessionSourceAssertion(
+      [selection.assertCurrent, assertCallerCurrent],
+      (assertSource) => {
+        signal?.throwIfAborted();
+        assertSource();
+      },
+    ),
+  });
+  return jsonResult({
+    sessionKey: result.key,
+    sessionId: result.sessionId,
+    runStarted: result.runStarted,
+    ...(result.runId ? { runId: result.runId } : {}),
+    ...(result.runError
+      ? { runError: { code: result.runError.code, message: result.runError.message } }
+      : {}),
+  });
+}
+
+/** Shared admission for independent tool-created sessions, including an assignment's idle worker. */
+export async function createOperatorToolSession(
+  request: SessionsCreateParams,
+  authority: AdmittedRunOperatorAuthority,
+  caller: TrustedAgentToolCaller & { assertCurrent: () => void },
+) {
+  assertAdmittedRunOperatorAuthority(authority);
+  caller.assertCurrent();
   const gatewayRequest = bindAgentToolGatewayRequest({ revalidateOnCompletion: false });
-  const result = await gatewayRequest<{
+  return await gatewayRequest<{
     key: string;
     sessionId: string;
+    entry: SessionEntry;
     runStarted: boolean;
     runId?: string;
     runError?: { code: string; message: string };
@@ -112,28 +147,7 @@ async function createSessionFromTool(
       actor: { type: "human", source: "profile", id: authority.profileId },
       requesterSessionKey: caller.sessionKey,
     },
-    agentToolCaller: {
-      agentId: caller.agentId,
-      sessionKey: caller.sessionKey,
-      executionIdentityToken: caller.executionIdentityToken,
-      requesterOrigin: selection.requesterOrigin,
-      assertCurrent: composeSessionSourceAssertion(
-        [selection.assertCurrent, assertCallerCurrent],
-        (assertSource) => {
-          signal?.throwIfAborted();
-          assertSource();
-        },
-      ),
-    },
-  });
-  return jsonResult({
-    sessionKey: result.key,
-    sessionId: result.sessionId,
-    runStarted: result.runStarted,
-    ...(result.runId ? { runId: result.runId } : {}),
-    ...(result.runError
-      ? { runError: { code: result.runError.code, message: result.runError.message } }
-      : {}),
+    agentToolCaller: caller,
   });
 }
 
