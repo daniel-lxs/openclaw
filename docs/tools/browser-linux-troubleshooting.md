@@ -134,6 +134,24 @@ On Raspberry Pi, older VPS hosts, or slow storage, use a manually launched
 browser with `attachOnly` when Chrome needs more time to expose its CDP HTTP
 endpoint or become ready than the managed-browser deadline permits.
 
+## Chrome for Testing reports `No usable sandbox!` on Ubuntu
+
+If Chrome exits before CDP is ready and the kernel logs a `userns_create`
+denial, check the browser's real executable path. Ubuntu 24.04 can restrict
+unprivileged user namespaces to applications covered by an AppArmor profile.
+A symlink to a Playwright download still launches the binary at its cache path.
+
+Use a trusted, administrator-owned Chrome installation at the path covered by
+the installed Chrome profile. If `/etc/apparmor.d/chrome` names
+`/opt/google/chrome/chrome`, set `browser.executablePath` to that executable and leave `browser.noSandbox`
+at its default of `false`. Open `about:blank` in the managed profile to verify
+startup under the Gateway's OS user. [Chromium's AppArmor guidance](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)
+
+For a read-only agent testing a local site, give it an HTTP(S) preview URL
+for the exact build. Serve only the intended static files on a dedicated
+preview host and allow that hostname in `browser.ssrfPolicy.allowedHostnames`.
+The managed browser's navigation policy blocks `file:` URLs. [Local preview access](/tools/browser/security#local-preview-access)
+
 ## Problem: No Chrome tabs found for profile="user"
 
 You are using the `user` (`existing-session` / Chrome MCP) profile and no
