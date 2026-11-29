@@ -20,7 +20,7 @@ const workerKey = "agent:worker:job";
 
 async function setup() {
   const store = createWorkboardSqliteTestStore();
-  const { system } = createPluginRuntimeMock();
+  const { system, events } = createPluginRuntimeMock();
   const sessions = new Map(
     [
       [coordinator.sessionKey, coordinator.sessionId],
@@ -32,6 +32,7 @@ async function setup() {
   );
   const runtime = {
     system,
+    events,
     agent: { session: { getSessionEntryAsync, resolveStorePath } },
     config: { current: () => ({}) },
     gateway: {
@@ -39,7 +40,10 @@ async function setup() {
         sessions: sessionKeys.flatMap((key) => sessions.get(key) ?? []),
       }),
     },
-  } as unknown as Pick<OpenClawPluginApi["runtime"], "agent" | "config" | "system" | "gateway">;
+  } as unknown as Pick<
+    OpenClawPluginApi["runtime"],
+    "agent" | "config" | "system" | "gateway" | "events"
+  >;
   const start = () => {
     const followUps = createWorkboardFollowUps({ store, runtime: () => runtime });
     void followUps.service.start({
@@ -52,7 +56,17 @@ async function setup() {
     createWorkboardTools({ store, followUps, context }).find((entry) => entry.name === name)!;
   const lines = () => vi.mocked(system.recordSessionTask).mock.calls.map(([call]) => call.task);
   const wakes = () => vi.mocked(system.enqueueSessionEvent).mock.calls;
-  return { store, system, sessions, start, followUps, tool, lines, wakes };
+  return {
+    store,
+    system,
+    sessions,
+    start,
+    followUps,
+    tool,
+    lines,
+    wakes,
+    onAgentEvent: vi.mocked(events.onAgentEvent),
+  };
 }
 
 it("wakes the waiting session once for a result it has not seen, across a restart", async () => {
@@ -225,4 +239,68 @@ it("does not quote the store's own filler message as the result", async () => {
     state: "done",
     line: '"Compatibility run" is done. Ready for you.',
   });
+});
+
+it("delivers an independent worker's closed card on run end and leaves a peer reply to its sender", async () => {
+  const { store, tool, wakes, onAgentEvent, followUps } = await setup();
+  const lifecycle = (runId: string, phase: "end" | "error", executionSettled?: true) =>
+    onAgentEvent.mock.calls.at(-1)?.[0]({
+      runId,
+      seq: 2,
+      ts: Date.now(),
+      stream: "lifecycle",
+      data: { phase, executionSettled },
+      sessionKey: workerKey,
+    });
+  for (const source of ["peer", "reported", "queued", "independent"]) {
+    const card = await store.create({ title: source });
+    await tool(coordinator, "workboard_follow").execute("follow", {
+      id: card.id,
+      workerSessionKey: workerKey,
+    });
+    const worker = {
+      agentId: "worker",
+      sessionKey: workerKey,
+      sessionId: "worker-1",
+      runId: source,
+      ...(source === "peer"
+        ? {
+            inputProvenance: {
+              kind: "inter_session" as const,
+              sourceTool: "sessions_send",
+              sourceSessionKey: coordinator.sessionKey,
+            },
+          }
+        : {}),
+    };
+    await tool(worker, "workboard_move").execute("close", { id: card.id, status: "done" });
+    expect(wakes()).toHaveLength(0);
+    if (source === "reported") {
+      // The failed attempt can still be followed by a report from the fallback.
+      lifecycle(source, "error");
+    }
+    if (source === "reported" || source === "queued") {
+      followUps.observePeerSend(source, "followup", {
+        details: {
+          sessionKey: coordinator.sessionKey,
+          status: source === "queued" ? "accepted" : "ok",
+        },
+      });
+    }
+    lifecycle(source, source === "independent" ? "error" : "end", true);
+    if (source === "reported" || source === "queued") {
+      await vi.waitFor(async () =>
+        expect((await store.get(card.id))?.metadata?.automation?.follow).toBeUndefined(),
+      );
+      expect(wakes()).toHaveLength(0);
+    }
+    if (source === "independent") {
+      await vi.waitFor(() => expect(wakes()).toHaveLength(1));
+      expect(wakes()[0]?.[1]).toMatchObject({ sessionKey: coordinator.sessionKey });
+      await vi.waitFor(async () =>
+        expect((await store.get(card.id))?.metadata?.automation?.follow).toBeUndefined(),
+      );
+    }
+  }
+  followUps.service.stop();
 });

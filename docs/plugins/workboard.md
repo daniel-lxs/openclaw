@@ -538,11 +538,17 @@ and sets the coordinator's task line. It then wakes the coordinator once when:
   default 10; one minute once the card is closed or the worker's watch has fired)
 - the card is still open at the deadline (`deadlineMinutes`, default 60)
 
-The worker's reply normally reaches the coordinator first, which makes the
-silence wake unnecessary. A `done` card whose task you marked **seen** ends the
-follow-up without a wake. Closing the card cancels the follow-up, and the
-follow-up survives a Gateway restart. The check runs once a minute. A card that
-reaches `done` or `blocked` updates the coordinator's task line.
+A visible worker answering the coordinator's `sessions_send` returns its result
+through that request. If the followed worker closes the card in a separate turn,
+Workboard wakes the idle coordinator when that run ends. The worker can, for
+example, finish a card after a file wake. Workboard uses the coordinator's saved
+follow and sends one notice about the card. An explicit peer report to the
+coordinator after closure keeps its native delivery path.
+
+Closing the card from the coordinator ends its follow. Marking a completed task
+**seen** also ends the follow without a wake. Follows survive a Gateway restart.
+Workboard checks for recovery and file results once a minute. A card that reaches
+`done` or `blocked` updates the coordinator's task line.
 
 A worker waiting on an external result calls `workboard_follow` with
 `watchPath` (a file in its workspace) and `watchFor` (text that appears only once
@@ -553,8 +559,8 @@ must be a regular file of at most 64 KB inside the worker's workspace, without
 symlinks; sandboxed workers cannot watch. The followed worker can learn whether
 such a file contains a string even if its policy denies `read`.
 
-Automations are not used for this: a turn started by `sessions_send` has no owner
-authority, so it cannot create one.
+A worker can create a system-event automation scoped to its own session. Workboard
+uses the coordinator's saved follow to deliver a result to the coordinator.
 
 A wake turn has no owner authority and may call only `progress_card`, `read`,
 `sessions_create`, `sessions_history`, `sessions_list`, `sessions_send`, and the
