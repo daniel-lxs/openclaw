@@ -23,13 +23,12 @@ import {
   type WorkboardDiagnosticKind,
   type WorkboardExecution,
   type WorkboardFollow,
+  type WorkboardReport,
   type WorkboardLink,
   type WorkboardLinkType,
   type WorkboardLaunchState,
   type WorkboardMetadata,
   type WorkboardNotification,
-  type WorkboardNotificationKind,
-  type WorkboardNotificationSubscription,
   type WorkboardPriority,
   type WorkboardProof,
   type WorkboardRunAttempt,
@@ -59,11 +58,7 @@ import {
   MAX_CARD_WORKER_LOGS,
   MAX_RUN_ID_LENGTH,
 } from "./store-constants.js";
-import type {
-  WorkboardNotificationSubscribeInput,
-  WorkboardProofInput,
-  WorkboardWorkerLogInput,
-} from "./store-inputs.js";
+import type { WorkboardProofInput, WorkboardWorkerLogInput } from "./store-inputs.js";
 import { isAbsoluteWorkspacePath } from "./workspace-path.js";
 
 export function normalizeBoardId(value: unknown, fallback?: string): string | undefined {
@@ -80,53 +75,6 @@ export function normalizeBoardId(value: unknown, fallback?: string): string | un
 
 export function normalizeBoardIdRequired(value: unknown): string {
   return normalizeBoardId(value) ?? "default";
-}
-
-function normalizeNotificationKinds(value: unknown): WorkboardNotificationKind[] | undefined {
-  if (value == null) {
-    return undefined;
-  }
-  const entries = typeof value === "string" ? value.split(",") : Array.isArray(value) ? value : [];
-  const kinds: WorkboardNotificationKind[] = [];
-  for (const entry of entries) {
-    const kind = typeof entry === "string" ? entry.trim() : "";
-    if (!WORKBOARD_NOTIFICATION_KINDS.includes(kind as WorkboardNotificationKind)) {
-      throw new Error(
-        `notification kind must be one of: ${WORKBOARD_NOTIFICATION_KINDS.join(", ")}.`,
-      );
-    }
-    const notificationKind = kind as WorkboardNotificationKind;
-    if (!kinds.includes(notificationKind)) {
-      kinds.push(notificationKind);
-    }
-  }
-  return kinds.length ? kinds : undefined;
-}
-
-export function normalizeNotificationSubscription(
-  input: WorkboardNotificationSubscribeInput,
-): WorkboardNotificationSubscription {
-  const now = Date.now();
-  const boardId = normalizeBoardId(input.boardId) ?? "default";
-  const cardId = normalizeBoundedString(input.cardId, undefined, 120, "card id");
-  const sessionKey = normalizeBoundedString(input.sessionKey, undefined, 240, "session key");
-  const runId = normalizeRunId(input.runId);
-  const target = normalizeBoundedString(input.target, undefined, 240, "notification target");
-  if (!cardId && !sessionKey && !runId && !target) {
-    throw new Error("notification subscription needs cardId, sessionKey, runId, or target.");
-  }
-  const eventKinds = normalizeNotificationKinds(input.eventKinds);
-  return definedFields({
-    id: randomUUID(),
-    boardId,
-    cardId,
-    sessionKey,
-    runId,
-    target,
-    eventKinds,
-    createdAt: now,
-    updatedAt: now,
-  });
 }
 
 export function normalizeTitle(value: unknown): string {
@@ -279,6 +227,7 @@ export function normalizeAutomation(
     launch?: WorkboardLaunchState;
     follow?: WorkboardFollow | null;
     assignment?: WorkboardAutomation["assignment"];
+    report?: WorkboardReport;
   } = {},
 ): WorkboardAutomation | undefined {
   const record = isRecord(value) ? value : {};
@@ -324,6 +273,15 @@ export function normalizeAutomation(
     assignment: options.assignment ?? fallback.assignment,
     // Only the follow-up owner writes or clears this; client metadata cannot name a session to wake.
     follow: options.follow === null ? undefined : (options.follow ?? fallback.follow),
+    // A handoff names the orchestrator, so its own task line is not shown as a second item.
+    report:
+      options.report ??
+      (options.follow
+        ? {
+            ...fallback.report,
+            by: { sessionKey: options.follow.sessionKey, agentId: options.follow.agentId },
+          }
+        : fallback.report),
   };
   // Legacy imports can retain empty workspace or authority objects.
   for (const [key, entry] of Object.entries(next)) {
@@ -725,6 +683,7 @@ export function normalizeMetadata(
     automationFollow?: WorkboardFollow | null;
     assignment?: WorkboardAutomation["assignment"];
     ownsAssignmentAttempts?: true;
+    automationReport?: WorkboardReport;
     preserveProofId?: string;
     preserveNotificationId?: string;
   } = {},
@@ -733,6 +692,7 @@ export function normalizeMetadata(
     !isRecord(value) &&
     !options.automationLaunch &&
     !options.assignment &&
+    !options.automationReport &&
     options.automationFollow === undefined
   ) {
     return trimMetadataToBudget(fallback, options);
@@ -805,6 +765,7 @@ export function normalizeMetadata(
         launch: options.automationLaunch,
         follow: options.automationFollow,
         assignment: options.assignment,
+        report: options.automationReport,
       },
     ),
     claim: Object.hasOwn(record, "claim")

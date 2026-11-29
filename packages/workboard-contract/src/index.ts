@@ -362,7 +362,52 @@ export type WorkboardAutomation = {
   follow?: WorkboardFollow;
   /** Durable observation scope; control authority lives in the Gateway. */
   assignment?: Pick<WorkboardFollow, "sessionKey" | "sessionId" | "agentId" | "workerSessionKey">;
+  report?: WorkboardReport;
 };
+
+export type WorkboardAskKind = "question" | "merge" | "ship" | "post";
+
+/** What the orchestrator tells the person about a card. Workers cannot write it. */
+export type WorkboardReport = {
+  /** The orchestrator session. Answers go back to it. */
+  by: { sessionKey: string; agentId: string };
+  /** What is true now and who moves next. */
+  line?: string;
+  /** Questions and decisions only the person can answer; each leaves once answered. */
+  asks?: Array<{ id: string; kind: WorkboardAskKind; text: string; at: number }>;
+  next?: { kind: "try"; url: string } | { kind: "merge_branch" };
+  /** Ids of proof and attachments the orchestrator looked at itself. */
+  verified?: string[];
+  /** The person said yes to work that has not finished yet. */
+  acting?: true;
+};
+
+export type WorkboardPullRequest = {
+  url: string;
+  title: string;
+  state: "open" | "merged" | "closed";
+  head: string;
+  checks: { passed: number; failed: number; pending: number };
+  /** Why GitHub would refuse a merge right now. */
+  blocker?: "draft" | "conflicts" | "behind" | "blocked" | "checking";
+};
+
+const PULL_REQUEST_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
+
+/** Pull requests the card's own evidence and links name; the source link only as a fallback. */
+export function workboardCardPullRequestUrls(card: WorkboardCard): string[] {
+  const pick = (urls: Array<string | undefined>) => [
+    ...new Set(urls.flatMap((url) => url?.trim().match(PULL_REQUEST_URL)?.[0] ?? [])),
+  ];
+  const evidence = pick(
+    [
+      ...(card.metadata?.proof ?? []),
+      ...(card.metadata?.artifacts ?? []),
+      ...(card.metadata?.links ?? []),
+    ].map((entry) => entry.url),
+  );
+  return evidence.length ? evidence : pick([card.sourceUrl]);
+}
 
 export type WorkboardBoardMetadata = {
   id: string;

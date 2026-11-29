@@ -248,7 +248,26 @@ export default definePluginEntry({
     api.registerTool(
       (context) =>
         guardWorkboardToolsForWorkspaceAccess(
-          createWorkboardTools({ context, store, followUps }),
+          createWorkboardTools({
+            context,
+            store,
+            followUps,
+            worktreeDir: async () => {
+              const { agentId, sessionKey } = context;
+              if (!agentId || !sessionKey) {
+                return undefined;
+              }
+              const { session } = api.runtime.agent;
+              const entry = await session.getSessionEntryAsync({
+                agentId,
+                sessionKey,
+                storePath: session.resolveStorePath(api.runtime.config.current().session?.store, {
+                  agentId,
+                }),
+              });
+              return entry?.worktree ? entry.spawnedCwd : undefined;
+            },
+          }),
           context,
           api.runtime.sandbox.resolveWorkspaceAuthority,
         ),

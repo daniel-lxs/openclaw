@@ -47,17 +47,59 @@ openclaw dashboard
 Enablement applies to a running Gateway automatically. If it is offline, start
 it before opening the dashboard. See [Apply changes and inspect](/plugins/manage-plugins#apply-changes-and-inspect).
 
-## Session tasks
+## Switchboard
 
-Open **Workboard → Tasks** to see the current task for each session. **Needs you**
-shows unanswered agent questions and tasks waiting for you. **Ready for you**
-keeps completed work visible until you select **Mark seen**. **Active** shows
-work the agent can advance. **Parked** holds paused work and external
-dependencies. Dropped tasks leave the view.
+Open **Workboard → Switchboard** to see what an orchestrator brings back, in three
+columns. It is built from cards and task lines, not from chat.
 
-A worker reply or a plugin wake that reaches a session with a current task counts
-as a task turn too. Card follow-ups write the line themselves on handoff, block,
-and completion; see [Delegating to another session](#delegating-to-another-session).
+- **Needs you** lists open questions, the merge, ship and post decisions the
+  orchestrator asked for, and blocked cards that nobody follows. A question takes
+  a typed answer and a decision takes a button. The answer is sent to the
+  orchestrator's chat and the item leaves the list.
+- **In progress** lists cards with a worker.
+- **Done** lists finished cards. Each offers its next step if there is one
+  (**Land**, **Try it**, **Merge the branch**) and **Close**.
+
+Each card shows its one-line status and its proof: screenshots, logs, check
+results, and the state of linked GitHub pull requests read from GitHub. Proof is
+marked **Checked** when the orchestrator verified it and **Not checked** when only
+the worker supplied it.
+
+### Proof
+
+Workers attach proof with `workboard_proof`. A screenshot or log named in
+`artifactPath` is copied to the card if it is inside the worker's managed worktree
+or workspace.
+Large screenshots are reduced and long logs keep their end. A GitHub pull request
+URL in a proof, artifact or link gives the card a pull request row. The card's
+source URL counts only when none of those name one.
+
+### What the orchestrator writes
+
+`workboard_report` sets a card's status line, asks, next step and verified proof
+ids. Answering an ask updates the status line. Saying yes to a merge, ship or post
+ask, or pressing **Merge the branch**, reopens the same card and shows it under
+**In progress** until it is done again. A blocked card moves to **Needs you**, and
+answering its question reopens it the same way.
+Saying yes to a merge or ship also removes an earlier next step. The card's worker cannot call it, and once a session reports a card, other
+sessions cannot. `workboard_attachment_read` returns a screenshot as an image so
+the orchestrator can look before it marks it verified. The mark is the
+orchestrator's statement; Workboard does not check that the file was opened.
+
+### Land and Close
+
+**Land** and **Close without merging** run the GitHub CLI (`gh`) on the Gateway
+host, so `gh` must be installed and signed in there, and the person needs
+`operator.admin`. **Land** merges only the commit shown on screen, only when
+GitHub reports it ready, by squash or merge commit, never by rebase. The card
+leaves the view once none of its pull requests is open. On a card without an open
+pull request, **Close** archives the card.
+
+### Session tasks
+
+A session that no card covers appears by its task line: waiting lines under
+**Needs you**, done lines under **Done** until closed, other lines under **In
+progress**. Sessions that work on a card or report one are not listed again.
 
 With the embedded agent runtime, a substantial turn uses `progress_card` to
 record one line naming the task, its current state, and who acts next. Detailed
@@ -478,6 +520,7 @@ do not need it: each worker run is granted `workboard_heartbeat`,
 | `workboard_comment` / `workboard_proof`                                                                                                          | Add handoff notes or attach proof/artifact references.                                                                                                                                                                          |
 | `workboard_unblock`                                                                                                                              | Move blocked work back to `todo`.                                                                                                                                                                                               |
 | `workboard_follow`                                                                                                                               | Record a handoff to a worker session, or watch the worker's result file. See Delegating to another session.                                                                                                                     |
+| `workboard_report`                                                                                                                               | Orchestrator only: set what Switchboard shows for a card. See Switchboard.                                                                                                                                                      |
 | `workboard_assign`                                                                                                                               | Create a worker for an unassigned card, stop it, or replace it with a fresh idle worker.                                                                                                                                        |
 | `workboard_move`                                                                                                                                 | Move a card to another status; claimed cards require the caller's agent claim scope.                                                                                                                                            |
 | `workboard_dispatch`                                                                                                                             | Nudge dependency promotion or stale-claim cleanup without launching workers; worker launch uses Gateway or slash-command dispatch.                                                                                              |
@@ -669,18 +712,48 @@ worker. If it refuses, keep the card with its current worker. Workboard updates 
 when a handoff or blocker needs explanation. When a
 later worker message changes nothing you already reported, answer exactly
 `NO_REPLY`. Close the card with the verified result.
+
+The person reads only the Switchboard view. Give every request its own card. On
+each change, call `workboard_report` with a one-sentence `line`: what is true now
+and who moves next. Put a question only the person can answer, or a decision to
+merge, ship or post, in `ask`, one line each. Before closing a card, open its
+proof with `workboard_attachment_read`, check it, and list the ids you checked in
+`verified`. Set `next` when the person has a step: `try` with a URL, or
+`merge_branch`. `workboard_assign` already gives each worker that changes code its
+own worktree and branch.
+
+A yes to a merge, ship or post is not a new assignment, and its card is already
+reopened. Never create a card for it. If the card has a worker, send the brief to
+that same key and call `workboard_follow` with the card's id. If it has none, call
+`workboard_assign` with `action: "start"` and that card's id. Name the checkout and
+branch to merge into. Close the card as done only after you verify the result. If it fails,
+block the card, set `line` to what failed, and `ask` what to do when there is a
+choice to make.
+
+When the work is finished and the next step is the person's, close the card as done
+in the same turn and offer the button: set `next` to `merge_branch` or `try`, or
+link the pull request so it gets **Land**. Never leave a finished card in review
+saying the person moves next. A decision you need before the work can finish still
+goes in `ask`.
 ```
 
 For the worker:
 
 ```markdown
-Never wait inside a turn for a long external result, and never re-read a file in
+Prove the result with `workboard_proof`: a status for each check, screenshots and
+logs saved in your workspace as `artifactPath` (label screenshots Before and
+After), and the pull request URL as `url`. Never wait inside a turn for a long
+external result, and never re-read a file in
 a loop. If the result will appear in a file in your workspace, call
 `workboard_follow` with `id`, `watchPath`, and `watchFor` (text that appears
 only when the result is final, success or failure), say what you are waiting for,
 and end the turn. If the file is outside your workspace, say so and ask for a
 path inside it. Do not claim the card. When Workboard wakes you, read the file, comment the outcome on
 the card, and move the card to `done` or `blocked`.
+
+Never resolve a merge conflict yourself. Abort the merge or rebase, move the card
+to `blocked`, name the conflicting files, and stop so the person can be asked what
+to do.
 ```
 
 ## Dispatch

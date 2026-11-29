@@ -120,7 +120,8 @@
       "workboard_unblock",
       "workboard_move",
       "workboard_follow",
-      "workboard_assign"
+      "workboard_assign",
+      "workboard_report"
     ]
   },
   "commandAliases": [
@@ -238,6 +239,9 @@
       "optional": true
     },
     "workboard_assign": {
+      "optional": true
+    },
+    "workboard_report": {
       "optional": true
     }
   },
