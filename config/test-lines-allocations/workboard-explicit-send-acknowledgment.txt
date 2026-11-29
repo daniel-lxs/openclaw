@@ -1,0 +1,2 @@
+15
+# Protect exact explicit-send and silent-recipient handling while preserving pending linked results.

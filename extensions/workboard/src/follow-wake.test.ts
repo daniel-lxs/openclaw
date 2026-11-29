@@ -283,9 +283,12 @@ it.each([
   },
 );
 
-it.each([false, true])(
-  "completes its own card when optional linked-result lookup fails=%s",
-  async (failRead) => {
+it.each(["visible", "lookup failure", "silent worker report", "failed worker report"] as const)(
+  "preserves linked result recovery across a coordinator completion with %s",
+  async (scenario) => {
+    const failRead = scenario === "lookup failure";
+    const silentReport = scenario === "silent worker report";
+    const failedReport = scenario === "failed worker report";
     let i = 0;
     const { store, tool, onAgentEvent, followUps, sessions, wakes } = await setup(async () => {
       const worker = { sessionKey: `agent:worker:related-${++i}`, sessionId: `worker-${i}` };
@@ -322,7 +325,12 @@ it.each([false, true])(
         await tool(actor, "workboard_move").execute("close", { id: card.id, status: "blocked" });
       }
     }
-    const caller = { ...coordinator, runId: "integrated-visible-final" };
+    const caller = { ...coordinator, runId: "integration-handoff" };
+    if (silentReport || failedReport) {
+      await followUps.observePeerSend("close-2", "followup", {
+        details: { status: "accepted", sessionKey: caller.sessionKey, runId: caller.runId },
+      });
+    }
     await tool(caller, "workboard_claim").execute("claim", { id: parent.id });
     const originalComplete = store.complete.bind(store);
     let committed = false;
@@ -375,15 +383,26 @@ it.each([false, true])(
       seq: 1,
       stream: "lifecycle",
       data: {
-        phase: "end",
+        phase: failedReport ? "error" : "end",
         executionSettled: true,
-        terminalReply: {
-          disposition: "visible",
-          text: "The integration passed. Independent QA could not launch its browser.",
-        },
+        terminalReply:
+          silentReport || failedReport
+            ? { disposition: "silent" }
+            : {
+                disposition: "visible",
+                text: "The integration passed. Independent QA could not launch its browser.",
+              },
       },
     });
-    if (!failRead) {
+    if (silentReport) {
+      await vi.waitFor(async () =>
+        expect((await store.get(unrelated.id))?.metadata?.automation?.follow?.result).toMatchObject(
+          {
+            heardSilently: true,
+          },
+        ),
+      );
+    } else if (!failRead && !failedReport) {
       await vi.waitFor(async () =>
         expect((await store.get(child.id))?.metadata?.automation?.follow?.result?.reported).toBe(
           true,
@@ -392,8 +411,8 @@ it.each([false, true])(
     }
     await followUps.sweep(Date.now() + 3 * MINUTE);
     expect(wakes()).toHaveLength(1);
-    expect(wakes()[0]?.[0]).toContain(unrelated.id);
-    expect(wakes()[0]?.[0].includes(child.id)).toBe(failRead);
+    expect(wakes()[0]?.[0].includes(unrelated.id)).toBe(!silentReport);
+    expect(wakes()[0]?.[0].includes(child.id)).toBe(failRead || silentReport || failedReport);
     followUps.service.stop();
   },
 );

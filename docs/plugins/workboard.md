@@ -559,8 +559,12 @@ notice.
 
 If the coordinator answers the worker’s terminal message with `NO_REPLY`,
 Workboard records that it heard that worker run’s result, even when the message
-waited behind another turn. Workboard omits that revision from subsequent
-automatic notices. The coordinator can still include it in a project handoff.
+waited behind another turn. A worker can also close one card and explicitly
+send its result to the following coordinator. Workboard matches the accepted
+send to the recipient run that finishes with `NO_REPLY`.
+Workboard omits that revision from subsequent automatic notices. The coordinator
+can still include it in a project handoff. Linked results returned by a
+completion tool require a visible handoff of their own.
 If transport fails to deliver a visible reply, the pending result can accompany
 the next independently due notice without starting another model turn on its own.
 

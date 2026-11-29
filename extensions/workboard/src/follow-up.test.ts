@@ -559,7 +559,7 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
           },
         },
       });
-      if (source === "silent-peer") {
+      if (source === "queued" || source === "silent-peer") {
         await vi.waitFor(async () =>
           expect((await store.get(card.id))?.metadata?.automation?.follow?.result).toMatchObject({
             workerRunId: source,
@@ -569,16 +569,12 @@ it("delivers an independent worker's closed card on run end and leaves a peer re
         expect((await store.get(card.id))?.metadata?.automation?.follow?.result?.reported).not.toBe(
           true,
         );
-      } else if (source !== "queued") {
+      } else {
         await vi.waitFor(async () =>
           expect((await store.get(card.id))?.metadata?.automation?.follow?.result?.reported).toBe(
             true,
           ),
         );
-      } else {
-        expect(
-          (await store.get(card.id))?.metadata?.automation?.follow?.result?.reported,
-        ).toBeUndefined();
       }
       expect(wakes()).toHaveLength(0);
     }

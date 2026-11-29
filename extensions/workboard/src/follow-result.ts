@@ -28,6 +28,10 @@ type Observation = {
   coordinator: string;
   sessionId: string;
 };
+type RunReports = {
+  cards: Map<string, Observation>;
+  workerSend?: Observation;
+};
 
 /** Follow bookkeeping and later reply-flow activity do not change what the worker reported. */
 export function closedWorkboardResult(card: WorkboardCard): string | undefined {
@@ -78,7 +82,7 @@ export function hasReportedWorkboardResult(card: WorkboardCard): boolean {
   return result?.reported === true && result.revision === closedWorkboardResult(card);
 }
 
-/** A native return acknowledged with silence needs no automatic notice, but remains
+/** A worker report acknowledged with silence needs no automatic notice, but remains
  * eligible for a later explicit, user-visible project completion handoff. */
 export function skipClosedWorkboardNotice(card: WorkboardCard): boolean {
   const result = card.metadata?.automation?.follow?.result;
@@ -90,7 +94,7 @@ export function skipClosedWorkboardNotice(card: WorkboardCard): boolean {
 export class WorkboardResultDelivery {
   private readonly closing = new Map<string, Map<string, ClosingCard>>();
   private readonly queuedWakes = new Map<string, { revision: string; cancel: () => boolean }>();
-  private readonly reports = new Map<string, Map<string, Observation>>();
+  private readonly reports = new Map<string, RunReports>();
 
   constructor(private readonly store: WorkboardStore) {}
 
@@ -163,8 +167,8 @@ export class WorkboardResultDelivery {
     }
     for (const [id, card] of cards) {
       if (card.followerKey === receipt.sessionKey) {
-        // The native handback has custody. Only its own delivered coordinator final
-        // discharges recovery; acceptance suppresses the immediate competing wake.
+        // The send has custody. Its acceptance suppresses the immediate competing wake;
+        // the recipient's own settlement decides whether it handled the result.
         card.reported = true;
         if (typeof receipt.runId === "string" && cards.size === 1) {
           const result = {
@@ -186,22 +190,25 @@ export class WorkboardResultDelivery {
             return;
           }
           if (receipt.status === "accepted") {
-            this.bindReport(receipt.runId, result);
+            this.bindReport("worker-send", receipt.runId, result);
           }
         }
       }
     }
   }
 
-  private bindReport(runId: string, result: Observation) {
-    const pending = this.reports.get(runId) ?? new Map<string, Observation>();
-    pending.set(result.id, result);
+  private bindReport(source: "worker-send" | "completion", runId: string, result: Observation) {
+    const pending: RunReports = this.reports.get(runId) ?? { cards: new Map() };
+    pending.cards.set(result.id, result);
+    if (source === "worker-send") {
+      pending.workerSend = result;
+    }
     this.reports.set(runId, pending);
   }
 
   hasPendingReport(cardId: string, revision: string): boolean {
     for (const group of this.reports.values()) {
-      if (group.get(cardId)?.revision === revision) {
+      if (group.cards.get(cardId)?.revision === revision) {
         return true;
       }
     }
@@ -264,7 +271,7 @@ export class WorkboardResultDelivery {
     }
     const results = members.map((m) => describeWorkboardResult(m.card, m.revision));
     for (const m of members) {
-      this.bindReport(caller.runId, {
+      this.bindReport("completion", caller.runId, {
         id: m.card.id,
         revision: m.revision,
         startedAt: m.follow.startedAt,
@@ -321,14 +328,16 @@ export class WorkboardResultDelivery {
       if (delivered && (seen || peer)) {
         await this.settleReports(event, seen, peer, true);
       } else if (
-        peer &&
+        (seen?.workerSend || peer) &&
         event.data.phase === "end" &&
         !event.data.aborted &&
+        delivery?.status !== "failed" &&
+        delivery?.status !== "partial_failed" &&
         asOptionalRecord(event.data.terminalReply)?.disposition === "silent"
       ) {
-        // A native terminal handback was adopted and deliberately answered with silence.
-        // It was heard by this coordinator; it was not reported to the person.
-        await this.settleReports(event, undefined, peer, false);
+        // The receiver deliberately finished a worker report in silence. Other
+        // results enumerated by a tool during that turn still need a visible handoff.
+        await this.settleReports(event, seen, peer, false);
       }
       const ready: WorkboardCard[] = [];
       for (const [id, closing] of closed ?? []) {
@@ -352,11 +361,14 @@ export class WorkboardResultDelivery {
 
   private async settleReports(
     event: AgentEvent,
-    seen: Map<string, Observation> | undefined,
+    seen: RunReports | undefined,
     peer: AgentEvent["peerResultSource"],
     visible: boolean,
   ) {
-    const observed = seen ?? new Map<string, Observation>();
+    const observed = visible && seen ? seen.cards : new Map<string, Observation>();
+    if (!visible && seen?.workerSend) {
+      observed.set(seen.workerSend.id, seen.workerSend);
+    }
     if (peer) {
       // A single native handback may name no card. Credit it only when the producing
       // run and its exact closed result identify one assignment.
