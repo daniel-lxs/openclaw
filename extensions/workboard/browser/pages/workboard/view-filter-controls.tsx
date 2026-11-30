@@ -5,7 +5,11 @@ import { SelectPicker } from "../../components/host-components.tsx";
 import { icons } from "../../components/icons.tsx";
 import { t } from "../../i18n/index.ts";
 import { createElementRefs } from "../../lib/element-refs.ts";
-import type { BoardColumnKey, CardBoardColumn } from "../../lib/workboard/card-columns.ts";
+import {
+  cardColumnKey,
+  type BoardColumnKey,
+  type CardBoardColumn,
+} from "../../lib/workboard/card-columns.ts";
 import type { WorkboardCard, WorkboardUiState } from "../../lib/workboard/types.ts";
 import { workboardPopoverRef } from "./view-popover.ts";
 import type { WorkboardSelectOption } from "./workboard-select.ts";
@@ -120,22 +124,12 @@ export function ActiveFilters(props: {
 type StatusFilterProps = {
   columns: readonly CardBoardColumn[];
   selected: ReadonlySet<BoardColumnKey>;
-  grouped: boolean;
-  toggle: (key?: BoardColumnKey) => void;
+  toggle: (key: BoardColumnKey) => void;
 };
 
 export function StatusTabs(props: StatusFilterProps) {
   return (
     <div class="workboard-status-tabs" role="group" aria-label={t("workboard.fieldStatus")}>
-      <Show when={!props.grouped}>
-        <button
-          type="button"
-          aria-pressed={!props.selected.size ? "true" : "false"}
-          onClick={() => props.toggle()}
-        >
-          {t("workboard.allStatuses")}
-        </button>
-      </Show>
       <For each={props.columns} keyed={(column) => column.key}>
         {(column) => (
           <button
@@ -154,13 +148,12 @@ export function StatusTabs(props: StatusFilterProps) {
 export function MobileStatusPicker(
   props: StatusFilterProps & {
     cards: readonly WorkboardCard[] | null;
-    keyFor: (card: WorkboardCard) => BoardColumnKey;
   },
 ) {
   const counts = createMemo(() => {
     const result = new Map<BoardColumnKey, number>();
     for (const card of props.cards ?? []) {
-      const key = props.keyFor(card);
+      const key = cardColumnKey(card);
       result.set(key, (result.get(key) ?? 0) + 1);
     }
     return result;
@@ -198,37 +191,22 @@ export function MobileStatusPicker(
         aria-label={t("workboard.fieldStatus")}
         ref={workboardPopoverRef("start")}
       >
-        <For
-          each={props.grouped ? props.columns : [undefined, ...props.columns]}
-          keyed={(column) => column?.key}
-        >
+        <For each={props.columns} keyed={(column) => column.key}>
           {(column) => (
             <button
               class="workboard-status-option"
               type="button"
-              aria-pressed={
-                (column() ? props.selected.has(column()!.key) : !props.selected.size)
-                  ? "true"
-                  : "false"
-              }
-              onClick={() => props.toggle(column()?.key)}
+              aria-pressed={props.selected.has(column().key) ? "true" : "false"}
+              onClick={() => props.toggle(column().key)}
             >
               <span class="workboard-status-option__icon" aria-hidden="true">
-                {column() ? (
-                  <span
-                    class={["workboard-status-dot", `workboard-status-dot--${column()!.key}`]}
-                  />
-                ) : (
-                  icons.kanban
-                )}
+                <span class={["workboard-status-dot", `workboard-status-dot--${column().key}`]} />
               </span>
-              <span>{column() ? t(column()!.labelKey) : t("workboard.allWork")}</span>
+              <span>{t(column().labelKey)}</span>
               <Show when={props.cards}>
-                {(cards) => (
-                  <span class="workboard-mobile-status__count">
-                    {column() ? (counts().get(column()!.key) ?? 0) : cards().length}
-                  </span>
-                )}
+                <span class="workboard-mobile-status__count">
+                  {counts().get(column().key) ?? 0}
+                </span>
               </Show>
               <span class="workboard-status-option__check" aria-hidden="true">
                 {icons.check}

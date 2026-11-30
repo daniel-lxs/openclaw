@@ -6,7 +6,7 @@ import {
   matchesBoardFilter,
   WORKBOARD_ALL_BOARDS_FILTER,
 } from "../lib/workboard/board-filter.ts";
-import { statusColumn } from "../lib/workboard/card-columns.ts";
+import { CARD_BOARD_COLUMNS } from "../lib/workboard/card-columns.ts";
 import { groupWorkboardCards } from "../lib/workboard/derived.ts";
 import { WORKBOARD_STATUSES } from "../lib/workboard/types.ts";
 import { agentDisplayName } from "../pages/workboard/agent-filter.ts";
@@ -268,9 +268,7 @@ export function WorkboardBoardWidget(props: WidgetProps) {
     void props.revision;
     return props.model.boardCards.filter((card) => matchesBoardFilter(card, filter()));
   });
-  const byStatus = createMemo(() =>
-    groupWorkboardCards(cards(), props.model.statuses, (card) => card.status),
-  );
+  const byColumn = createMemo(() => groupWorkboardCards(cards()));
   const workboard: WorkboardProps = {
     get host() {
       return props.model.workboardStateHost;
@@ -303,12 +301,12 @@ export function WorkboardBoardWidget(props: WidgetProps) {
         </header>
         <WidgetPagination {...props} />
         <div class="workboard-board workboard-board--compact workboard-widget-board__columns">
-          <For each={props.model.statuses} keyed={(status) => status}>
-            {(status) => (
+          <For each={CARD_BOARD_COLUMNS} keyed={(column) => column.key}>
+            {(column) => (
               <WorkboardColumn
                 workboard={workboard}
-                column={statusColumn(status())}
-                cards={byStatus().get(status()) ?? []}
+                column={column()}
+                cards={byColumn().get(column().key) ?? []}
                 unfilteredCards={cards()}
                 options={{ surface: "widget", boardFilter: filter() }}
               />

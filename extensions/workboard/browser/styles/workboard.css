@@ -1731,7 +1731,7 @@ button.workboard-heading__scope-name:hover {
 
 /* Fit the five groups across a desktop board; retain horizontal scrolling on smaller screens. */
 @media (min-width: 900px) {
-  .workboard-board--all-boards:not(.workboard-board--list)
+  .workboard-board--card-columns:not(.workboard-board--list)
     .workboard-column:not(.workboard-column--collapsed) {
     flex: 1 0 12rem;
     min-width: 12rem;

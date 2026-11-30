@@ -7,9 +7,8 @@ import { t } from "../../i18n/index.ts";
 import { listSelectableAgents } from "../../lib/agents/display.ts";
 import { createElementRefs } from "../../lib/element-refs.ts";
 import {
-  ALL_BOARDS_COLUMNS,
-  allBoardsColumnKey,
-  statusColumn,
+  CARD_BOARD_COLUMNS,
+  cardColumnKey,
   type BoardColumnKey,
 } from "../../lib/workboard/card-columns.ts";
 import {
@@ -99,9 +98,7 @@ export function WorkboardView(
     );
     // A deleted board keeps its route filter instead of exposing every board.
     const activeBoardFilter = current.boardFilter;
-    const grouped = activeBoardFilter === WORKBOARD_ALL_BOARDS_FILTER;
-    const columns = grouped ? ALL_BOARDS_COLUMNS : current.statuses.map(statusColumn);
-    const keyFor = grouped ? allBoardsColumnKey : (card: WorkboardCard) => card.status;
+    const columns = CARD_BOARD_COLUMNS;
     const selectedKeys = new Set(
       columns.map((column) => column.key).filter((key) => current.statusFilter.has(key)),
     );
@@ -118,14 +115,9 @@ export function WorkboardView(
       const sessions = props.sessions;
       const { priorityFilter, attentionFilter, donePeriod } = current;
       return scopedCards.filter((card) => {
-        if (
-          grouped &&
-          ignore !== "workflow" &&
-          workflowFilter.size &&
-          !workflowFilter.has(card.status)
-        )
+        if (ignore !== "workflow" && workflowFilter.size && !workflowFilter.has(card.status))
           return false;
-        if (ignore !== "status" && selectedKeys.size && !selectedKeys.has(keyFor(card))) {
+        if (ignore !== "status" && selectedKeys.size && !selectedKeys.has(cardColumnKey(card))) {
           return false;
         }
         if (ignore !== "priority" && priorityFilter.size && !priorityFilter.has(card.priority)) {
@@ -149,16 +141,7 @@ export function WorkboardView(
     const filtered = cardsForFilters();
     const visibleError = workboardErrorMessage(current, props.pageError);
     const selectedCards = current.cards.filter((card) => current.selectedCardIds.has(card.id));
-    const byColumn = groupWorkboardCards(
-      filtered,
-      columns.map((column) => column.key),
-      keyFor,
-    );
-    if (grouped) {
-      // Native statuses have independent position sequences. Interleave them by persisted position.
-      for (const cards of byColumn.values())
-        cards.sort((a, b) => a.position - b.position || a.createdAt - b.createdAt);
-    }
+    const byColumn = groupWorkboardCards(filtered);
     const visibleColumns = columns.filter(
       (column) =>
         (!selectedKeys.size || selectedKeys.has(column.key)) &&
@@ -192,9 +175,8 @@ export function WorkboardView(
     }));
     const activeFilters: ActiveFilter[] = [];
     const workflowCounts = new Map<string, number>();
-    if (grouped) {
-      for (const card of cardsForFilters("workflow"))
-        workflowCounts.set(card.status, (workflowCounts.get(card.status) ?? 0) + 1);
+    for (const card of cardsForFilters("workflow")) {
+      workflowCounts.set(card.status, (workflowCounts.get(card.status) ?? 0) + 1);
     }
     const workflowOptions = current.statuses
       .filter((status) => workflowCounts.has(status) || workflowFilter.has(status))
@@ -203,7 +185,7 @@ export function WorkboardView(
         label: t(`workboard.status.${status}`),
         count: workflowCounts.get(status) ?? 0,
       }));
-    if (grouped && workflowFilter.size) {
+    if (workflowFilter.size) {
       activeFilters.push({
         id: "workflow-status",
         label: multiFilterLabel(t("workboard.workflowStatus"), workflowFilter, workflowOptions),
@@ -317,8 +299,6 @@ export function WorkboardView(
       visibleError,
       selectedCards,
       columns,
-      keyFor,
-      grouped,
       selectedKeys,
       byColumn,
       visibleColumns,
@@ -351,23 +331,17 @@ export function WorkboardView(
         Boolean(getVisibleDetailCard(current)),
     };
   });
-  const toggleColumn = (key?: BoardColumnKey) => {
+  const toggleColumn = (key: BoardColumnKey) => {
     const selected = state().statusFilter;
-    if (!key) {
-      for (const column of view().columns) selected.delete(column.key);
-    } else if (selected.has(key)) {
-      selected.delete(key);
-    } else {
-      selected.add(key);
-    }
+    if (selected.has(key)) selected.delete(key);
+    else selected.add(key);
     props.onRequestUpdate?.();
   };
   const clearFilters = () => {
     const current = state();
     current.query = "";
     current.searchOpen = false;
-    for (const column of view().columns) current.statusFilter.delete(column.key);
-    if (view().grouped) for (const status of current.statuses) current.statusFilter.delete(status);
+    current.statusFilter.clear();
     current.priorityFilter.clear();
     current.attentionFilter.clear();
     current.donePeriod = "all";
@@ -380,7 +354,7 @@ export function WorkboardView(
       workboard={props}
       cards={view().filtered}
       archiveFocusTarget={(card) => {
-        const peers = view().byColumn.get(view().keyFor(card)) ?? [];
+        const peers = view().byColumn.get(cardColumnKey(card)) ?? [];
         const index = peers.findIndex((peer) => peer.id === card.id);
         const neighbor = peers[index + 1] ?? peers[index - 1];
         return (neighbor && cardRefs.get(neighbor.id)) ?? filterTrigger;
@@ -487,16 +461,13 @@ export function WorkboardView(
                     <StatusTabs
                       columns={view().columns}
                       selected={view().selectedKeys}
-                      grouped={view().grouped}
                       toggle={toggleColumn}
                     />
                     <MobileStatusPicker
                       columns={view().columns}
                       selected={view().selectedKeys}
-                      grouped={view().grouped}
                       toggle={toggleColumn}
                       cards={view().statusCards}
-                      keyFor={view().keyFor}
                     />
                   </div>
                 </div>
@@ -571,12 +542,7 @@ export function WorkboardView(
                         onChange={props.onRequestUpdate}
                       />
                     </div>
-                    <Show
-                      when={
-                        view().grouped &&
-                        (view().workflowOptions.length > 1 || view().workflowFiltered)
-                      }
-                    >
+                    <Show when={view().workflowOptions.length > 1 || view().workflowFiltered}>
                       <MultiFilter
                         label={t("workboard.workflowStatus")}
                         values={state().statusFilter}
@@ -681,7 +647,6 @@ export function WorkboardView(
                 <WorkboardColumns
                   workboard={props}
                   columns={view().visibleColumns}
-                  grouped={view().grouped}
                   unfilteredCards={view().unfilteredCards}
                   byColumn={view().byColumn}
                   cardRefs={cardRefs}

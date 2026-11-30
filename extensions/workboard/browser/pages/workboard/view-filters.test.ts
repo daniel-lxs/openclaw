@@ -20,6 +20,49 @@ import {
 } from "./view.test-support.ts";
 
 describe("WorkboardView", () => {
+  it.each(["__all__", "default"])(
+    "shows cross-agent decisions and blocked cards under Needs my attention in %s",
+    async (boardFilter) => {
+      const { state, host, container, renderView } = createWorkboardView();
+      const by = { agentId: "main", sessionKey: "agent:main:main" };
+      const ask = { id: "question", kind: "question" as const, text: "Which version?", at: 1 };
+      const cards = [
+        createWorkboardCard({
+          id: "choice",
+          agentId: "worker",
+          status: "blocked",
+          metadata: { automation: { report: { by, asks: [ask] } } },
+        }),
+        createWorkboardCard({ id: "blocked", agentId: "worker", status: "blocked" }),
+        createWorkboardCard({
+          id: "approval",
+          agentId: "worker",
+          status: "done",
+          metadata: { automation: { report: { by, asks: [ask] } } },
+        }),
+        createWorkboardCard({ id: "unrelated", agentId: "worker", status: "running" }),
+      ];
+      const client = createWorkboardTestClient(async () => ({ cards }));
+      await loadWorkboard({ host, client, force: true });
+      state.boardFilter = boardFilter;
+      renderView({ client, scopeAgentId: "main", defaultAgentId: "main", showAgentFilter: false });
+      const columns = [...container.querySelectorAll(".workboard-column")];
+      expect(columns.map((col) => col.querySelector("h2")?.textContent)).toEqual([
+        "Parked",
+        "Needs my attention",
+        "Working",
+        "Stalled",
+        "Done",
+      ]);
+      expect(
+        [...columns[1]!.querySelectorAll("[data-card-id]")]
+          .map((row) => row.getAttribute("data-card-id"))
+          .sort(),
+      ).toEqual(["approval", "blocked", "choice"]);
+      expect(container.querySelector('[data-card-id="unrelated"]')).toBeNull();
+    },
+  );
+
   it("shows every card in its orchestrator column on All boards and filters those same columns", async () => {
     const { state, host, container, renderView } = createWorkboardView({ canWrite: true });
     const by = { agentId: "main", sessionKey: "agent:main:main" };
@@ -62,8 +105,8 @@ describe("WorkboardView", () => {
           row.getAttribute("data-card-id"),
         ),
       ),
-    ).toEqual([["later"], ["ask"], ["work"], ["blocked"], ["complete"]]);
-    expect(buttonByLabel(container, "New card in Needs my attention")).toBeNull();
+    ).toEqual([["later"], ["ask", "blocked"], ["work"], [], ["complete"]]);
+    expect(buttonByLabel(container, "New card in Stalled")).toBeNull();
     tabs()[1]!.click();
     renderView({ client });
     expect(headings()).toEqual(["Needs my attention"]);
@@ -151,29 +194,27 @@ describe("WorkboardView", () => {
       createWorkboardCard({ id: "done", title: "Done card", status: "done" }),
     ];
     renderView();
-    const selectStatus = (label: string) =>
-      textButton(
-        expectDefined(
-          container.querySelector<HTMLElement>('[role="dialog"][aria-label="Status"]'),
-          '[role="dialog"][aria-label="Status"]',
+    const workflow = (label: string) =>
+      expectDefined(
+        container.querySelector<HTMLInputElement>(
+          `[aria-label="Workflow status"] label[title="${label}"] input`,
         ),
-        label === "All" ? "All work" : label,
+        `workflow filter ${label}`,
       );
-    selectStatus("Ready").click();
+    workflow("Ready").click();
     renderView();
     expect(container.querySelector(".workboard-board")?.textContent).toContain("Ready card");
     expect(container.querySelector(".workboard-board")?.textContent).not.toContain("Blocked card");
-    selectStatus("Blocked").click();
+    workflow("Blocked").click();
     renderView();
     expect(state.statusFilter).toEqual(new Set(["ready", "blocked"]));
-    expect(selectStatus("Ready").getAttribute("aria-pressed")).toBe("true");
-    expect(selectStatus("Blocked").getAttribute("aria-pressed")).toBe("true");
-    expect(selectStatus("All").getAttribute("aria-pressed")).toBe("false");
+    expect(workflow("Ready").checked).toBe(true);
+    expect(workflow("Blocked").checked).toBe(true);
     expect(container.querySelector(".workboard-board")?.textContent).toContain("Blocked card");
     expect(container.querySelector(".workboard-board")?.textContent).not.toContain("Done card");
-    selectStatus("All").click();
+    workflow("Ready").click();
+    workflow("Blocked").click();
     renderView();
-    expect(selectStatus("All").getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".workboard-board")?.textContent).toContain("Done card");
   });
 

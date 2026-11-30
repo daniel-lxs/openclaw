@@ -11,7 +11,6 @@ import { boardScrollEdgesRef } from "./view-scroll-fade.ts";
 export function WorkboardColumns(props: {
   workboard: WorkboardProps;
   columns: CardBoardColumn[];
-  grouped: boolean;
   unfilteredCards: WorkboardCard[];
   byColumn: Map<BoardColumnKey, WorkboardCard[]>;
   cardRefs: ReturnType<typeof createElementRefs<HTMLElement>>;
@@ -29,12 +28,11 @@ export function WorkboardColumns(props: {
       <div
         ref={boardEdges}
         class={[
-          "workboard-board workboard-board--page",
+          "workboard-board workboard-board--page workboard-board--card-columns",
           `workboard-board--${state().layout}`,
           {
             "workboard-board--list": state().viewMode === "list",
             "workboard-board--single-column": props.columns.length === 1,
-            "workboard-board--all-boards": props.grouped,
           },
         ]}
       >

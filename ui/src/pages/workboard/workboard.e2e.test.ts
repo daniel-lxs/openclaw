@@ -127,7 +127,7 @@ suite.define(() => {
       const dispatch = "workboard.cards.dispatch";
       const create = "workboard.cards.create";
       const title = "Write the rollout checklist";
-      const status = outcome === "success" ? "todo" : "backlog";
+      const status = outcome === "success" ? "todo" : "blocked";
       const boards = [makeBoard("release", { name: "Release planning", total: 1, active: 1 })];
       const metadata = { automation: { boardId: "release" } };
       const cards = [card({ id: "copy", title: "Review release notes", metadata })];
@@ -140,7 +140,7 @@ suite.define(() => {
           },
         });
         await page.goto(suite.server.baseUrl + "workboard/release");
-        await cardInColumn(page, "Todo", "Review release notes").waitFor();
+        await cardInColumn(page, "summary-parked", "Review release notes").waitFor();
         await gateway.deferNext(dispatch);
         const start = button(page, "Start agents");
         await start.click();
@@ -149,7 +149,7 @@ suite.define(() => {
         await start.click({ force: true });
         const header = button(page, "New card");
         const column = page
-          .getByRole("button", { name: "New card in Backlog", exact: true })
+          .getByRole("button", { name: "New card in Needs my attention", exact: true })
           .first();
         expect(await header.isEnabled()).toBe(true);
         expect(await column.isEnabled()).toBe(true);
@@ -171,7 +171,11 @@ suite.define(() => {
         expect(await input.inputValue()).toBe(title);
         expect(await gateway.getRequests(create)).toHaveLength(0);
         await save.click();
-        await cardInColumn(page, status, title).waitFor();
+        await cardInColumn(
+          page,
+          outcome === "success" ? "summary-parked" : "summary-needs",
+          title,
+        ).waitFor();
         expect(await gateway.getRequests(create)).toMatchObject([
           { params: { boardId: "release", title, status } },
         ]);
@@ -333,42 +337,42 @@ suite.define(() => {
   });
 
   it("collapses empty stages into rails without squeezing active columns", async () => {
-    const reviewCard = card({ id: "review", status: "review", title: "Review work" });
+    const activeCard = card({ id: "active", status: "running", title: "Active work" });
     const doneCard = card({ id: "done", status: "done", title: "Completed work" });
     await withPage(async (page) => {
-      const gateway = await installWorkboard(page, [reviewCard, doneCard], {
+      const gateway = await installWorkboard(page, [activeCard, doneCard], {
         methodResponses: {
-          "workboard.cards.move": { card: { ...reviewCard, status: "ready" } },
+          "workboard.cards.move": { card: { ...activeCard, status: "todo" } },
         },
       });
       await page.setViewportSize({ height: 760, width: 1200 });
       await page.goto(`${suite.server.baseUrl}workboard/default`);
-      await page.locator(".workboard-column--review .workboard-card").waitFor();
+      await page.locator(".workboard-column--summary-working .workboard-card").waitFor();
 
-      const reviewColumn = statusColumn(page, "Review");
-      const reviewHeader = reviewColumn.locator(".workboard-column__header");
-      const collapseButton = reviewHeader.getByRole("button", { name: "Collapse Review column" });
+      const activeColumn = statusColumn(page, "summary-working");
+      const activeHeader = activeColumn.locator(".workboard-column__header");
+      const collapseButton = activeHeader.getByRole("button", { name: "Collapse Working column" });
       expect(await opacity(collapseButton)).toBe("0");
       for (const [action, expected] of [
         [() => collapseButton.focus(), "1"],
         [() => collapseButton.blur(), "0"],
-        [() => reviewHeader.hover(), "1"],
+        [() => activeHeader.hover(), "1"],
       ] as const) {
         await action();
         await expect.poll(() => opacity(collapseButton)).toBe(expected);
       }
 
       await chooseWorkboardDisplayOption(page, "Collapse empty");
-      const readyColumn = statusColumn(page, "ready");
-      await readyColumn.getByRole("button", { name: "Expand Ready column" }).waitFor();
-      const collapsedWidth = await width(readyColumn);
-      const reviewWidth = await width(reviewColumn);
+      const parkedColumn = statusColumn(page, "summary-parked");
+      await parkedColumn.getByRole("button", { name: "Expand Parked column" }).waitFor();
+      const collapsedWidth = await width(parkedColumn);
+      const activeWidth = await width(activeColumn);
       expect(collapsedWidth).toBeGreaterThanOrEqual(44);
       expect(collapsedWidth).toBeLessThanOrEqual(52);
-      expect(reviewWidth).toBeGreaterThanOrEqual(262);
+      expect(activeWidth).toBeGreaterThanOrEqual(262);
 
-      const readyRail = readyColumn.locator(".workboard-column__rail");
-      expect(await style(readyRail, "box-shadow")).toBe("none");
+      const parkedRail = parkedColumn.locator(".workboard-column__rail");
+      expect(await style(parkedRail, "box-shadow")).toBe("none");
 
       await page.emulateMedia({ reducedMotion: "reduce" });
       expect(
@@ -380,18 +384,18 @@ suite.define(() => {
       ).toEqual(["0s", "0s"]);
       await page.emulateMedia({ reducedMotion: "no-preference" });
 
-      await page.getByRole("button", { name: "Expand Ready column" }).click();
+      await page.getByRole("button", { name: "Expand Parked column" }).click();
       await expect
-        .poll(() => statusColumn(page, "ready").getAttribute("class"))
+        .poll(() => statusColumn(page, "summary-parked").getAttribute("class"))
         .not.toContain("workboard-column--collapsed");
-      const expandedWidth = await width(readyColumn);
+      const expandedWidth = await width(parkedColumn);
       expect(expandedWidth).toBeGreaterThanOrEqual(262);
-      await page.getByRole("button", { name: "Collapse Ready column" }).click();
+      await page.getByRole("button", { name: "Collapse Parked column" }).click();
 
       await closeWorkboardFilters(page);
       await page
         .locator(".workboard-status-tabs")
-        .getByRole("button", { name: "Review", exact: true })
+        .getByRole("button", { name: "Working", exact: true })
         .click();
       const singleColumnBoard = page.locator(
         ".workboard-board--page.workboard-board--single-column",
@@ -403,11 +407,11 @@ suite.define(() => {
           columnWidth: column.getBoundingClientRect().width,
         };
       });
-      expect(singleColumnGeometry.columnWidth).toBeCloseTo(reviewWidth, 0);
+      expect(singleColumnGeometry.columnWidth).toBeCloseTo(activeWidth, 0);
       expect(singleColumnGeometry.leftOffset).toBeCloseTo(0, 0);
       await page
         .locator(".workboard-status-tabs")
-        .getByRole("button", { name: "All", exact: true })
+        .getByRole("button", { name: "Working", exact: true })
         .click();
       await closeWorkboardFilters(page);
       // Clear the single-column view's retained scroll offset so both drag endpoints are visible.
@@ -416,33 +420,38 @@ suite.define(() => {
       await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBe(0);
 
       const moveCount = await requestCount(gateway, "workboard.cards.move");
-      const dragged = reviewColumn.locator(".workboard-card");
+      const dragged = activeColumn.locator(".workboard-card");
       await dragged.dispatchEvent("dragstart");
       await expect.poll(() => opacity(dragged)).toBe("0.45");
       await dragged.dispatchEvent("dragend");
-      await dragged.dragTo(readyRail);
+      await dragged.dragTo(parkedRail);
       const moveRequest = await gateway.waitForRequest("workboard.cards.move", {
         after: moveCount,
       });
-      expect(moveRequest.params).toMatchObject({ id: reviewCard.id, status: "ready" });
+      expect(moveRequest.params).toMatchObject({ id: activeCard.id, status: "todo" });
 
       await page.setViewportSize({ height: 760, width: 700 });
-      const backlogColumn = statusColumn(page, "backlog");
-      const backlogRail = backlogColumn.getByRole("button", { name: "Expand Backlog column" });
-      await backlogRail.scrollIntoViewIfNeeded();
-      await backlogRail.focus();
-      await page.keyboard.press("Enter");
-      const collapseBacklog = backlogColumn.getByRole("button", {
-        name: "Collapse Backlog column",
+      const attentionColumn = statusColumn(page, "summary-needs");
+      const attentionRail = attentionColumn.getByRole("button", {
+        name: "Expand Needs my attention column",
       });
-      await expect.poll(() => collapseBacklog.isVisible()).toBe(true);
+      await attentionRail.scrollIntoViewIfNeeded();
+      await attentionRail.focus();
+      await page.keyboard.press("Enter");
+      const collapseAttention = attentionColumn.getByRole("button", {
+        name: "Collapse Needs my attention column",
+      });
+      await expect.poll(() => collapseAttention.isVisible()).toBe(true);
       await expect
         .poll(() =>
-          backlogColumn.getByRole("button", { name: "New card in Backlog" }).last().isVisible(),
+          attentionColumn
+            .getByRole("button", { name: "New card in Needs my attention" })
+            .last()
+            .isVisible(),
         )
         .toBe(true);
-      await collapseBacklog.click();
-      await expect.poll(() => backlogRail.isVisible()).toBe(true);
+      await collapseAttention.click();
+      await expect.poll(() => attentionRail.isVisible()).toBe(true);
     });
   });
 

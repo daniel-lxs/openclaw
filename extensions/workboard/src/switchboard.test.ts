@@ -98,9 +98,15 @@ describe("Switchboard view", () => {
         "card:queued",
         "session:main:paused",
       ],
-      needs: ["card:decision", "card:blocked question", "session:main:ask", "question:q"],
+      needs: [
+        "card:decision",
+        "card:blocked question",
+        "card:failed",
+        "session:main:ask",
+        "question:q",
+      ],
       working: ["card:worker", "card:checking", "session:main:active"],
-      stalled: ["card:failed", "card:stale", "session:main:timed out"],
+      stalled: ["card:stale", "session:main:timed out"],
       done: ["card:reviewed", "card:finished", "session:main:shipped"],
     });
   });
@@ -179,7 +185,7 @@ describe("Switchboard view", () => {
     expect(await column()).toEqual(["working"]);
 
     await store.move(created.id, "blocked", undefined);
-    expect(await column()).toEqual(["stalled"]);
+    expect(await column()).toEqual(["needs"]);
 
     await store.move(created.id, "done", undefined);
     expect(await column()).toEqual(["done"]);
