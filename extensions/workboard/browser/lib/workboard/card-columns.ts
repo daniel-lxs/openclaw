@@ -2,7 +2,7 @@ import type { WorkboardCard, WorkboardStatus } from "@openclaw/workboard-contrac
 
 export const SWITCHBOARD_COLUMNS = ["parked", "needs", "working", "stalled", "done"] as const;
 export type SwitchboardColumn = (typeof SWITCHBOARD_COLUMNS)[number];
-export type BoardColumnKey = WorkboardStatus | `summary-${SwitchboardColumn}`;
+export type BoardColumnKey = `summary-${SwitchboardColumn}`;
 
 export type CardBoardColumn = {
   key: BoardColumnKey;
@@ -11,15 +11,19 @@ export type CardBoardColumn = {
   contains: (card: WorkboardCard) => boolean;
 };
 
+export function needsHumanAttention(card: WorkboardCard): boolean {
+  return card.status === "blocked" || Boolean(card.metadata?.automation?.report?.asks?.length);
+}
+
 export function switchboardColumnForCard(card: WorkboardCard): SwitchboardColumn {
   const automation = card.metadata?.automation;
-  if (automation?.report?.asks?.length) {
+  if (needsHumanAttention(card)) {
     return "needs";
   }
   if (card.status === "done") {
     return "done";
   }
-  if (card.status === "blocked" || (card.status === "running" && card.metadata?.stale)) {
+  if (card.status === "running" && card.metadata?.stale) {
     return "stalled";
   }
   // An approved merge, ship or post reopens the same card in review.
@@ -32,34 +36,25 @@ export function switchboardColumnForCard(card: WorkboardCard): SwitchboardColumn
   return card.execution?.status === "running" ? "working" : "parked";
 }
 
-export function allBoardsColumnKey(card: WorkboardCard): BoardColumnKey {
+export function cardColumnKey(card: WorkboardCard): BoardColumnKey {
   return `summary-${switchboardColumnForCard(card)}`;
 }
 
 const initialStatus: Record<SwitchboardColumn, WorkboardStatus | undefined> = {
   parked: "todo",
-  // A request can only come from a real orchestrator ask.
-  needs: undefined,
+  needs: "blocked",
   working: "running",
-  stalled: "blocked",
+  // A stalled run is observed, never manufactured by a drag or create action.
+  stalled: undefined,
   done: "done",
 };
 
-export const ALL_BOARDS_COLUMNS = SWITCHBOARD_COLUMNS.map((group): CardBoardColumn => ({
+export const CARD_BOARD_COLUMNS = SWITCHBOARD_COLUMNS.map((group): CardBoardColumn => ({
   key: `summary-${group}`,
   labelKey: `workboard.tasks.${group}`,
   createStatus: initialStatus[group],
   contains: (card) => switchboardColumnForCard(card) === group,
 }));
-
-export function statusColumn(status: WorkboardStatus): CardBoardColumn {
-  return {
-    key: status,
-    labelKey: `workboard.status.${status}`,
-    createStatus: status,
-    contains: (card) => card.status === status,
-  };
-}
 
 export function statusForColumnDrop(
   column: CardBoardColumn,

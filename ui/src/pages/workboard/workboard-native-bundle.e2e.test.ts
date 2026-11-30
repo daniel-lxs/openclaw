@@ -314,7 +314,7 @@ suite.define(() => {
           },
         });
         await page.goto(`${suite.server.baseUrl}workboard/ops`);
-        const column = page.locator(".workboard-column--todo");
+        const column = page.locator(".workboard-column--summary-parked");
         const viewport = column.locator(".workboard-column__cards");
         const windowCard = (id: string) =>
           column.locator(`.workboard-column__item[data-card-id="${id}"] .workboard-card`);

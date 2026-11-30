@@ -54,23 +54,26 @@ questions. **Open Cards board** takes you to the underlying board.
 
 - **Parked** lists cards waiting to start, including scheduled and ready cards,
   and sessions with a parked task.
-- **Needs my attention** lists open questions, sessions waiting for you, and cards
-  with a question or decision from the orchestrator. Open the orchestrator chat to
-  answer a question, or choose a reply the orchestrator offered on the card.
+- **Needs my attention** lists blocked cards, open questions, sessions waiting for you,
+  and cards with a decision from the orchestrator. Choose an offered reply or discuss
+  the question in the orchestrator chat.
 - **Working** lists work in progress, including work the orchestrator is checking
   or carrying out after your approval.
-- **Stalled** lists blocked cards, running cards whose worker has stopped reporting,
+- **Stalled** lists running cards whose worker has stopped reporting,
   and active tasks whose session run failed, timed out, or was interrupted. A card
   with a pending question for you appears in **Needs my attention**.
 - **Done** lists finished work. The orchestrator can offer a next step on a finished card.
 
-The **All boards** Cards page uses the same five columns for cards. Select a
+All Cards boards and the board widget use these five columns. Blocked cards and
+cards with an open request stay visible across the board’s agent scope, so a worker
+can hand a decision back to you. Select a
 column name above the board to filter it. Select it again to clear that filter.
 Use **Filters → Workflow status** to narrow a group to a particular step, such as Ready.
 Drag within a column to reorder cards while keeping their workflow status.
-A move to **Parked**, **Working**, **Stalled**, or **Done** uses Todo, Running,
-Blocked, or Done when that status places the card in the chosen column.
-**Needs my attention** holds cards with an open request. Choose an offered action or discuss the question with the orchestrator. The card editor and individual boards retain the full workflow statuses.
+A move to **Parked**, **Needs my attention**, **Working**, or **Done** uses Todo,
+Blocked, Running, or Done when that status places the card in the chosen column.
+Choose an offered action on the card or open the orchestrator chat. The card
+editor retains the full workflow statuses.
 
 Open an orchestrator card to read the result, inspect the checks and attachments,
 and find the files, branch, or pull request. **What’s next** shows any pending

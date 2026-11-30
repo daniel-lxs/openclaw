@@ -1,15 +1,18 @@
 import type { GatewaySessionRow } from "../../api/types.ts";
+import { CARD_BOARD_COLUMNS, cardColumnKey, type BoardColumnKey } from "./card-columns.ts";
 import { getWorkboardLifecycle } from "./lifecycle.ts";
 import type { WorkboardCard, WorkboardHealthKey } from "./types.ts";
 
-export function groupWorkboardCards<Key extends string>(
-  cards: readonly WorkboardCard[],
-  keys: readonly Key[],
-  columnFor: (card: WorkboardCard) => Key,
-) {
-  const groups = new Map<Key, WorkboardCard[]>(keys.map((key) => [key, []]));
+export function groupWorkboardCards(cards: readonly WorkboardCard[]) {
+  const groups = new Map<BoardColumnKey, WorkboardCard[]>(
+    CARD_BOARD_COLUMNS.map(({ key }) => [key, []]),
+  );
   for (const card of cards) {
-    groups.get(columnFor(card))?.push(card);
+    groups.get(cardColumnKey(card))!.push(card);
+  }
+  // Each workflow status has its own positions; interleave them in the combined column.
+  for (const group of groups.values()) {
+    group.sort((a, b) => a.position - b.position || a.createdAt - b.createdAt);
   }
   return groups;
 }

@@ -133,7 +133,7 @@ describe("WorkboardView", () => {
         view.state.selectedCardIds = new Set(["collapsed", "selected"]);
         view.renderView();
       }
-      current.state.collapsedStatuses.add("todo");
+      current.state.collapsedStatuses.add("summary-parked");
       current.renderView();
       const selected = expectDefined(
         current.container.querySelector<HTMLElement>(".workboard-card--selected"),

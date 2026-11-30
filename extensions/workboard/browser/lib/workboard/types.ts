@@ -85,7 +85,7 @@ export type WorkboardUiState = {
   query: string;
   searchOpen: boolean;
   priorityFilter: Set<WorkboardPriority>;
-  statusFilter: Set<BoardColumnKey>;
+  statusFilter: Set<BoardColumnKey | WorkboardStatus>;
   attentionFilter: Set<WorkboardHealthKey>;
   donePeriod: "all" | "week";
   agentFilter: string;
