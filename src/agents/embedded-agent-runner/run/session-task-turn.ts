@@ -17,9 +17,9 @@ import {
 } from "../../../config/sessions/session-task.js";
 import { stripInvisibleUnicode } from "../../../infra/unicode-visibility.js";
 import { emitSessionLifecycleEvent } from "../../../sessions/session-lifecycle-events.js";
-import type { ToolOutcomeObservation } from "../../agent-tools.before-tool-call.types.js";
 import type { RuntimeContextFragment } from "../../internal-runtime-context.js";
 import type { AgentRunSessionTarget } from "../../run-session-target.types.js";
+import type { ToolOutcomeObservation } from "../../tool-outcome-observation.js";
 import type { RunEmbeddedAgentParamsWithSessionFile } from "./internal-params.js";
 
 export const SESSION_TASK_WAKE_TEXT =

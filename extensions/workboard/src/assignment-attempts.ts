@@ -16,27 +16,6 @@ export type AssignmentRunObservation = {
   startedAt?: number;
 };
 
-export function assignmentLifecycleObservation(
-  runId: string,
-  sessionKey: string,
-  data: Record<string, unknown>,
-  ts: number,
-): AssignmentRunObservation | undefined {
-  if (data.phase === "start") {
-    return { runId, sessionKey, status: "running", at: ts };
-  }
-  if (data.executionSettled !== true || (data.phase !== "end" && data.phase !== "error")) {
-    return undefined;
-  }
-  return {
-    runId,
-    sessionKey,
-    at: typeof data.endedAt === "number" ? data.endedAt : ts,
-    startedAt: typeof data.startedAt === "number" ? data.startedAt : undefined,
-    status: data.aborted === true ? "stopped" : data.phase === "error" ? "failed" : "succeeded",
-  };
-}
-
 function executionForAttempt(
   card: WorkboardCard,
   attempt: WorkboardRunAttempt,
@@ -193,6 +172,7 @@ export function assignmentRunPatch(
       ...metadata,
       ...counters,
       ...(changeStatus ? { lifecycleStatusSourceUpdatedAt: at } : {}),
+      ...(changeStatus && target === "blocked" ? { claim: null } : {}),
     },
   };
 }

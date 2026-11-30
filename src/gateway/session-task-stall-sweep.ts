@@ -79,7 +79,7 @@ export async function sweepStalledSessionTasks(input: {
       (async () => {
         const expectedTarget = await captureSessionEventTargetForHost(agentId, sessionKey, {
           assertCaptureCurrent: assertCurrent,
-          requesterOwner: {},
+          serviceCaller: true,
           producerPolicy: { toolsAllow: ["progress_card"] },
         });
         assertCurrent();

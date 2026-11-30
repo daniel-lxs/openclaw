@@ -19,7 +19,7 @@ import {
   captureGatewayDeviceRevocation,
   invalidateGatewayDeviceRevocation,
 } from "./device-revocation.js";
-import { captureGatewayOperatorRunAuthority } from "./operator-run-authority.js";
+import { prepareGatewayOperatorRunAuthority } from "./operator-run-authority.js";
 import {
   createContext,
   createOperatorClient,
@@ -253,7 +253,7 @@ function exerciseIssuer(scopeName: string) {
           subscribe: () => () => {},
         },
       );
-      const issued = await captureGatewayOperatorRunAuthority({
+      const issued = await prepareGatewayOperatorRunAuthority({
         context,
         client,
         hasCurrentClientAuthority: device.isCurrent,

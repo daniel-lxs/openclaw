@@ -79,6 +79,19 @@ export function createPluginSystemRuntime(params: {
     postSessionNotice: (...args) => route(() => system.postSessionNotice(...args)),
     recordSessionTask: (...args) => route(() => system.recordSessionTask(...args)),
     runCommandWithTimeout: (...args) =>
-      runWithPluginScope(() => system.runCommandWithTimeout(...args)),
+      runWithPluginScope(() => {
+        const scope = getPluginRuntimeGatewayRequestScope();
+        return withPluginRuntimeGatewayRequestScope(
+          {
+            ...scope,
+            isWebchatConnect: scope?.isWebchatConnect ?? (() => false),
+            assertSystemOwnerCurrent: () => {
+              scope?.assertSystemOwnerCurrent?.();
+              assertRuntimeCurrent();
+            },
+          },
+          () => system.runCommandWithTimeout(...args),
+        );
+      }),
   } satisfies PluginRuntime["system"];
 }

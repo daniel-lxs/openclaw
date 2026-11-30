@@ -60,6 +60,7 @@ import {
 import { readCards } from "./store-read.js";
 import { resolveLifecycleStatusWrite, settleManualStatusTransition } from "./store-status-write.js";
 import { normalizeCappedStringList } from "./store-string-lists.js";
+import { normalizeWithoutVerifications, withStoredVerifications } from "./store-verification.js";
 
 export class WorkboardCoreStore extends WorkboardBoardStore {
   private lastNotificationSequence = 0;
@@ -203,6 +204,26 @@ export class WorkboardCoreStore extends WorkboardBoardStore {
   async get(id: string): Promise<WorkboardCard | undefined> {
     const entry = await this.store.lookup(id.trim());
     return entry?.card;
+  }
+
+  async requireCardByIdOrPrefix(id: string): Promise<WorkboardCard> {
+    const exact = await this.get(id);
+    if (exact) {
+      return exact;
+    }
+    const prefix = id.trim();
+    if (!prefix) {
+      throw new Error(`card not found: ${id}`);
+    }
+    const [match, other] = await this.store.findCardIdsByPrefix(prefix);
+    if (other !== undefined) {
+      throw new Error(`Ambiguous card id prefix: ${prefix} (at least 2 matches)`);
+    }
+    const card = match === undefined ? undefined : (await this.store.lookup(match))?.card;
+    if (!card) {
+      throw new Error(`card not found: ${id}`);
+    }
+    return card;
   }
 
   protected async requireCard(id: string): Promise<WorkboardCard> {
@@ -492,10 +513,7 @@ export class WorkboardCoreStore extends WorkboardBoardStore {
           ? existing.execution
           : syncExecutionSessionKey(existing.execution, sessionKey)
         : normalizeExecution(effectivePatch.execution);
-    let metadata = normalizeMetadata(effectivePatch.metadata, existing.metadata, {
-      ...options,
-      allowDependencyLinks: options.allowMetadataDependencyLinks !== false,
-    });
+    let metadata = normalizeWithoutVerifications(effectivePatch.metadata, existing, options);
     if (status !== existing.status && !hasFreshLifecycleStatusSource) {
       ({ execution, metadata } = settleManualStatusTransition({
         existing,
@@ -574,8 +592,9 @@ export class WorkboardCoreStore extends WorkboardBoardStore {
       next.runId = resumed.runId;
       next.execution = resumed;
     }
-    next.metadata = trimMetadataToBudget(
+    next.metadata = withStoredVerifications(
       syncExecutionAttemptMetadata(next.metadata ?? {}, next.execution, now),
+      existing,
       options,
     );
     next.events = appendEvent(
@@ -606,8 +625,7 @@ export class WorkboardCoreStore extends WorkboardBoardStore {
         next.id,
         nextEntry,
         expectedUpdatedAt,
-        options.ownerSlot.ownerId,
-        options.ownerSlot.now,
+        options.ownerSlot,
       );
       if (result === "owner_busy") {
         throw new Error(`Owner ${options.ownerSlot.ownerId} already has active Workboard work.`);

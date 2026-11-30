@@ -14,20 +14,26 @@ export const assignmentChecklistSqlite = extractSqliteTableSchema(
 // must preserve the previously installed eager DDL hash, including whitespace.
 const statements =
   /^(?:CREATE TABLE "session_progress_assignment_checklists" \([\s\S]*?^\);|ALTER TABLE "session_progress_assignment_checklists" [^\n]+;)\n{0,2}/gmu;
-const ddl = agentPostgresRuntime.sql.match(statements) ?? [];
+let checklistDdl: string[] | undefined;
+function getChecklistDdl(): string[] {
+  return (checklistDdl ??= agentPostgresRuntime.sql.match(statements) ?? []);
+}
 export const assignmentChecklistPostgres: PostgresSchemaFragment = {
   id: ASSIGNMENT_CHECKLIST_TABLE,
   tables: [ASSIGNMENT_CHECKLIST_TABLE],
   activation: "first-use",
   dependencies: [],
-  sql: ddl.join("\n"),
+  get sql() {
+    return getChecklistDdl().join("\n");
+  },
 };
-export const assignmentChecklistPreData = ddl
-  .filter((sql) => sql.startsWith("CREATE TABLE"))
-  .join("\n");
-export const assignmentChecklistPostData = ddl
-  .filter((sql) => sql.startsWith("ALTER TABLE"))
-  .join("\n");
+export function assignmentChecklistPortData() {
+  const ddl = getChecklistDdl();
+  return {
+    preData: ddl.filter((sql) => sql.startsWith("CREATE TABLE")).join("\n"),
+    postData: ddl.filter((sql) => sql.startsWith("ALTER TABLE")).join("\n"),
+  };
+}
 export function withoutAssignmentChecklistPostgres(sql: string): string {
   return sql.replace(statements, "");
 }

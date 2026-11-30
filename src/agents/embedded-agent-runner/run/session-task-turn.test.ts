@@ -7,7 +7,7 @@ import { createSessionCompoundWorkerFixture } from "../../../config/sessions/ses
 import { HOST_SESSION_TASK_RUN_ID } from "../../../config/sessions/session-task.js";
 import { withOpenClawTestState } from "../../../test-utils/openclaw-test-state.js";
 import { wrapToolWithBeforeToolCallHook } from "../../agent-tools.before-tool-call.js";
-import type { ToolOutcomeObservation } from "../../agent-tools.before-tool-call.types.js";
+import type { ToolOutcomeObservation } from "../../tool-outcome-observation.js";
 import {
   createToolSearchCatalogRef,
   createToolSearchTools,

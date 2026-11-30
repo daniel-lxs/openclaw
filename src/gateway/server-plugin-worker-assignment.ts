@@ -7,7 +7,6 @@ import { listAgentIds } from "../agents/agent-scope.js";
 import { isSubagentSessionFromEntry } from "../agents/subagents/spawn/subagent-depth-policy.js";
 import { resolveRequesterSpawnTargetPolicy } from "../agents/subagents/spawn/subagent-target-policy.js";
 import {
-  captureGatewayToolCallerAssertion,
   getGatewayToolCallerIdentity,
   resolveGatewayToolOperatorSelection,
 } from "../agents/tools/gateway-caller-context.js";
@@ -16,8 +15,8 @@ import {
   getInProcessGatewayToolContext,
 } from "../agents/tools/in-process-gateway.js";
 import { prepareSessionControlTarget } from "../agents/tools/sessions-control-authority.js";
-import { createOperatorToolSession } from "../agents/tools/sessions-create-tool.js";
-import { narrowSessionEventSettings } from "../auto-reply/reply/session-event-policy.js";
+import { maybeSpawnVisibleSession } from "../agents/tools/sessions-spawn-visible.js";
+import { narrowSessionEventSettings } from "../auto-reply/reply/session-event-policy-inheritance.js";
 import { captureSessionEntryCurrentCheckAsyncInternal } from "../config/sessions/session-entry-current-check.js";
 import {
   composeSessionSourceAssertion,
@@ -75,16 +74,16 @@ const workerPolicyFields = [
 
 const coordinatorPolicyFields = [...workerPolicyFields, "projectId"] as const;
 
-function assertIndependentSession(key: string, entry: SessionEntry | undefined) {
+function assertIndependentSession(key: string, entry: SessionEntry | undefined, managed = false) {
   if (
     !entry ||
     entry.archivedAt ||
     isSubagentSessionFromEntry(key, entry) ||
-    entry.createdVia === "spawn" ||
-    entry.inheritedToolPolicyVersion ||
+    (entry.createdVia === "spawn" && !(managed && entry.createdIndependently)) ||
+    (entry.inheritedToolPolicyVersion && !(managed && entry.createdIndependently)) ||
     entry.inheritedToolPolicySource ||
-    entry.inheritedToolAllow ||
-    entry.inheritedToolDeny ||
+    entry.inheritedToolAllow?.length ||
+    entry.inheritedToolDeny?.length ||
     entry.delegatedToolPolicy
   ) {
     throw new Error(
@@ -95,7 +94,7 @@ function assertIndependentSession(key: string, entry: SessionEntry | undefined) 
 
 function currentCoordinator() {
   const caller = getGatewayToolCallerIdentity();
-  const assertCurrent = captureGatewayToolCallerAssertion();
+  const assertCurrent = caller?.receiptAuthority;
   const instance = caller?.operationalRunInstance;
   if (
     !caller?.assertToolAllowed ||
@@ -128,7 +127,7 @@ async function stopWorkerAndWaitForSettlement(
   const oldWork = { agentId: target.agentId, scope: target.storePath, identities };
   const beforeStop = captureSessionControllerSettlement(oldWork);
   const abort = await withAssignmentStopSource(source, caller.assertCurrent, (guard) =>
-    bindAgentToolGatewayRequest({ revalidateOnCompletion: false })<{
+    bindAgentToolGatewayRequest()<{
       ok: boolean;
       status: string;
       warning?: string;
@@ -154,9 +153,7 @@ async function stopWorkerAndWaitForSettlement(
   afterStop();
   // Request Stop intentionally leaves explicitly independent services running. The
   // native session observer follows worker placement and lists active processes first.
-  const observed = await bindAgentToolGatewayRequest({
-    revalidateOnCompletion: false,
-  })<SessionsProcessesListResult>({
+  const observed = await bindAgentToolGatewayRequest()<SessionsProcessesListResult>({
     method: "sessions.processes.list",
     params: { key: worker.sessionKey },
     timeoutMs: null,
@@ -268,7 +265,7 @@ export async function createWorkboardWorkerAssignment({
     );
     const managedSource = coordinator.entry.worktree
       ? await (
-          await import("./session-worktree-preparation.js")
+          await import("./session-project-source.js")
         ).readOwnedSessionWorktreeSource(coordinatorKey, coordinator.entry.worktree.id)
       : undefined;
     if (managedSource && project) {
@@ -358,7 +355,7 @@ export async function createWorkboardWorkerAssignment({
         request.cwd ??
         (request.projectId && project?.project?.configuredRoot ? project.project.root : undefined);
       if (directRoot) {
-        const root = prepareSessionCreateFilesystemRoot({
+        const root = await prepareSessionCreateFilesystemRoot({
           cfg: config(),
           enforceSandboxContainment: true,
           sessionCwd: directRoot,
@@ -372,33 +369,59 @@ export async function createWorkboardWorkerAssignment({
       return request;
     };
     const create = async (request: SessionsCreateParams, assertCurrent: SessionSourceAssertion) => {
-      const session = await createOperatorToolSession(request, authority, {
-        agentId: coordinatorAgent,
-        sessionKey: coordinatorKey,
-        requesterOrigin: selected.requesterOrigin,
-        ...(request.projectId && project?.project
-          ? { expectedProjectRoot: project.project.root }
-          : {}),
-        assertCurrent,
+      const session = await maybeSpawnVisibleSession({
+        raw: { ...request, visible: true },
+        label: request.label ?? "",
+        task: "",
+        requestedAgentId: agentId,
+        runtime: "subagent",
+        sandbox: "inherit",
+        expectsCompletionMessage: false,
+        options: {
+          ...initial.caller.workerSpawnContext,
+          independent: true,
+          agentSessionKey: coordinatorKey,
+          requesterAgentIdOverride: coordinatorAgent,
+          expectedParentSessionId: coordinatorId,
+          assertActive: assertCurrent,
+          config: config(),
+          workerDestination: {
+            settings: {
+              permissionMode: request.permissionMode,
+              ...(request.toolOverrides ? { toolOverrides: request.toolOverrides } : {}),
+              idempotencyKey: request.idempotencyKey,
+            },
+            expectedProjectRoot: request.projectId ? project?.project?.root : undefined,
+          },
+        },
       });
-      if (session.runError) {
-        throw new Error(session.runError.message);
-      }
-      if (session.runStarted) {
-        throw new Error("Workboard assignment creation expected an idle worker.");
+      if (
+        session?.status !== "created" ||
+        !session.childSessionKey ||
+        !session.sessionId ||
+        session.runStarted ||
+        session.runError
+      ) {
+        throw new Error(
+          String(
+            session?.error ??
+              session?.runError ??
+              "Workboard assignment creation expected an idle worker.",
+          ),
+        );
       }
       if (
         request.worktree &&
         !(session.worktree?.id && session.worktree.path && session.worktree.branch)
       ) {
         throw new Error(
-          `Idle session ${session.key} did not receive its managed worktree. No brief was dispatched.`,
+          `Idle session ${session.childSessionKey} did not receive its managed worktree. No brief was dispatched.`,
         );
       }
       return {
-        sessionKey: session.key,
+        sessionKey: session.childSessionKey,
         sessionId: session.sessionId,
-        lifecycleRevision: session.entry.lifecycleRevision ?? null,
+        lifecycleRevision: session.lifecycleRevision ?? null,
         ...(session.worktree
           ? { worktree: { ...session.worktree, baseCommit: request.worktreeBaseRef } }
           : {}),
@@ -491,7 +514,7 @@ export async function createWorkboardWorkerAssignment({
           if (policy) {
             resources.defer(policy.release);
             const entry = policy.entry;
-            assertIndependentSession(old.sessionKey, entry);
+            assertIndependentSession(old.sessionKey, entry, true);
             if (
               !entry ||
               entry.sessionId !== old.sessionId ||

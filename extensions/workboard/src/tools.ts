@@ -1,4 +1,8 @@
-import { WORKBOARD_STATUSES, type WorkboardCard } from "@openclaw/workboard-contract";
+import {
+  WORKBOARD_STATUSES,
+  WORKBOARD_VERIFICATION_OUTCOMES,
+  type WorkboardCard,
+} from "@openclaw/workboard-contract";
 import { jsonResult, readStringParam } from "openclaw/plugin-sdk/core";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { resolveIntegerOption } from "openclaw/plugin-sdk/number-runtime";
@@ -204,6 +208,20 @@ const toolSchemas = {
       Type.Array(Type.String(), { description: "Cards created during this run." }),
     ),
   }),
+  verify: strictObject({
+    id: cardIdField(),
+    scope: Type.String({ description: "What you checked, and how." }),
+    outcome: Type.Union(
+      WORKBOARD_VERIFICATION_OUTCOMES.map((outcome) => Type.Literal(outcome)),
+      { description: "Your conclusion." },
+    ),
+    proofId: Type.Optional(Type.String({ description: "Worker proof record you checked." })),
+    artifactId: Type.Optional(Type.String({ description: "Artifact you checked." })),
+    runId: Type.Optional(Type.String({ description: "Run whose result you checked." })),
+    note: Type.Optional(Type.String({ description: "Short finding." })),
+    url: Type.Optional(Type.String({ description: "http(s) link to your check." })),
+    token: ScopedClaimTokenField,
+  }),
   attachment_add: strictObject({
     id: cardIdField(),
     fileName: Type.String({ description: "Attachment file name." }),
@@ -296,11 +314,13 @@ export function createWorkboardTools(params: {
   followUps?: WorkboardFollowUps;
   /** The caller's managed worktree, which its workspace directory does not include. */
   worktreeDir?: () => Promise<string | undefined>;
+  gateway?: Parameters<typeof createWorkboardOrchestrationTools>[0]["gateway"];
 }): AnyAgentTool[] {
   const { store, followUps } = params;
   const ownerId = contextOwner(params.context);
+  const runId = params.context?.runId;
   const { readScopedCardToolParams, scopedCardMutation, claimedCardMutation } =
-    createWorkboardCardMutations(store, ownerId);
+    createWorkboardCardMutations(store, ownerId, runId);
   const tools: AnyAgentTool[] = [
     {
       name: "workboard_list",
@@ -356,7 +376,13 @@ export function createWorkboardTools(params: {
         const childId = readStringParam(record, "childId", { required: true });
         const token = record.token as string | undefined;
         return jsonResult({
-          card: redactClaimToken(await store.linkCards(parentId, childId, { ownerId, token })),
+          card: redactClaimToken(
+            await store.linkCards(
+              (await store.requireCardByIdOrPrefix(parentId)).id,
+              (await store.requireCardByIdOrPrefix(childId)).id,
+              { ownerId, token },
+            ),
+          ),
         });
       },
     },
@@ -369,7 +395,9 @@ export function createWorkboardTools(params: {
       execute: async (_toolCallId, rawParams) => {
         const record = rawParams as Record<string, unknown>;
         const id = readStringParam(record, "id", { required: true });
-        const { card, workerContext } = await store.readWithWorkerContext(id);
+        const { card, workerContext } = await store.readWithWorkerContext(id, {
+          allowPrefix: true,
+        });
         return jsonResult({
           card: redactClaimToken(card),
           workerContext,
@@ -385,7 +413,8 @@ export function createWorkboardTools(params: {
       execute: async (_toolCallId, rawParams) => {
         const record = rawParams as Record<string, unknown>;
         const id = readStringParam(record, "id", { required: true });
-        const claimed = await store.claim(id, {
+        const card = await store.requireCardByIdOrPrefix(id);
+        const claimed = await store.claim(card.id, {
           ownerId,
           ttlSeconds: record.ttlSeconds,
         });
@@ -476,10 +505,17 @@ export function createWorkboardTools(params: {
       parameters: toolSchemas.report,
       execute: async (_toolCallId, rawParams) => {
         const record = asNonArrayRecord(rawParams);
-        const id = readStringParam(record, "id", { required: true });
+        const card = await store.requireCardByIdOrPrefix(
+          readStringParam(record, "id", { required: true }),
+        );
         return jsonResult({
           card: redactClaimToken(
-            await reportWorkboardCard({ store, id, input: record, caller: params.context }),
+            await reportWorkboardCard({
+              store,
+              id: card.id,
+              input: record,
+              caller: params.context,
+            }),
           ),
         });
       },
@@ -491,6 +527,14 @@ export function createWorkboardTools(params: {
         "Complete a claimed Workboard card with a structured summary, proof, artifacts, and created-card manifest.",
       parameters: toolSchemas.complete,
       execute: claimedCardMutation((id, record, scope) => store.complete(id, record, scope)),
+    },
+    {
+      name: "workboard_verify",
+      label: "Workboard Verify",
+      description:
+        "Record your check of a Workboard card's result: what you checked and what you concluded. Evidence only; it never changes the card's status.",
+      parameters: toolSchemas.verify,
+      execute: scopedCardMutation((id, record, scope) => store.verify(id, record, scope)),
     },
     {
       name: "workboard_attachment_add",
@@ -563,7 +607,7 @@ export function createWorkboardTools(params: {
         store.move(id, record.status, undefined, scope),
       ),
     },
-    ...createWorkboardOrchestrationTools({ store, ownerId }),
+    ...createWorkboardOrchestrationTools({ store, ownerId, runId, gateway: params.gateway }),
   ];
   if (followUps) {
     tools.push({
@@ -615,7 +659,6 @@ export function createWorkboardTools(params: {
       parameters: toolSchemas.follow,
       execute: async (_toolCallId, rawParams) => {
         const record = rawParams as Record<string, unknown>;
-        const id = readStringParam(record, "id", { required: true });
         const watchPath = readStringParam(record, "watchPath");
         const context = params.context;
         const caller = {
@@ -627,6 +670,9 @@ export function createWorkboardTools(params: {
             : (context?.fsPolicy?.root ?? context?.workspaceDir),
         };
         if (watchPath) {
+          const { id } = await store.requireCardByIdOrPrefix(
+            readStringParam(record, "id", { required: true }),
+          );
           const card = await followUps.watch(
             id,
             { path: watchPath, contains: (record.watchFor as string[] | undefined) ?? [] },
@@ -634,7 +680,7 @@ export function createWorkboardTools(params: {
           );
           return jsonResult({ card: redactClaimToken(card) });
         }
-        await readScopedCardToolParams(rawParams);
+        const { id } = await readScopedCardToolParams(rawParams);
         const workerSessionKey = readStringParam(record, "workerSessionKey", { required: true });
         const card = await followUps.follow(
           id,
@@ -664,7 +710,7 @@ export function createWorkboardTools(params: {
       store.runOperation(async () => {
         const result = await execute(...args);
         if (followUps && closing.has(tool.name)) {
-          const id = readStringParam(args[1] as Record<string, unknown>, "id");
+          const id = readStringParam(asRecord(asRecord(result.details).card), "id");
           if (id) {
             // The card change is committed; the sweep retries a follow-up that fails here.
             const card = await followUps.sync(id, params.context).catch(() => undefined);

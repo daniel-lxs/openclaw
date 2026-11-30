@@ -3,6 +3,7 @@ import type { Selectable } from "kysely";
 import type { ProgressCard, ProgressCardStep } from "../../packages/gateway-protocol/src/index.js";
 import { executeSqliteQueryTakeFirstSync, getNodeSqliteKysely } from "../infra/kysely-sync.js";
 import type { EngineConnection } from "../infra/sql-connection.js";
+import { withSqliteDatabaseWriteScope } from "../infra/sqlite-database-admission.js";
 import { runSqliteImmediateTransactionSync } from "../infra/sqlite-transaction.js";
 import { ensureAssignmentChecklistTable } from "../state/openclaw-agent-assignment-checklist-install.js";
 import type { DB as OpenClawAgentKyselyDatabase } from "../state/openclaw-agent-db.generated.js";
@@ -68,45 +69,48 @@ function clearProgressCardInTransaction(
       updated_at: Date.now(),
     }))
     .where("session_key", "=", sessionKey);
-  const cleared =
-    executeSqliteQueryTakeFirstSync(
-      db,
-      (expectedRevision === undefined
-        ? query
-        : query
-            .where("revision", "=", expectedRevision)
-            .where((eb) =>
-              eb.or([
-                eb("markdown", "is not", null),
-                eb("steps_json", "is not", null),
-                ...(hasChecklist
-                  ? [
-                      eb.exists(
-                        eb
-                          .selectFrom(CHECKLIST)
-                          .select("session_key")
-                          .where("session_key", "=", sessionKey)
-                          .where("dismissed", "=", 0)
-                          .where("steps_json", "!=", "[]"),
-                      ),
-                    ]
-                  : []),
-              ]),
-            )
-      ).returning(["revision", "created_at"]),
-    ) !== undefined;
-  if (cleared && hasChecklist) {
-    // Retain the dismissed execution signature. A later housekeeping write or restart
-    // cannot redisplay it; a genuine change in the assignment facts can.
-    executeSqliteQueryTakeFirstSync(
-      db,
-      kysely
-        .updateTable(CHECKLIST)
-        .set({ dismissed: 1, steps_json: "[]" })
-        .where("session_key", "=", sessionKey),
-    );
-  }
-  return cleared;
+  // Card payloads do not change session entries or transcripts, including during reset.
+  return withSqliteDatabaseWriteScope(db, [], () => {
+    const cleared =
+      executeSqliteQueryTakeFirstSync(
+        db,
+        (expectedRevision === undefined
+          ? query
+          : query
+              .where("revision", "=", expectedRevision)
+              .where((eb) =>
+                eb.or([
+                  eb("markdown", "is not", null),
+                  eb("steps_json", "is not", null),
+                  ...(hasChecklist
+                    ? [
+                        eb.exists(
+                          eb
+                            .selectFrom(CHECKLIST)
+                            .select("session_key")
+                            .where("session_key", "=", sessionKey)
+                            .where("dismissed", "=", 0)
+                            .where("steps_json", "!=", "[]"),
+                        ),
+                      ]
+                    : []),
+                ]),
+              )
+        ).returning(["revision", "created_at"]),
+      ) !== undefined;
+    if (cleared && hasChecklist) {
+      // Retain the dismissed execution signature. A later housekeeping write or restart
+      // cannot redisplay it; a genuine change in the assignment facts can.
+      executeSqliteQueryTakeFirstSync(
+        db,
+        kysely
+          .updateTable(CHECKLIST)
+          .set({ dismissed: 1, steps_json: "[]" })
+          .where("session_key", "=", sessionKey),
+      );
+    }
+    return cleared;
+  });
 }
 
 function rowToProgressCard(row: StoredProgressCardRow): ProgressCard | null {
@@ -227,35 +231,37 @@ export function writePreparedSessionProgressCard(
       ) {
         return { card: readSessionProgressCard(db, sessionKey), changed: false };
       }
-      const now = Date.now();
-      const row = executeSqliteQueryTakeFirstSync(
-        db,
-        kysely
-          .insertInto("session_progress_cards")
-          .values({ session_key: sessionKey, revision: 1, created_at: now, updated_at: now })
-          .onConflict((c) =>
-            c.column("session_key").doUpdateSet((eb) => ({
-              updated_at: now,
-              revision: eb("session_progress_cards.revision", "+", 1),
-            })),
-          )
-          .returningAll(),
-      );
-      const content = {
-        session_id: source.sessionId,
-        steps_json: json,
-        steps_hash: signature,
-        dismissed: 0,
-        source_updated_at: source.updatedAt,
-      };
-      executeSqliteQueryTakeFirstSync(
-        db,
-        kysely
-          .insertInto(CHECKLIST)
-          .values({ session_key: sessionKey, ...content })
-          .onConflict((c) => c.column("session_key").doUpdateSet(content)),
-      );
-      return { card: rowToProgressCard({ ...row!, assignment_steps: json }) };
+      return withSqliteDatabaseWriteScope(db, [], () => {
+        const now = Date.now();
+        const row = executeSqliteQueryTakeFirstSync(
+          db,
+          kysely
+            .insertInto("session_progress_cards")
+            .values({ session_key: sessionKey, revision: 1, created_at: now, updated_at: now })
+            .onConflict((c) =>
+              c.column("session_key").doUpdateSet((eb) => ({
+                updated_at: now,
+                revision: eb("session_progress_cards.revision", "+", 1),
+              })),
+            )
+            .returningAll(),
+        );
+        const content = {
+          session_id: source.sessionId,
+          steps_json: json,
+          steps_hash: signature,
+          dismissed: 0,
+          source_updated_at: source.updatedAt,
+        };
+        executeSqliteQueryTakeFirstSync(
+          db,
+          kysely
+            .insertInto(CHECKLIST)
+            .values({ session_key: sessionKey, ...content })
+            .onConflict((c) => c.column("session_key").doUpdateSet(content)),
+        );
+        return { card: rowToProgressCard({ ...row!, assignment_steps: json }) };
+      });
     }
     const { markdown, steps, stepsJson } = input;
     if (!markdown && !steps) {
@@ -268,27 +274,29 @@ export function writePreparedSessionProgressCard(
       return { cleared: true };
     }
     const now = Date.now();
-    const written = executeSqliteQueryTakeFirstSync(
-      db,
-      kysely
-        .insertInto("session_progress_cards")
-        .values({
-          session_key: sessionKey,
-          markdown: markdown ?? null,
-          steps_json: stepsJson,
-          revision: 1,
-          created_at: now,
-          updated_at: now,
-        })
-        .onConflict((conflict) =>
-          conflict.column("session_key").doUpdateSet((eb) => ({
+    const written = withSqliteDatabaseWriteScope(db, [], () =>
+      executeSqliteQueryTakeFirstSync(
+        db,
+        kysely
+          .insertInto("session_progress_cards")
+          .values({
+            session_key: sessionKey,
             markdown: markdown ?? null,
             steps_json: stepsJson,
-            revision: eb("session_progress_cards.revision", "+", 1),
+            revision: 1,
+            created_at: now,
             updated_at: now,
-          })),
-        )
-        .returning(["revision", "created_at"]),
+          })
+          .onConflict((conflict) =>
+            conflict.column("session_key").doUpdateSet((eb) => ({
+              markdown: markdown ?? null,
+              steps_json: stepsJson,
+              revision: eb("session_progress_cards.revision", "+", 1),
+              updated_at: now,
+            })),
+          )
+          .returning(["revision", "created_at"]),
+      ),
     );
     const projected = tableExists(db, CHECKLIST)
       ? executeSqliteQueryTakeFirstSync(

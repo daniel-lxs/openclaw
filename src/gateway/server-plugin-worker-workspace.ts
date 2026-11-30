@@ -165,7 +165,7 @@ export async function prepareWorkerAssignmentWorkspace(
     });
     assertCurrent();
     if (access.ok) {
-      const direct = prepareSessionCreateFilesystemRoot({
+      const direct = await prepareSessionCreateFilesystemRoot({
         cfg,
         enforceSandboxContainment: true,
         sessionCwd: access.value,

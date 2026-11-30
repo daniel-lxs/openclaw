@@ -416,8 +416,9 @@ it.each(["visible", "lookup failure", "silent worker report", "failed worker rep
       seq: 1,
       stream: "lifecycle",
       data: {
-        phase: failedReport ? "error" : "end",
+        phase: "end",
         executionSettled: true,
+        ...(failedReport && { timeoutPhase: "provider" }),
         terminalReply:
           silentReport || failedReport
             ? { disposition: "silent" }

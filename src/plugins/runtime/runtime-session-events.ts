@@ -1,20 +1,23 @@
 import type { SessionEventTarget as HostTarget } from "../../auto-reply/reply/session-event-contract.js";
-import {
-  captureSessionEventTargetForHost,
-  enqueueSessionEventForHost,
-} from "../../auto-reply/reply/session-event-handoff.js";
+import type { enqueueSessionEventForHost } from "../../auto-reply/reply/session-event-handoff.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { createLazyRuntimeNamedExport } from "../../shared/lazy-runtime.js";
 import type { DeliveryContext } from "../../utils/delivery-context.types.js";
 import { getPluginRuntimeGatewayRequestScope } from "./gateway-request-scope.js";
 import { captureWorkboardEventProducer } from "./workboard-event-authority.js";
 
 declare const capturedTarget: unique symbol;
-type SessionEventTarget = { readonly [capturedTarget]: true };
+export type SessionEventTarget = { readonly [capturedTarget]: true };
 
 // Source and built runtime copies redeem the same opaque handles.
 const targets = resolveGlobalSingleton(
   Symbol.for("openclaw.pluginSessionEventTargets"),
   () => new WeakMap<SessionEventTarget, HostTarget>(),
+);
+
+const loadCaptureSessionEventTarget = createLazyRuntimeNamedExport(
+  () => import("../../auto-reply/reply/session-event-target.js"),
+  "captureSessionEventTargetForHost",
 );
 
 /** Capture the original destination before asynchronous plugin work. */
@@ -26,10 +29,13 @@ export async function captureSessionEventTarget(
 ): Promise<SessionEventTarget> {
   const assertCurrent = getPluginRuntimeGatewayRequestScope()?.assertSystemOwnerCurrent;
   assertCurrent?.();
+  const captureSessionEventTargetForHost = await loadCaptureSessionEventTarget();
+  assertCurrent?.();
   const target = await captureSessionEventTargetForHost(agentId, sessionKey, {
     assertCurrent,
-    // An empty requester is a known non-owner, which also rules out the principal fallback.
-    ...(limit ? { requesterOwner: {}, producerPolicy: { toolsAllow: [...limit.toolsAllow] } } : {}),
+    ...(limit
+      ? { serviceCaller: true, producerPolicy: { toolsAllow: [...limit.toolsAllow] } }
+      : {}),
   });
   assertCurrent?.();
   // SAFETY: This mint registers the fresh handle in the private WeakMap; redemption rejects copies and validates the host-captured target.
@@ -39,7 +45,7 @@ export async function captureSessionEventTarget(
 }
 
 /** Admit a bounded internal follow-up through the destination's normal session queue. */
-export function enqueueSessionEvent(
+function enqueueSessionEvent(
   text: string,
   options: {
     agentId: string;
@@ -51,6 +57,7 @@ export function enqueueSessionEvent(
     /** Explicit fresh ingress may initialize an absent session after authorization. */
     createIfMissing?: true;
   },
+  enqueueForHost: typeof enqueueSessionEventForHost,
 ) {
   const scope = getPluginRuntimeGatewayRequestScope();
   const assertCurrent = scope?.assertSystemOwnerCurrent;
@@ -61,7 +68,7 @@ export function enqueueSessionEvent(
       "Session event target was not captured by this runtime; capture it before asynchronous work",
     );
   }
-  return enqueueSessionEventForHost(text, {
+  return enqueueForHost(text, {
     agentId: options.agentId,
     sessionKey: options.sessionKey,
     source: "plugin",
@@ -78,4 +85,10 @@ export function enqueueSessionEvent(
     createIfMissing: options.createIfMissing,
     ...(assertCurrent ? { assertCurrent } : {}),
   });
+}
+
+/** Keep synchronous receipt admission behind the host's existing native runtime loader. */
+export function createSessionEventEnqueuer(enqueueForHost: typeof enqueueSessionEventForHost) {
+  return (text: string, options: Parameters<typeof enqueueSessionEvent>[1]) =>
+    enqueueSessionEvent(text, options, enqueueForHost);
 }

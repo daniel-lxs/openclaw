@@ -1,12 +1,12 @@
 import { AsyncResource } from "node:async_hooks";
 import path from "node:path";
 import type { WorkboardCard, WorkboardFollow } from "@openclaw/workboard-contract";
+import { isAgentLifecycleYieldedWaiting } from "openclaw/plugin-sdk/agent-lifecycle";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { isPathInside, root as openRoot } from "openclaw/plugin-sdk/file-access-runtime";
 import { resolveGlobalSingleton } from "openclaw/plugin-sdk/global-singleton";
 import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
 import type { OpenClawPluginApi, OpenClawPluginService } from "../api.js";
-import { assignmentLifecycleObservation } from "./assignment-attempts.js";
 import { WorkboardAssignments, type WorkboardAssignmentInput } from "./assignments.js";
 import {
   closedWorkboardResult,
@@ -482,14 +482,16 @@ export function createWorkboardFollowUps(params: {
           state.progress.set(sessionKey, ts);
           return;
         }
-        if (stream === "lifecycle" && sessionKey) {
-          const observation = assignmentLifecycleObservation(runId, sessionKey, data, ts);
-          if (observation) {
-            observe(observation);
-          }
+        if (stream === "lifecycle" && data.phase === "start" && sessionKey) {
+          observe({ runId, sessionKey, status: "running", at: ts });
         }
-        // An attempt can fail before fallback. Only the outer run publishes execution settlement.
-        if (stream !== "lifecycle" || data.executionSettled !== true) {
+        // Result acknowledgements also need the delivery receipt and native peer identity,
+        // which the lifecycle service's metadata-only subscription does not carry.
+        if (
+          stream !== "lifecycle" ||
+          data.executionSettled !== true ||
+          isAgentLifecycleYieldedWaiting(data)
+        ) {
           return;
         }
         const work = owner.results.takeSettlement(event);

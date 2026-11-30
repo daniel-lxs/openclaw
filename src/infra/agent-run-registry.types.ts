@@ -8,18 +8,24 @@ import type { AgentRunDelegatedAuthority } from "./agent-run-authority.types.js"
 
 export type AgentRunModel = { provider: string; model: string };
 
+/** Best-effort notice after this run's restart marker commits, before its transport closes. */
+export type RestartResumeNotice = (signal: AbortSignal) => Promise<void>;
+
 export type AgentRunEventState = { seq: number; terminalPublication?: symbol };
 
 export type { AutomationResult } from "../../packages/gateway-protocol/src/schema/cron-automation-result.js";
 
 /** Per-run metadata used to stamp events and gate Control UI visibility. */
 export type AgentRunContext = {
+  onRestartResumeSaved?: RestartResumeNotice;
   /** Trusted refusal fact consumed only by this run's existing terminal mutation. */
   providerReviewTerminal?: import("../sessions/provider-review-terminal.js").ProviderReviewTerminalFact;
   /** Queued reply delivery, rather than runtime execution, owns chat completion. */
   completionSource?: "reply-dispatch";
   /** Retained background work cannot add automatic delivery to a private run. */
   sessionEventDelivery?: false;
+  /** Scheduling provenance retained by a completion, not a cron execution grant. */
+  sessionEventScheduledOrigin?: true;
   sessionKey?: string;
   /** The producing peer run behind this admitted native terminal handback. Descriptive only. */
   peerResultSource?: Readonly<{ sessionKey: string; runId: string }>;
@@ -35,6 +41,11 @@ export type AgentRunContext = {
   eventState?: AgentRunEventState;
   /** Model request numbering survives provider fallback within this registered run. */
   modelCallSequence?: { value: number };
+  /**
+   * Set when a candidate handed its settled, replay-unsafe turn to model fallback.
+   * Later candidates of this run continue the transcript instead of resubmitting input.
+   */
+  transcriptContinuation?: { unsettledTail: boolean };
   /** Accepted human input owns a reply even when the run began as an optional wake. */
   acceptedUserReply?: {
     operationalRunInstance: AgentRunDelegatedAuthority["operationalRunInstance"];

@@ -4,6 +4,8 @@ import path from "node:path";
 import { resolveStorePath, upsertSessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
 import { withStateDirEnv } from "openclaw/plugin-sdk/test-env";
 import { expect, it, vi } from "vitest";
+import { serviceContext } from "./lifecycle-sync-fixtures.test-support.js";
+import { createWorkboardLifecycleService } from "./lifecycle-sync.js";
 import { workboardCardMatchesLifecycleLink } from "./session-link.js";
 import { setup, MINUTE, coordinator, workerKey } from "./test/follow-ups.js";
 
@@ -23,17 +25,27 @@ it("tracks a queued retry and its stopped predecessor as distinct physical attem
     id,
     agentId: "worker",
   });
-  const publish = (runId: string, phase: string, at: number, terminal = false) =>
-    onAgentEvent.mock.calls.at(-1)![0]({
+  const lifecycle = createWorkboardLifecycleService({
+    store,
+    readSessions: async () => ({ sessions: [], complete: true }),
+  });
+  await lifecycle.start(serviceContext());
+  const publish = async (runId: string, phase: string, at: number, status?: string) => {
+    const event = {
       stream: "lifecycle",
       sessionKey: workerKey,
       runId,
       ts: at,
       seq: at,
-      data: { phase, ...(terminal && { executionSettled: true, aborted: phase === "error" }) },
-    });
+      data: { phase, ...(status && { executionSettled: true, status }) },
+    };
+    onAgentEvent.mock.calls.at(-1)![0](event);
+    if (phase === "end" || phase === "error") {
+      await lifecycle.onRunSettled(event);
+    }
+  };
   const at = Date.now();
-  publish("old-run", "start", at);
+  await publish("old-run", "start", at);
   await expect.poll(() => store.get(id)).toMatchObject({ status: "running", runId: "old-run" });
   const accepted = onAgentRunAccepted.mock.calls.at(-1)![0];
   accepted({ sessionKey: workerKey, runId: "new-run", acceptedAt: at + 1 });
@@ -47,8 +59,8 @@ it("tracks a queued retry and its stopped predecessor as distinct physical attem
   expect(
     (await store.get(id))?.events?.filter((event) => event.kind === "attempt_accepted"),
   ).toHaveLength(1);
-  publish("old-run", "error", at + 5, true);
-  publish("new-run", "start", at + 10);
+  await publish("old-run", "end", at + 5, "superseded");
+  await publish("new-run", "start", at + 10);
   await expect.poll(() => store.get(id)).toMatchObject({ status: "running", runId: "new-run" });
   await tool(coordinator, "workboard_move").execute("close", { id, status: "done" });
   await expect(store.get(id)).resolves.toMatchObject({
@@ -63,8 +75,8 @@ it("tracks a queued retry and its stopped predecessor as distinct physical attem
   await store.update(id, { metadata: { attempts: [] } });
   await followUps.service.stop?.({} as never);
   const restarted = start();
-  publish("new-run", "end", at + 20, true);
-  publish("old-run", "end", at + 3, true);
+  await publish("new-run", "end", at + 20, "ok");
+  await publish("old-run", "end", at + 3, "ok");
   await expect
     .poll(() => store.get(id))
     .toMatchObject({
@@ -77,6 +89,7 @@ it("tracks a queued retry and its stopped predecessor as distinct physical attem
         ],
       },
     });
+  lifecycle.stop();
   await restarted.service.stop?.({} as never);
 });
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { WorkboardCard } from "@openclaw/workboard-contract";
+import { resolveAgentRunLifecycleTerminalFacts } from "openclaw/plugin-sdk/agent-lifecycle";
 import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
 import { isSilentReplyText } from "openclaw/plugin-sdk/reply-runtime";
 import { isSubagentSessionKey } from "openclaw/plugin-sdk/routing";
@@ -317,9 +318,11 @@ export class WorkboardResultDelivery {
     return async () => {
       const delivery = asOptionalRecord(event.data.terminalDelivery);
       const visible = asOptionalRecord(event.data.terminalReply)?.disposition === "visible";
-      const delivered =
+      const succeeded =
         event.data.phase === "end" &&
-        !event.data.aborted &&
+        resolveAgentRunLifecycleTerminalFacts({ phase: "end", data: event.data }).status === "ok";
+      const delivered =
+        succeeded &&
         event.sessionKey &&
         ((delivery?.status === "sent" &&
           typeof delivery.resultCount === "number" &&
@@ -333,8 +336,7 @@ export class WorkboardResultDelivery {
         await this.settleReports(event, seen, peer, true);
       } else if (
         (seen?.workerSend || peer) &&
-        event.data.phase === "end" &&
-        !event.data.aborted &&
+        succeeded &&
         delivery?.status !== "failed" &&
         delivery?.status !== "partial_failed" &&
         asOptionalRecord(event.data.terminalReply)?.disposition === "silent"

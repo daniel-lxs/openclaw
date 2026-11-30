@@ -24,9 +24,12 @@ import { normalizeNotificationSubscription } from "./store-notification-subscrip
 import { WorkboardWorkflowStore } from "./store-workflow.js";
 
 export class WorkboardNotificationStore extends WorkboardWorkflowStore {
-  async recordAssignmentRun(observation: AssignmentRunObservation) {
-    await this.enqueueMutation(async () => {
-      const cards = await this.listSessionCards(observation.sessionKey);
+  async recordAssignmentRun(observation: AssignmentRunObservation, cardId?: string) {
+    return await this.enqueueMutation(async () => {
+      const cards = cardId
+        ? [await this.requireCard(cardId)]
+        : await this.listSessionCards(observation.sessionKey);
+      let updated = false;
       for (const card of cards) {
         const patch = assignmentRunPatch(card, observation);
         if (patch) {
@@ -44,8 +47,10 @@ export class WorkboardNotificationStore extends WorkboardWorkflowStore {
             },
             eventAt: observation.at,
           });
+          updated = true;
         }
       }
+      return updated;
     });
   }
 
