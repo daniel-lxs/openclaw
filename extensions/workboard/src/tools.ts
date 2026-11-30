@@ -12,7 +12,7 @@ import { Type } from "typebox";
 import { redactClaimToken } from "./card-redaction.js";
 import type { WorkboardFollowUps } from "./follow-up.js";
 import { isProofFilePath, readProofFile } from "./proof-image.js";
-import { reportSchema, reportWorkboardCard } from "./report.js";
+import { createWorkboardReportTool } from "./report.js";
 import { normalizeCappedStringList } from "./store-string-lists.js";
 import type { WorkboardStore } from "./store.js";
 import {
@@ -477,29 +477,7 @@ export function createWorkboardTools(params: {
         }
       },
     },
-    {
-      name: "workboard_report",
-      label: "Workboard Report",
-      description:
-        "Report a card to the person. Set line to the result and who acts next. Offer actions only when the person has something to do: each button has your label and exactly one reply (sent back to this session) or url (opened in the browser). Replace actions to update the choices, or send [] when none remain. Use ask for an outstanding question; withdraw it when answered. A link in proof is evidence. Offer a button explicitly for reviewing a draft, approving a change, or trying a result. Continue the same card when a reply arrives. Mark only proof or attachment ids you checked yourself as verified.",
-      parameters: reportSchema,
-      execute: async (_toolCallId, rawParams) => {
-        const record = asNonArrayRecord(rawParams);
-        const card = await store.requireCardByIdOrPrefix(
-          readStringParam(record, "id", { required: true }),
-        );
-        return jsonResult({
-          card: redactClaimToken(
-            await reportWorkboardCard({
-              store,
-              id: card.id,
-              input: record,
-              caller: params.context,
-            }),
-          ),
-        });
-      },
-    },
+    createWorkboardReportTool(store, params.context),
     {
       name: "workboard_complete",
       label: "Workboard Complete",

@@ -5,9 +5,11 @@ import type {
   WorkboardReport,
   WorkboardReportAction,
 } from "@openclaw/workboard-contract";
-import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
-import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
+import { jsonResult, readStringParam } from "openclaw/plugin-sdk/core";
+import type { AnyAgentTool, OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
+import { asNonArrayRecord, asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { Type } from "typebox";
+import { redactClaimToken } from "./card-redaction.js";
 import { oneLine } from "./follow-up-policy.js";
 import { cardSessionKey } from "./store-card-helpers.js";
 import { normalizeBoundedString } from "./store-normalizers.js";
@@ -36,7 +38,7 @@ const reportActionsSchema = Type.Array(
   },
 );
 
-export const reportSchema = strictObject({
+const reportSchema = strictObject({
   id: cardIdField(),
   line: Type.Optional(Type.String({ minLength: 1, maxLength: 240 })),
   actions: Type.Optional(reportActionsSchema),
@@ -214,4 +216,33 @@ export async function recordWorkboardAnswer(params: {
         : {};
     },
   );
+}
+
+export function createWorkboardReportTool(
+  store: WorkboardStore,
+  caller: OpenClawPluginToolContext | undefined,
+): AnyAgentTool {
+  return {
+    name: "workboard_report",
+    label: "Workboard Report",
+    description:
+      "Report a card to the person. Set line to the result and who acts next. Offer actions only when the person has something to do: each button has your label and exactly one reply (sent back to this session) or url (opened in the browser). Replace actions to update the choices, or send [] when none remain. Use ask for an outstanding question; withdraw it when answered. A link in proof is evidence. Offer a button explicitly for reviewing a draft, approving a change, or trying a result. Continue the same card when a reply arrives. Mark only proof or attachment ids you checked yourself as verified.",
+    parameters: reportSchema,
+    execute: async (_toolCallId, rawParams) => {
+      const record = asNonArrayRecord(rawParams);
+      const card = await store.requireCardByIdOrPrefix(
+        readStringParam(record, "id", { required: true }),
+      );
+      return jsonResult({
+        card: redactClaimToken(
+          await reportWorkboardCard({
+            store,
+            id: card.id,
+            input: record,
+            caller,
+          }),
+        ),
+      });
+    },
+  };
 }
