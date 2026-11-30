@@ -238,6 +238,7 @@ export const RecordOutput = Type.Object(
         Type.Object({
           record: Summary,
           text: Type.Optional(text(4000)),
+          literalStatementBody: Type.Optional(Type.Literal(true)),
           attribution: Type.Optional(text(1000)),
           assertionOrigin: Type.Optional(text(30)),
           relation: text(30),

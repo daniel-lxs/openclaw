@@ -132,6 +132,32 @@ it("finds the assistant's original words independently of the authored claim", a
   );
   const detail = await ui("record_detail", { id, includeEvidence: true });
   expect(detail.evidence[0]).toMatchObject({ verified: true, excerpt: `assistant: ${words}` });
+  const { path: evidencePath, sha256, start_line, end_line } = detail.evidence[0];
+  await tool("knowledge_annotate", {
+    requestId: randomUUID(),
+    id,
+    expectedRevision: detail.record.revision,
+    expectedHash: detail.record.hash,
+    reason: "Link the statements from the film discussion",
+    annotations: {
+      continuity: [
+        {
+          id: plain.items[0].id,
+          relation: "reaffirms",
+          basis: "Same film discussion",
+          evidence: [{ path: evidencePath, sha256, start_line, end_line }],
+        },
+      ],
+    },
+  });
+  const timeline = await tool("knowledge_timeline", { timeField: "recorded_at" });
+  const linked = await tool("knowledge_record", { id: plain.items[0].id, includeEvidence: true });
+  expect
+    .soft(timeline.items.find((row: { id: string }) => row.id === id)?.summary)
+    .toContain(words);
+  expect(linked.relatedStatements.find((row: { id: string }) => row.id === id)?.text).toContain(
+    words,
+  );
   const file = path.join(f.root, "private", detail.record.path);
   const saved = await readFile(file, "utf8");
   await writeFile(
@@ -144,6 +170,13 @@ it("finds the assistant's original words independently of the authored claim", a
     quotation: source,
     sourceText: words,
   });
+  const editedLinks = await tool("knowledge_record", {
+    id: plain.items[0].id,
+    includeEvidence: true,
+  });
+  expect(editedLinks.relatedStatements.find((row: { id: string }) => row.id === id)?.text).toBe(
+    "An editor says Braga.",
+  );
   const edited = await tool("knowledge_records", { kind: "claim", query: "Braga" });
   expect(edited.records.find((row: { id: string }) => row.id === id)?.text).toBe(
     "An editor says Braga.",

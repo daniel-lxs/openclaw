@@ -201,7 +201,7 @@ function leanRecord(
               relation: s.relation,
               incoming: s.incoming,
               basis: s.basis,
-              ...(s.text ? { text: stripComments(s.text) } : {}),
+              ...(s.text ? { text: s.literalStatementBody ? s.text : stripComments(s.text) } : {}),
               ...(s.source ? { source: ref(s.source) } : {}),
               ...(s.assertionOrigin && s.assertionOrigin !== "source"
                 ? { assertionOrigin: s.assertionOrigin }
@@ -343,7 +343,7 @@ const temporalRow = (r: Item["record"]): PageRowValue =>
 
 function leanItem(item: Item): Static<typeof LeanChronicleItem> {
   const r = item.record,
-    summary = stripComments(item.summary);
+    summary = item.literalStatementBody ? item.summary : stripComments(item.summary);
   return {
     date: item.date.slice(0, 10),
     id: r.id,

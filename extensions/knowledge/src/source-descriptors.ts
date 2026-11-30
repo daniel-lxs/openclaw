@@ -1,7 +1,16 @@
 import { createHash } from "node:crypto";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
-import { Evidence, publishedStatement, type Envelope, type PublishedStatement } from "./model.js";
+import { Evidence, PublishedStatement, type Envelope } from "./model.js";
+import { validSourceDate } from "./temporal.js";
+
+export function publishedStatement(value: unknown): PublishedStatement | undefined {
+  return value !== undefined &&
+    Check(PublishedStatement, value) &&
+    (!value.saidAt || validSourceDate(value.saidAt))
+    ? value
+    : undefined;
+}
 
 /** A line range in the same bytes and attribution identifies the passage across uploads. */
 export function statementPassageKey(

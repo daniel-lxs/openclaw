@@ -1,6 +1,5 @@
 import { Type, type Static, type TSchema } from "typebox";
 import { Check, Errors } from "typebox/value";
-import { validSourceDate } from "./temporal.js";
 
 export const text = (max = 200) => Type.String({ maxLength: max });
 export const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -44,13 +43,6 @@ export const PublishedStatement = Type.Object({
   passageKey: Type.String({ pattern: "^[a-f0-9]{64}$" }),
 });
 export type PublishedStatement = Static<typeof PublishedStatement>;
-export function publishedStatement(value: unknown): PublishedStatement | undefined {
-  return value !== undefined &&
-    Check(PublishedStatement, value) &&
-    (!value.saidAt || validSourceDate(value.saidAt))
-    ? value
-    : undefined;
-}
 export const strings = Type.Array(text(), { maxItems: 100 });
 export const Recall = Type.Object(
   {

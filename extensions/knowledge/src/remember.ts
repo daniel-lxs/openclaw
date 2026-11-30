@@ -1,6 +1,5 @@
 import { truncateUtf16Safe } from "openclaw/plugin-sdk/text-utility-runtime";
 import {
-  publishedStatement,
   statementBody,
   statementLabel,
   statementWords,
@@ -13,7 +12,11 @@ import type { ClaimInput } from "./mutation-contract.js";
 import type { RememberInput, RememberItem, RememberResult } from "./remember-contract.js";
 import { exactLookup } from "./retrieval.js";
 import { digest } from "./scan-primitives.js";
-import { statementCitation, statementPassageKey } from "./source-descriptors.js";
+import {
+  publishedStatement,
+  statementCitation,
+  statementPassageKey,
+} from "./source-descriptors.js";
 import { inferSubject, resolveHint } from "./subject-infer.js";
 import type { SampleVault } from "./vault.js";
 

@@ -284,6 +284,7 @@ export class KnowledgeStorage extends StorageConversations {
           data,
           this.retrievalBinding(access),
           input,
+          vault.literalStatementPreviews(),
           withdrawnIds(db, this.retrievalBinding(access)),
           day,
         ),

@@ -11,13 +11,7 @@ import { readEvidence } from "./evidence-read.js";
 import { REMEMBER_EXCERPT_MAX_BYTES } from "./limits.js";
 import { mergeDetail } from "./merge-view.js";
 import { linkTargets, mergeRedirects } from "./merge.js";
-import {
-  publishedStatement,
-  statementBody,
-  statementWords,
-  type Evidence,
-  type LoadedRecord,
-} from "./model.js";
+import { statementBody, statementWords, type Evidence, type LoadedRecord } from "./model.js";
 import { expandTypes } from "./ontology.js";
 import { documentLinkReader } from "./page-citations.js";
 import { queryFreshness } from "./query-freshness.js";
@@ -25,7 +19,7 @@ import { recordSummary as summary, sourceCount } from "./record-summary.js";
 import { withinBudget, compactSummary } from "./response-budget.js";
 import type { FullHit } from "./retrieval-contract.js";
 import { eligible } from "./retrieval.js";
-import { statementCitation } from "./source-descriptors.js";
+import { publishedStatement, statementCitation } from "./source-descriptors.js";
 import { temporalPredicate, type TimeFilter } from "./temporal-query.js";
 import { VaultScanner } from "./vault-scan.js";
 export { digest, type ScanResult, type ScanCache } from "./vault-scan.js";
@@ -83,11 +77,17 @@ export class SampleVault extends VaultScanner {
     }
   }
 
+  /** Verify only returned previews that could lose literal text in the agent projection. */
+  literalStatementPreviews(inspector = new EvidenceInspector(this.root)) {
+    return (record: LoadedRecord, preview: string) =>
+      preview.includes("<!--") && readStatement(record, inspector)?.matchesBody === true;
+  }
+
   claimCards() {
-    const inspector = new EvidenceInspector(this.root);
+    const isLiteral = this.literalStatementPreviews();
     return (record: LoadedRecord, records: LoadedRecord[] = []) => {
       const card = claimCard(record, records);
-      if (card.body.includes("<!--") && readStatement(record, inspector)?.matchesBody) {
+      if (isLiteral(record, card.body)) {
         card.literalStatementBody = true;
       }
       return card;
@@ -241,7 +241,12 @@ export class SampleVault extends VaultScanner {
       truncated: data.issues.length > 1000,
     };
   }
-  async detail(id: string, evidenceOffset = 0, evidenceLimit = 20) {
+  async detail(
+    id: string,
+    evidenceOffset = 0,
+    evidenceLimit = 20,
+    includeRelatedStatements = true,
+  ) {
     const data = await this.scan(),
       matches = data.records.filter((r) => r.id === id);
     if (matches.length !== 1) {
@@ -338,28 +343,31 @@ export class SampleVault extends VaultScanner {
     const sourceFiles = [...files.values()]
       .slice(0, 100)
       .map((file) => ({ evidence: inspect(file.evidence), citations: file.citations.size }));
-    const relatedStatements = current
+    const isLiteral = this.literalStatementPreviews(inspector);
+    const relatedStatements = (includeRelatedStatements ? current : [])
       .flatMap((other) => {
         const outgoing = (r.metadata.continuity ?? [])
           .filter((link) => link.id === other.id)
-          .map((link) => ({ link, incoming: false }));
+          .map((link) => ({ other, link, incoming: false }));
         const incoming = (other.metadata.continuity ?? [])
           .filter((link) => link.id === r.id)
-          .map((link) => ({ link, incoming: true }));
-        return [...outgoing, ...incoming].map(({ link, incoming: isIncoming }) => {
-          const source = current.find((record) => record.id === other.metadata.source_page);
-          return Object.assign(
-            { record: summary(other), text: truncateUtf16Safe(other.body, 4000) },
-            other.metadata.attribution ? { attribution: other.metadata.attribution } : {},
-            other.metadata.assertion_origin
-              ? { assertionOrigin: other.metadata.assertion_origin }
-              : {},
-            { relation: link.relation, basis: link.basis, incoming: isIncoming },
-            source ? { source: summary(source) } : {},
-          );
-        });
+          .map((link) => ({ other, link, incoming: true }));
+        return outgoing.concat(incoming);
       })
-      .slice(0, 100);
+      .slice(0, 100)
+      .map(({ other, link, incoming }) => {
+        const source = current.find((record) => record.id === other.metadata.source_page);
+        const text = truncateUtf16Safe(other.body, 4000);
+        return Object.assign(
+          { record: summary(other), text, relation: link.relation, basis: link.basis, incoming },
+          isLiteral(other, text) ? { literalStatementBody: true as const } : {},
+          other.metadata.attribution ? { attribution: other.metadata.attribution } : {},
+          other.metadata.assertion_origin
+            ? { assertionOrigin: other.metadata.assertion_origin }
+            : {},
+          source ? { source: summary(source) } : {},
+        );
+      });
     const readLinks = documentLinkReader(linkTargets(data.records, current), data);
     return {
       sourceFiles,

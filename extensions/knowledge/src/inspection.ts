@@ -203,7 +203,12 @@ export async function inspectRecord(vault: SampleVault, input: RecordInput): Pro
   const view = input.view ?? "content",
     offset = input.offset ?? 0,
     maxChars = input.maxChars ?? 12000;
-  const detail = await vault.detail(input.id, input.evidenceOffset ?? 0, input.evidenceLimit ?? 20),
+  const detail = await vault.detail(
+      input.id,
+      input.evidenceOffset ?? 0,
+      input.evidenceLimit ?? 20,
+      input.includeEvidence === true,
+    ),
     r = detail.record;
   const result: RecordOutput = {
     view,
