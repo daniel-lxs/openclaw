@@ -26,6 +26,17 @@ export const buildKnowledgeMemoryPrompt: Prompt = (params) => {
     tools.has("knowledge_ontology") &&
     (lookup || grep);
   const lines = ["## Knowledge Memory"];
+  // #208209: a workspace note can leave a fresh Knowledge reader without the claim.
+  if (tools.has("knowledge_remember")) {
+    lines.push(
+      "When the user tells you a durable fact without specifying where to save it, call knowledge_remember before replying, even without a save request. Put their supporting words in excerpt and attribute the claim to the speaker. A published receipt completes the save. Use Knowledge alone for automatic saves. Honor explicit requests to write to a workspace file such as MEMORY.md. Follow the privacy and retention rules below.",
+    );
+  }
+  if (grep) {
+    lines.push(
+      "For a question about a previously shared fact, start with knowledge_grep using the distinctive name or a few keywords from the question. Read the matching claim and answer from its evidence.",
+    );
+  }
   if (reads) {
     lines.push(
       "Knowledge is your durable memory of the user's world: entities (people, companies, projects, repositories, concepts and any other thing the active ontology can represent) and the facts, decisions, preferences and lessons about them.",
@@ -43,7 +54,7 @@ export const buildKnowledgeMemoryPrompt: Prompt = (params) => {
   // #208209: a fresh reader opened the attendance claim and missed the other speaker's city.
   if (grep && record) {
     lines.push(
-      'For questions about a saved dialogue, use knowledge_grep with the speaker and subject together (for example, "assistant cedar desk"). Check the speaker on the matching hits and open their record by ID with knowledge_record. If a result is from the other speaker, check the remaining hits. The record gives the original sourceText, quotation date, and revision hash.',
+      'For questions about a saved dialogue, use knowledge_grep with the speaker and subject together (for example, "assistant cedar desk"). Open matching records by ID with knowledge_record to check who spoke, including when a hit shows only its headline. If a record is from the other speaker, check the remaining hits. The record gives the original sourceText, quotation date, and revision hash.',
     );
   }
   if (lookup && grep) {
@@ -54,7 +65,7 @@ export const buildKnowledgeMemoryPrompt: Prompt = (params) => {
   // #208209: the reader sent a text query to the automatic-recall mutation.
   if (recall) {
     lines.push(
-      "Use knowledge_recall only when the owner explicitly asks for a standing preference or other context to be recalled automatically. It approves a short summary on a saved record ID. For text searches, use the search tools above.",
+      "knowledge_recall changes approval for automatic future reminders. Use it only when the owner explicitly requests automatic recall for an eligible record. Approve only a short summary and keep ingested source text out of approvals.",
     );
   }
   if ([...tools].some((t) => /^(lcm_|sessions_search$|sessions_history$)/.test(t))) {
@@ -63,7 +74,7 @@ export const buildKnowledgeMemoryPrompt: Prompt = (params) => {
   // #208209: saving only the user's attendance dropped the city named in the assistant's reply.
   if (tools.has("knowledge_remember")) {
     lines.push(
-      'When the user supplies a conversation to save, preserve the answers even when only the assistant gives them. Call knowledge_remember with the relevant turns in their original order. Example: knowledge_remember({"requestId":"a19d4e2b-39a6-4bad-88b1-f622b4ee6631","attribution":"desk delivery conversation","sourceDate":"2025-06-11","turns":[{"speaker":"user","text":"I ordered the cedar desk.","headline":"Cedar desk ordered"},{"speaker":"assistant","text":"It will be delivered to Malmö on June 14.","headline":"Cedar desk delivery in Malmö on June 14"}]}). Replace the example UUID with a fresh lowercase UUID for each save. Copy the speakers and their exact words, put the supplied conversation date in sourceDate, and include the specific answer in its headline. Exclude secrets and anything the user asked to leave out.',
+      'When the user supplies a conversation to save, preserve the answers even when only the assistant gives them. Call knowledge_remember with the relevant turns in their original order. Example: knowledge_remember({"requestId":"a19d4e2b-39a6-4bad-88b1-f622b4ee6631","attribution":"desk delivery conversation","sourceDate":"2025-06-11","turns":[{"speaker":"user","text":"I ordered the cedar desk.","headline":"Cedar desk ordered"},{"speaker":"assistant","text":"It will be delivered to Malmö on June 14.","headline":"Cedar desk delivery in Malmö on June 14"}]}). Replace the example UUID with a fresh lowercase UUID for each save. Copy the speakers and their exact words. Mark questions and other supporting turns contextOnly so only asserted facts become claims. Put the supplied conversation date in sourceDate and include the specific answer in its headline. Exclude secrets and anything the user asked to leave out.',
     );
   }
   if (tools.has("knowledge_remember") || pages) {

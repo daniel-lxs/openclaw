@@ -49,3 +49,13 @@ it("prompt shows each call shape only with its tool", () => {
   expect(prompt(["knowledge_lookup"])).toMatch(/knowledge_lookup\(\{ query \}\)/u);
   expect(prompt(["knowledge_lookup"])).not.toMatch(/knowledge_(grep|remember)\(/u);
 });
+
+it("routes ordinary facts to Knowledge only when the session can save them", () => {
+  const writable = prompt(["knowledge_grep", "knowledge_remember"]);
+  const readOnly = prompt(["knowledge_grep"]);
+  const saveInstruction = writable.split("\n").find((line) => line.includes("MEMORY.md"));
+  expect(saveInstruction).toContain("knowledge_remember");
+  expect(saveInstruction).toContain("excerpt");
+  expect(saveInstruction).toMatch(/explicit requests to write/iu);
+  expect(readOnly).not.toContain("MEMORY.md");
+});

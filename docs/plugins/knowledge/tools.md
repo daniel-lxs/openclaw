@@ -169,8 +169,9 @@ creating its own claim. The rendered exchange has the same 16 KiB limit.
 With a literal `excerpt`, only the selected `items` become claims. Their evidence
 retains the complete excerpt, prefixed with the supplied `sourceDate` when present.
 
-For ordered `turns`, a duplicate statement keeps its existing headline and
-returns its saved claim ID. Use `knowledge_lookup` with that ID to see the
+For ordered `turns`, repeating the same speaker passage, date, and attribution
+in the same excerpt returns the saved claim ID and keeps its headline. Adding
+surrounding turns changes the cited excerpt and can create a separate claim. Use `knowledge_lookup` with that ID to see the
 current title, or `knowledge_correct` to change it. The claim stores the labeled statement in a
 literal Markdown block, so a headline can omit a detail without losing it from
 search. Editing the body changes what search matches. The supplied conversation
