@@ -82,8 +82,8 @@ describe("Workboard column window", () => {
     );
     renderView();
     const column = expectDefined(
-      container.querySelector<HTMLElement>(".workboard-column--todo"),
-      "todo column",
+      container.querySelector<HTMLElement>(".workboard-column--summary-parked"),
+      "Parked column",
     );
     const viewport = expectDefined(
       column.querySelector<HTMLElement>(".workboard-column__cards"),
@@ -172,7 +172,9 @@ describe("Workboard column window", () => {
     );
     renderView();
     const viewport = expectDefined(
-      container.querySelector<HTMLElement>(".workboard-column--todo .workboard-column__cards"),
+      container.querySelector<HTMLElement>(
+        ".workboard-column--summary-parked .workboard-column__cards",
+      ),
       "column viewport",
     );
     let width = 320;

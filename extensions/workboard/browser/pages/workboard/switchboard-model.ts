@@ -4,9 +4,10 @@ import {
   type WorkboardCard,
   type WorkboardProof,
 } from "@openclaw/workboard-contract";
-
-export const SWITCHBOARD_COLUMNS = ["parked", "needs", "working", "stalled", "done"] as const;
-export type SwitchboardColumn = (typeof SWITCHBOARD_COLUMNS)[number];
+import {
+  switchboardColumnForCard,
+  type SwitchboardColumn,
+} from "../../lib/workboard/card-columns.ts";
 export type SwitchboardTaskRow = SessionRow & { task: NonNullable<SessionRow["task"]> };
 export type SwitchboardEntry = { key: string; at: number } & (
   | { kind: "card"; card: WorkboardCard }
@@ -16,27 +17,6 @@ export type SwitchboardEntry = { key: string; at: number } & (
 
 // The store fills in these sentences when nobody gave a result or reason.
 const PLACEHOLDER = /^Workboard card (?:completed\.|blocked\.|moved to \w+\.)$/;
-
-function columnFor(card: WorkboardCard): SwitchboardColumn {
-  const automation = card.metadata?.automation;
-  if (automation?.report?.asks?.length) {
-    return "needs";
-  }
-  if (card.status === "done") {
-    return "done";
-  }
-  if (card.status === "blocked" || (card.status === "running" && card.metadata?.stale)) {
-    return "stalled";
-  }
-  // An approved merge, ship or post reopens the same card in review.
-  if (automation?.report?.acting || automation?.follow || card.status === "running") {
-    return "working";
-  }
-  if (card.status === "review") {
-    return "done";
-  }
-  return card.execution?.status === "running" ? "working" : "parked";
-}
 
 export function cardStatusLine(card: WorkboardCard): string | undefined {
   const reported = card.metadata?.automation?.report?.line;
@@ -96,7 +76,7 @@ export function buildSwitchboard(
     if (card.metadata?.archivedAt) {
       continue;
     }
-    const column = columnFor(card);
+    const column = switchboardColumnForCard(card);
     if (orchestrator && column === "needs") {
       asking.add(orchestrator);
     }

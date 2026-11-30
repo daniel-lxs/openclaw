@@ -5,12 +5,8 @@ import { SelectPicker } from "../../components/host-components.tsx";
 import { icons } from "../../components/icons.tsx";
 import { t } from "../../i18n/index.ts";
 import { createElementRefs } from "../../lib/element-refs.ts";
-import type {
-  WorkboardCard,
-  WorkboardStatus,
-  WorkboardUiState,
-} from "../../lib/workboard/types.ts";
-import { formatStatusLabel } from "./view-helpers.tsx";
+import type { BoardColumnKey, CardBoardColumn } from "../../lib/workboard/card-columns.ts";
+import type { WorkboardCard, WorkboardUiState } from "../../lib/workboard/types.ts";
 import { workboardPopoverRef } from "./view-popover.ts";
 import type { WorkboardSelectOption } from "./workboard-select.ts";
 export type ActiveFilter = {
@@ -121,73 +117,59 @@ export function ActiveFilters(props: {
     </Show>
   );
 }
-function toggleStatus(state: WorkboardUiState, status: WorkboardStatus | undefined) {
-  if (status === undefined) {
-    state.statusFilter.clear();
-  } else if (state.statusFilter.has(status)) {
-    state.statusFilter.delete(status);
-  } else {
-    state.statusFilter.add(status);
-  }
-}
 type StatusFilterProps = {
-  state: WorkboardUiState;
-  onChange?: () => void;
-  revision?: number;
+  columns: readonly CardBoardColumn[];
+  selected: ReadonlySet<BoardColumnKey>;
+  grouped: boolean;
+  toggle: (key?: BoardColumnKey) => void;
 };
+
 export function StatusTabs(props: StatusFilterProps) {
-  const state = () => {
-    void props.revision;
-    return props.state;
-  };
   return (
     <div class="workboard-status-tabs" role="group" aria-label={t("workboard.fieldStatus")}>
-      <For each={[undefined, ...state().statuses]} keyed={(status) => status}>
-        {(status) => (
+      <Show when={!props.grouped}>
+        <button
+          type="button"
+          aria-pressed={!props.selected.size ? "true" : "false"}
+          onClick={() => props.toggle()}
+        >
+          {t("workboard.allStatuses")}
+        </button>
+      </Show>
+      <For each={props.columns} keyed={(column) => column.key}>
+        {(column) => (
           <button
             type="button"
-            aria-pressed={
-              status() === undefined
-                ? state().statusFilter.size === 0
-                  ? "true"
-                  : "false"
-                : state().statusFilter.has(status()!)
-                  ? "true"
-                  : "false"
-            }
-            onClick={() => {
-              toggleStatus(state(), status());
-              props.onChange?.();
-            }}
+            aria-pressed={props.selected.has(column().key) ? "true" : "false"}
+            onClick={() => props.toggle(column().key)}
           >
-            {status() === undefined ? t("workboard.allStatuses") : formatStatusLabel(status()!)}
+            {t(column().labelKey)}
           </button>
         )}
       </For>
     </div>
   );
 }
+
 export function MobileStatusPicker(
   props: StatusFilterProps & {
     cards: readonly WorkboardCard[] | null;
+    keyFor: (card: WorkboardCard) => BoardColumnKey;
   },
 ) {
-  const state = () => {
-    void props.revision;
-    return props.state;
-  };
   const counts = createMemo(() => {
-    const result = new Map<WorkboardStatus, number>();
+    const result = new Map<BoardColumnKey, number>();
     for (const card of props.cards ?? []) {
-      result.set(card.status, (result.get(card.status) ?? 0) + 1);
+      const key = props.keyFor(card);
+      result.set(key, (result.get(key) ?? 0) + 1);
     }
     return result;
   });
-  const selected = createMemo(() =>
-    state().statuses.filter((status) => state().statusFilter.has(status)),
-  );
   const label = () =>
-    selected().length ? selected().map(formatStatusLabel).join(", ") : t("workboard.allWork");
+    props.columns
+      .filter((column) => props.selected.has(column.key))
+      .map((column) => t(column.labelKey))
+      .join(", ") || t("workboard.allWork");
   const popoverId = "workboard-status-popover";
   return (
     <div class="workboard-mobile-status">
@@ -216,39 +198,35 @@ export function MobileStatusPicker(
         aria-label={t("workboard.fieldStatus")}
         ref={workboardPopoverRef("start")}
       >
-        <For each={[undefined, ...state().statuses]} keyed={(status) => status}>
-          {(status) => (
+        <For
+          each={props.grouped ? props.columns : [undefined, ...props.columns]}
+          keyed={(column) => column?.key}
+        >
+          {(column) => (
             <button
               class="workboard-status-option"
               type="button"
               aria-pressed={
-                status() === undefined
-                  ? selected().length === 0
-                    ? "true"
-                    : "false"
-                  : state().statusFilter.has(status()!)
-                    ? "true"
-                    : "false"
+                (column() ? props.selected.has(column()!.key) : !props.selected.size)
+                  ? "true"
+                  : "false"
               }
-              onClick={() => {
-                toggleStatus(state(), status());
-                props.onChange?.();
-              }}
+              onClick={() => props.toggle(column()?.key)}
             >
               <span class="workboard-status-option__icon" aria-hidden="true">
-                {status() === undefined ? (
-                  icons.kanban
+                {column() ? (
+                  <span
+                    class={["workboard-status-dot", `workboard-status-dot--${column()!.key}`]}
+                  />
                 ) : (
-                  <span class={["workboard-status-dot", `workboard-status-dot--${status()}`]} />
+                  icons.kanban
                 )}
               </span>
-              <span>
-                {status() === undefined ? t("workboard.allWork") : formatStatusLabel(status()!)}
-              </span>
+              <span>{column() ? t(column()!.labelKey) : t("workboard.allWork")}</span>
               <Show when={props.cards}>
                 {(cards) => (
                   <span class="workboard-mobile-status__count">
-                    {status() === undefined ? cards().length : (counts().get(status()!) ?? 0)}
+                    {column() ? (counts().get(column()!.key) ?? 0) : cards().length}
                   </span>
                 )}
               </Show>
@@ -326,7 +304,11 @@ function DisplayChoice<Field extends "viewMode" | "layout" | "emptyColumnMode">(
     </div>
   );
 }
-export function DisplayChoices(props: StatusFilterProps) {
+export function DisplayChoices(props: {
+  state: WorkboardUiState;
+  revision?: number;
+  onChange?: () => void;
+}) {
   return (
     <>
       <DisplayChoice

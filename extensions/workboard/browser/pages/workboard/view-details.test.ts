@@ -594,7 +594,7 @@ describe("WorkboardView", () => {
     expect(state.draggedCardId).toBeNull();
     state.draggedCardId = archivedCard.id;
     container
-      .querySelector(".workboard-column--running")
+      .querySelector(".workboard-column--summary-working")
       ?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
     expect(request).not.toHaveBeenCalled();
     state.draggedCardId = null;

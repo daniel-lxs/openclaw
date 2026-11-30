@@ -11,6 +11,7 @@ import type { ControlUiView } from "openclaw/plugin-sdk/control-ui";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { t } from "../../i18n/index.ts";
 import { formatUiError } from "../../lib/format-error.ts";
+import { SWITCHBOARD_COLUMNS, type SwitchboardColumn } from "../../lib/workboard/card-columns.ts";
 import { WORKBOARD_CHANGED_EVENT } from "../../lib/workboard/types.ts";
 import { createProofViews, pullName, type PullResult } from "./proof-view.tsx";
 import { createSessionEntry } from "./session-entry.tsx";
@@ -18,8 +19,6 @@ import {
   buildSwitchboard,
   cardProof,
   cardStatusLine,
-  SWITCHBOARD_COLUMNS,
-  type SwitchboardColumn,
   type SwitchboardEntry,
   type SwitchboardTaskRow,
 } from "./switchboard-model.ts";

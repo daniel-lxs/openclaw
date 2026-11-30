@@ -65,6 +65,15 @@ questions. **Open Cards board** takes you to the underlying board.
 - **Done** lists finished work. A finished card offers its next step when available
   (**Land**, **Try it**, or **Merge the branch**) and **Close**.
 
+The **All boards** Cards page uses the same five columns for cards. Select a
+column name above the board to filter it. Select it again to clear that filter.
+Use **Filters → Workflow status** to narrow a group to a particular step, such as Ready.
+Drag within a column to reorder cards while keeping their workflow status.
+A move to **Parked**, **Working**, **Stalled**, or **Done** uses Todo, Running,
+Blocked, or Done when that status places the card in the chosen column.
+**Needs my attention** holds cards with an open request. Answer the request in
+Switchboard. The card editor and individual boards retain the full workflow statuses.
+
 Each card shows its one-line status and its proof: screenshots, logs, check
 results, and the state of linked GitHub pull requests read from GitHub. Proof is
 marked **Checked** when the orchestrator verified it and **Not checked** when only

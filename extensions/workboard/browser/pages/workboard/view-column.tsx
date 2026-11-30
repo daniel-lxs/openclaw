@@ -5,12 +5,13 @@ import { icons } from "../../components/icons.tsx";
 import { workboardLocale } from "../../host.ts";
 import { t } from "../../i18n/index.ts";
 import { createElementRefs } from "../../lib/element-refs.ts";
+import { statusForColumnDrop, type CardBoardColumn } from "../../lib/workboard/card-columns.ts";
 import {
   isActiveWorkboardCard,
   matchesWorkboardArchiveFilter,
 } from "../../lib/workboard/card-state.ts";
 import { moveWorkboardCard } from "../../lib/workboard/mutations.ts";
-import type { WorkboardCard, WorkboardStatus } from "../../lib/workboard/types.ts";
+import type { WorkboardCard } from "../../lib/workboard/types.ts";
 import { matchesAgentScope } from "./agent-filter.ts";
 import { matchesBoardFilter } from "./board-filter.ts";
 import { openCreateModal, workboardCardModalId } from "./view-card-modal.tsx";
@@ -18,7 +19,6 @@ import { WorkboardCardView, type WorkboardCardSurface } from "./view-card.tsx";
 import { createWorkboardColumnWindow } from "./view-column-window.ts";
 import {
   canMutate,
-  formatStatusLabel,
   workboardMutationContext,
   workboardViewState,
   type WorkboardProps,
@@ -64,7 +64,7 @@ function dropBeforeCardId(
 }
 export function WorkboardColumn(input: {
   workboard: WorkboardProps;
-  status: WorkboardStatus;
+  column: CardBoardColumn;
   cards: WorkboardCard[];
   unfilteredCards: WorkboardCard[];
   cardRefs?: ReturnType<typeof createElementRefs<HTMLElement>>;
@@ -100,14 +100,16 @@ export function WorkboardColumn(input: {
     rows,
   });
   const collapsible = createMemo(() => surface() !== "widget");
-  const canCreate = createMemo(() => surface() !== "widget" && writable());
-  const label = createMemo(() => formatStatusLabel(input.status));
+  const canCreate = createMemo(
+    () => surface() !== "widget" && writable() && input.column.createStatus !== undefined,
+  );
+  const label = createMemo(() => t(input.column.labelKey));
   const hasHiddenCards = createMemo(
     () =>
       input.cards.length === 0 &&
       input.unfilteredCards.some(
         (card) =>
-          card.status === input.status &&
+          input.column.contains(card) &&
           matchesWorkboardArchiveFilter(state(), card) &&
           matchesBoardFilter(card, input.options?.boardFilter ?? state().boardFilter) &&
           matchesAgentScope(
@@ -117,7 +119,7 @@ export function WorkboardColumn(input: {
           ),
       ),
   );
-  const columnMenuId = createMemo(() => `workboard-column-menu-${input.status}`);
+  const columnMenuId = createMemo(() => `workboard-column-menu-${input.column.key}`);
   const selectableCards = createMemo(() =>
     input.cards.filter((card) => isActiveWorkboardCard(card) && !state().busyCardIds.has(card.id)),
   );
@@ -144,7 +146,7 @@ export function WorkboardColumn(input: {
       aria-expanded={state().draftOpen ? "true" : "false"}
       aria-controls={workboardCardModalId}
       onClick={() => {
-        openCreateModal(state(), input.workboard, input.status);
+        openCreateModal(state(), input.workboard, input.column.createStatus);
         input.workboard.onRequestUpdate?.();
       }}
     >
@@ -156,13 +158,13 @@ export function WorkboardColumn(input: {
     () =>
       state().emptyColumnMode === "collapse" &&
       input.cards.length === 0 &&
-      !state().expandedEmptyStatuses.has(input.status),
+      !state().expandedEmptyStatuses.has(input.column.key),
   );
   const collapsed = createMemo(
-    () => collapsible() && (state().collapsedStatuses.has(input.status) || autoCollapsed()),
+    () => collapsible() && (state().collapsedStatuses.has(input.column.key) || autoCollapsed()),
   );
   const dropTarget = createMemo(() =>
-    Boolean(state().draggedCardId && state().dragOverStatus === input.status),
+    Boolean(state().draggedCardId && state().dragOverStatus === input.column.key),
   );
   const lastDropCardId = createMemo(
     () => input.cards.findLast((card) => card.id !== state().draggedCardId)?.id,
@@ -199,16 +201,16 @@ export function WorkboardColumn(input: {
         : undefined;
   };
   const expandColumn = (event: MouseEvent) => {
-    state().collapsedStatuses.delete(input.status);
+    state().collapsedStatuses.delete(input.column.key);
     if (input.cards.length === 0) {
-      state().expandedEmptyStatuses.add(input.status);
+      state().expandedEmptyStatuses.add(input.column.key);
     }
     restoreToggleFocus(event);
     input.workboard.onRequestUpdate?.();
   };
   const collapseColumn = (event: MouseEvent) => {
-    state().collapsedStatuses.add(input.status);
-    state().expandedEmptyStatuses.delete(input.status);
+    state().collapsedStatuses.add(input.column.key);
+    state().expandedEmptyStatuses.delete(input.column.key);
     restoreToggleFocus(event);
     input.workboard.onRequestUpdate?.();
   };
@@ -216,15 +218,16 @@ export function WorkboardColumn(input: {
     <section
       class={[
         "workboard-column",
-        `workboard-column--${input.status}`,
-        state().draggedCardId && state().dragOverStatus === input.status
+        `workboard-column--${input.column.key}`,
+        state().draggedCardId && state().dragOverStatus === input.column.key
           ? "workboard-column--drop-target"
           : "",
         collapsed() ? "workboard-column--collapsed" : "",
       ]}
       aria-label={`${label()}, ${input.cards.length}`}
       onDragOver={(event: DragEvent) => {
-        if (writable() && state().draggedCardId) {
+        const dragged = state().cards.find((card) => card.id === state().draggedCardId);
+        if (writable() && dragged && statusForColumnDrop(input.column, dragged)) {
           event.preventDefault();
           if (event.dataTransfer) {
             event.dataTransfer.dropEffect = "move";
@@ -237,10 +240,10 @@ export function WorkboardColumn(input: {
             columnWindow.beforeAt,
           );
           if (
-            state().dragOverStatus !== input.status ||
+            state().dragOverStatus !== input.column.key ||
             state().dragBeforeCardId !== beforeCardId
           ) {
-            state().dragOverStatus = input.status;
+            state().dragOverStatus = input.column.key;
             state().dragBeforeCardId = beforeCardId;
             input.workboard.onRequestUpdate?.();
           }
@@ -255,7 +258,7 @@ export function WorkboardColumn(input: {
         if (event.relatedTarget instanceof Node && column.contains(event.relatedTarget)) {
           return;
         }
-        if (state().dragOverStatus === input.status) {
+        if (state().dragOverStatus === input.column.key) {
           state().dragOverStatus = null;
           state().dragBeforeCardId = null;
           input.workboard.onRequestUpdate?.();
@@ -282,11 +285,14 @@ export function WorkboardColumn(input: {
         if (!card || !isActiveWorkboardCard(card)) {
           return;
         }
+        const targetStatus = statusForColumnDrop(input.column, card);
+        if (!targetStatus) return;
         void moveWorkboardCard({
           ...workboardMutationContext(input.workboard),
           cardId: card.id,
           expectedUpdatedAt: card.updatedAt,
-          status: input.status,
+          status: targetStatus,
+          inColumn: input.column.contains,
           beforeCardId,
           boardFilter: input.options?.boardFilter ?? state().boardFilter,
         });
@@ -318,7 +324,7 @@ export function WorkboardColumn(input: {
                     class="workboard-list-group__toggle"
                     type="button"
                     aria-expanded={collapsed() ? "false" : "true"}
-                    aria-controls={`workboard-column-cards-${input.status}`}
+                    aria-controls={`workboard-column-cards-${input.column.key}`}
                     onClick={(event) => (collapsed() ? expandColumn(event) : collapseColumn(event))}
                   >
                     <span class="workboard-list-group__chevron" aria-hidden="true">
@@ -355,7 +361,7 @@ export function WorkboardColumn(input: {
                     </span>
                   </ColumnToggle>
                 ) : null}
-                {writable() ? (
+                {writable() && selectableCards().length > 0 ? (
                   <div class="workboard-column__menu">
                     <button
                       class="workboard-column__control"
@@ -404,11 +410,11 @@ export function WorkboardColumn(input: {
             ) : null}
           </div>
           {collapsed() ? (
-            <div id={`workboard-column-cards-${input.status}`} hidden />
+            <div id={`workboard-column-cards-${input.column.key}`} hidden />
           ) : (
             <div
               class="workboard-column__cards"
-              id={surface() === "list" ? `workboard-column-cards-${input.status}` : undefined}
+              id={surface() === "list" ? `workboard-column-cards-${input.column.key}` : undefined}
               role={surface() === "list" ? "list" : undefined}
               ref={[workboardScrollFadeRef(), columnWindow.viewportRef()]}
               onScroll={columnWindow.scroll}

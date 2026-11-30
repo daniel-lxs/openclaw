@@ -60,12 +60,13 @@ export function planWorkboardCardDrop(
   status: WorkboardStatus,
   beforeCardId: string | null,
   boardFilter: WorkboardUiState["boardFilter"],
+  inColumn: (candidate: WorkboardCard) => boolean = (candidate) => candidate.status === status,
 ): WorkboardCardDropMove[] {
   const peers = cards
     .filter(
       (candidate) =>
         candidate.id !== card.id &&
-        candidate.status === status &&
+        inColumn(candidate) &&
         matchesBoardFilter(candidate, boardFilter),
     )
     .toSorted((left, right) => left.position - right.position || left.createdAt - right.createdAt);

@@ -115,6 +115,7 @@ export default {
     viewBoard: "Columns",
     boardColor: "Color",
     clearFilters: "Clear filters",
+    workflowStatus: "Workflow status",
     activeFilters: "Active filters",
     removeFilter: "Remove filter: {filter}",
     filterChipValue: "{field}: {value}",

@@ -1729,6 +1729,17 @@ button.workboard-heading__scope-name:hover {
   max-width: var(--workboard-column-width);
 }
 
+/* Fit the five groups across a desktop board; retain horizontal scrolling on smaller screens. */
+@media (min-width: 900px) {
+  .workboard-board--all-boards:not(.workboard-board--list)
+    .workboard-column:not(.workboard-column--collapsed) {
+    flex: 1 0 12rem;
+    min-width: 12rem;
+    width: auto;
+    max-width: none;
+  }
+}
+
 .workboard-column {
   --workboard-column-accent: var(--muted);
 
@@ -1806,11 +1817,13 @@ button.workboard-heading__scope-name:hover {
   outline-offset: -3px;
 }
 
+.workboard-column--summary-needs,
 .workboard-column--ready,
 .workboard-column--scheduled {
   --workboard-column-accent: var(--warn);
 }
 
+.workboard-column--summary-working,
 .workboard-column--running {
   --workboard-column-accent: var(--info);
 }
@@ -1819,10 +1832,12 @@ button.workboard-heading__scope-name:hover {
   --workboard-column-accent: var(--session-color-purple);
 }
 
+.workboard-column--summary-stalled,
 .workboard-column--blocked {
   --workboard-column-accent: var(--danger);
 }
 
+.workboard-column--summary-done,
 .workboard-column--done {
   --workboard-column-accent: var(--ok);
 }

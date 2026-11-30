@@ -92,6 +92,41 @@ const automationSchema = sparseObject({
   maxRetries: automationNumberSchema,
   scheduledAt: automationNumberSchema,
   summary: optionalStringSchema,
+  follow: z
+    .object({
+      sessionKey: trimmedRequiredStringSchema,
+      sessionId: trimmedRequiredStringSchema,
+      agentId: trimmedRequiredStringSchema,
+      workerSessionKey: trimmedRequiredStringSchema,
+      startedAt: z.number(),
+      silenceMinutes: z.number(),
+      deadlineAt: z.number(),
+    })
+    .optional()
+    .catch(undefined),
+  report: sparseObject({
+    by: z.object({ sessionKey: trimmedRequiredStringSchema, agentId: trimmedRequiredStringSchema }),
+    line: optionalStringSchema,
+    asks: tolerantArray(
+      z.object({
+        id: trimmedRequiredStringSchema,
+        kind: z.enum(["question", "merge", "ship", "post"]),
+        text: trimmedRequiredStringSchema,
+        at: z.number(),
+      }),
+    ),
+    acting: z.literal(true).optional().catch(undefined),
+    next: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("try"), url: z.string() }),
+        z.object({ kind: z.literal("merge_branch") }),
+      ])
+      .optional()
+      .catch(undefined),
+    verified: automationStringsSchema,
+  })
+    .optional()
+    .catch(undefined),
   dispatchCount: automationNumberSchema,
   lastDispatchAt: automationNumberSchema,
 })

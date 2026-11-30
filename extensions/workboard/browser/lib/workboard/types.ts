@@ -7,6 +7,7 @@ import type {
   WorkboardTemplateId,
 } from "@openclaw/workboard-contract";
 import type { GatewaySessionRow } from "../../api/types.ts";
+import type { BoardColumnKey } from "./card-columns.ts";
 
 export * from "@openclaw/workboard-contract";
 export type { WorkboardBoardSummary } from "@openclaw/workboard-contract";
@@ -75,7 +76,7 @@ export type WorkboardUiState = {
   error: string | null;
   cards: WorkboardCard[];
   inlinePreviews: Map<WorkboardCard, WorkboardCard>;
-  pendingDrops: Map<string, Pick<WorkboardCard, "status" | "position">>;
+  pendingDrops: Map<string, { status?: WorkboardStatus; position: number }>;
   nextCursor: WorkboardCardCursor | null;
   boards: WorkboardBoardSummary[];
   statuses: readonly WorkboardStatus[];
@@ -84,7 +85,7 @@ export type WorkboardUiState = {
   query: string;
   searchOpen: boolean;
   priorityFilter: Set<WorkboardPriority>;
-  statusFilter: Set<WorkboardStatus>;
+  statusFilter: Set<BoardColumnKey>;
   attentionFilter: Set<WorkboardHealthKey>;
   donePeriod: "all" | "week";
   agentFilter: string;
@@ -93,8 +94,8 @@ export type WorkboardUiState = {
   layout: "comfortable" | "compact";
   viewMode: "board" | "list";
   emptyColumnMode: "show" | "collapse" | "hide";
-  collapsedStatuses: Set<WorkboardStatus>;
-  expandedEmptyStatuses: Set<WorkboardStatus>;
+  collapsedStatuses: Set<BoardColumnKey>;
+  expandedEmptyStatuses: Set<BoardColumnKey>;
   lastRefreshAt: number | null;
   lastRefreshError: string | null;
   draftOpen: boolean;
@@ -122,6 +123,6 @@ export type WorkboardUiState = {
   bulkSaving: boolean;
   bulkResult: { completed: number; total: number } | null;
   draggedCardId: string | null;
-  dragOverStatus: WorkboardStatus | null;
+  dragOverStatus: BoardColumnKey | null;
   dragBeforeCardId: string | null;
 };

@@ -1,14 +1,15 @@
 import type { GatewaySessionRow } from "../../api/types.ts";
 import { getWorkboardLifecycle } from "./lifecycle.ts";
-import type { WorkboardCard, WorkboardHealthKey, WorkboardStatus } from "./types.ts";
+import type { WorkboardCard, WorkboardHealthKey } from "./types.ts";
 
-export function groupWorkboardCardsByStatus(
+export function groupWorkboardCards<Key extends string>(
   cards: readonly WorkboardCard[],
-  statuses: readonly WorkboardStatus[],
+  keys: readonly Key[],
+  columnFor: (card: WorkboardCard) => Key,
 ) {
-  const groups = new Map<WorkboardStatus, WorkboardCard[]>(statuses.map((status) => [status, []]));
+  const groups = new Map<Key, WorkboardCard[]>(keys.map((key) => [key, []]));
   for (const card of cards) {
-    groups.get(card.status)?.push(card);
+    groups.get(columnFor(card))?.push(card);
   }
   return groups;
 }

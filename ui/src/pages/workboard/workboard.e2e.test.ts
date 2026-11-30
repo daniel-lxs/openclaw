@@ -194,7 +194,7 @@ suite.define(() => {
       await page.clock.install();
       const gateway = await installWorkboard(page, [runningCard]);
       await page.goto(suite.server.baseUrl + "workboard");
-      const tile = cardInColumn(page, "Running", runningCard.title);
+      const tile = cardInColumn(page, "summary-working", runningCard.title);
       await tile.waitFor();
       await clickCardAction(tile, "Edit card");
       const form = page.locator(".workboard-draft");
@@ -234,7 +234,7 @@ suite.define(() => {
       await picker.locator(".picker-select__menu").waitFor({ state: "hidden" });
       await closeWorkboardFilters(page);
       await gateway.resolveDeferred("workboard.cards.list");
-      await cardInColumn(page, "Running", refreshed.title).waitFor();
+      await cardInColumn(page, "summary-working", refreshed.title).waitFor();
       const finalReads = await requestCount(gateway, "workboard.cards.list");
       await page.clock.fastForward(1_250);
       expect(await gateway.getRequests("workboard.cards.list")).toHaveLength(finalReads);
@@ -248,8 +248,8 @@ suite.define(() => {
         operatorScopes: ["operator.read"],
       });
       await page.goto(`${suite.server.baseUrl}workboard`);
-      await cardInColumn(page, "Running", runningCard.title).waitFor();
-      await cardInColumn(page, "Running", runningCard.title).click();
+      await cardInColumn(page, "summary-working", runningCard.title).waitFor();
+      await cardInColumn(page, "summary-working", runningCard.title).click();
       await page.locator(".workboard-detail").getByText(runningCard.title).waitFor();
       const readOnlyDetail = page.locator(".workboard-detail");
       for (const name of [/^Status:/u, "Edit card", "Archive card", "Delete card"]) {
@@ -286,7 +286,7 @@ suite.define(() => {
           },
         });
         await page.goto(suite.server.baseUrl + "workboard");
-        await cardInColumn(page, "Todo", linked.title).click();
+        await cardInColumn(page, "summary-parked", linked.title).click();
         const overview = page.getByRole("tabpanel", { name: "Overview" });
         await button(overview, "Stop session").click({ trial: true });
         await button(overview, "Open session").click({ trial: true });
@@ -312,9 +312,9 @@ suite.define(() => {
       await installWorkboard(page, crowdedCards);
       await page.setViewportSize({ height: 720, width: 1400 });
       await page.goto(`${suite.server.baseUrl}workboard`);
-      const column = statusColumn(page, "Todo");
+      const column = statusColumn(page, "summary-parked");
       await column.waitFor();
-      await cardInColumn(page, "Todo", overflowTitle(0)).waitFor();
+      await cardInColumn(page, "summary-parked", overflowTitle(0)).waitFor();
 
       const titleHeights = await column
         .locator(".workboard-card h3")
@@ -342,7 +342,7 @@ suite.define(() => {
         },
       });
       await page.setViewportSize({ height: 760, width: 1200 });
-      await page.goto(`${suite.server.baseUrl}workboard`);
+      await page.goto(`${suite.server.baseUrl}workboard/default`);
       await page.locator(".workboard-column--review .workboard-card").waitFor();
 
       const reviewColumn = statusColumn(page, "Review");
@@ -454,7 +454,7 @@ suite.define(() => {
       await page.setViewportSize({ height: 844, width: 390 });
       await page.goto(`${suite.server.baseUrl}workboard`);
 
-      const collapseButton = page.getByRole("button", { name: "Collapse Review column" });
+      const collapseButton = page.getByRole("button", { name: "Collapse Done column" });
       await collapseButton.waitFor();
       await waitForControlUiProofSurface(collapseButton, []);
       const touchGeometry = await collapseButton.evaluate((element) => {

@@ -179,7 +179,12 @@ export async function moveWorkboardCard(
     expectedUpdatedAt?: number;
   } & (
       | { position: number; beforeCardId?: never }
-      | { beforeCardId: string | null; boardFilter: string; position?: never }
+      | {
+          beforeCardId: string | null;
+          boardFilter: string;
+          position?: never;
+          inColumn?: (card: WorkboardCard) => boolean;
+        }
     ),
 ) {
   const current = getWorkboardState(params.host);
@@ -190,7 +195,14 @@ export async function moveWorkboardCard(
   const card = cards.find((candidate) => candidate.id === params.cardId);
   const dropPlan =
     card && params.beforeCardId !== undefined
-      ? planWorkboardCardDrop(cards, card, params.status, params.beforeCardId, params.boardFilter)
+      ? planWorkboardCardDrop(
+          cards,
+          card,
+          params.status,
+          params.beforeCardId,
+          params.boardFilter,
+          params.inColumn,
+        )
       : [];
   const moves =
     params.beforeCardId === undefined
@@ -213,7 +225,10 @@ export async function moveWorkboardCard(
       delete getWorkboardRuntime(params.host).loadError;
       if (dropPlan.length) {
         for (const move of dropPlan) {
-          state.pendingDrops.set(move.id, { status: params.status, position: move.position });
+          state.pendingDrops.set(move.id, {
+            ...("status" in move ? { status: move.status } : {}),
+            position: move.position,
+          });
         }
         notifyWorkboard(params.host);
       }
