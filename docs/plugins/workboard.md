@@ -49,16 +49,21 @@ it before opening the dashboard. See [Apply changes and inspect](/plugins/manage
 
 ## Switchboard
 
-Open **Workboard → Switchboard** to see what an orchestrator brings back, in three
-columns. It is built from cards and task lines, not from chat.
+Open **Workboard → Switchboard** for a summary of cards, session tasks, and open
+questions. **Open Cards board** takes you to the underlying board.
 
-- **Needs you** lists open questions, the merge, ship and post decisions the
-  orchestrator asked for, and blocked cards that nobody follows. A question takes
-  a typed answer and a decision takes a button. The answer is sent to the
-  orchestrator's chat and the item leaves the list.
-- **In progress** lists cards with a worker.
-- **Done** lists finished cards. Each offers its next step if there is one
-  (**Land**, **Try it**, **Merge the branch**) and **Close**.
+- **Parked** lists cards waiting to start, including scheduled and ready cards,
+  and sessions with a parked task.
+- **Needs my attention** lists open questions, sessions waiting for you, and cards
+  with a question or decision from the orchestrator. Answer a question or choose
+  a decision to send your reply to the orchestrator.
+- **Working** lists work in progress, including work the orchestrator is checking
+  or carrying out after your approval.
+- **Stalled** lists blocked cards, running cards whose worker has stopped reporting,
+  and active tasks whose session run failed, timed out, or was interrupted. A card
+  with a pending question for you appears in **Needs my attention**.
+- **Done** lists finished work. A finished card offers its next step when available
+  (**Land**, **Try it**, or **Merge the branch**) and **Close**.
 
 Each card shows its one-line status and its proof: screenshots, logs, check
 results, and the state of linked GitHub pull requests read from GitHub. Proof is
@@ -79,8 +84,8 @@ source URL counts only when none of those name one.
 `workboard_report` sets a card's status line, asks, next step and verified proof
 ids. Answering an ask updates the status line. Saying yes to a merge, ship or post
 ask, or pressing **Merge the branch**, reopens the same card and shows it under
-**In progress** until it is done again. A blocked card moves to **Needs you**, and
-answering its question reopens it the same way.
+**Working** until it is done again. Answering a question on a blocked card can
+reopen it the same way.
 Saying yes to a merge or ship also removes an earlier next step. The card's worker cannot call it, and once a session reports a card, other
 sessions cannot. `workboard_attachment_read` returns a screenshot as an image so
 the orchestrator can look before it marks it verified. The mark is the
@@ -99,9 +104,9 @@ can also be closed.
 
 ### Session tasks
 
-A session that no card covers appears by its task line: waiting lines under
-**Needs you**, done lines under **Done** until closed, other lines under **In
-progress**. Sessions that work on a card or report one are not listed again.
+An independent session appears by its task line. Its finished task stays in
+**Done** until you close it. Work on a card appears once, including when the
+orchestrator replaces a worker.
 
 With the embedded agent runtime, a substantial turn uses `progress_card` to
 record one line naming the task, its current state, and who acts next. Detailed

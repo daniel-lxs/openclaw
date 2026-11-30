@@ -5,10 +5,11 @@ import {
   type WorkboardProof,
 } from "@openclaw/workboard-contract";
 
-export type SwitchboardColumn = "needs" | "progress" | "done";
+export const SWITCHBOARD_COLUMNS = ["parked", "needs", "working", "stalled", "done"] as const;
+export type SwitchboardColumn = (typeof SWITCHBOARD_COLUMNS)[number];
 export type SwitchboardTaskRow = SessionRow & { task: NonNullable<SessionRow["task"]> };
 export type SwitchboardEntry = { key: string; at: number } & (
-  | { kind: "card"; card: WorkboardCard; stuck: boolean }
+  | { kind: "card"; card: WorkboardCard }
   | { kind: "session"; row: SwitchboardTaskRow }
   | { kind: "question"; question: QuestionRecord }
 );
@@ -16,36 +17,34 @@ export type SwitchboardEntry = { key: string; at: number } & (
 // The store fills in these sentences when nobody gave a result or reason.
 const PLACEHOLDER = /^Workboard card (?:completed\.|blocked\.|moved to \w+\.)$/;
 
-function columnFor(card: WorkboardCard): SwitchboardColumn | undefined {
-  const follow = card.metadata?.automation?.follow;
-  if (card.metadata?.automation?.report?.asks?.length) {
+function columnFor(card: WorkboardCard): SwitchboardColumn {
+  const automation = card.metadata?.automation;
+  if (automation?.report?.asks?.length) {
     return "needs";
   }
-  if (card.status === "blocked") {
-    // While the orchestrator still follows it, the next move is not the person's.
-    return follow ? "progress" : "needs";
-  }
-  // An approved merge, ship or post stays in progress until the card is closed again.
-  if (card.metadata?.automation?.report?.acting && card.status !== "done") {
-    return "progress";
-  }
-  if (card.status === "done" || (card.status === "review" && !follow)) {
+  if (card.status === "done") {
     return "done";
   }
-  const started =
-    follow ||
-    card.sessionKey ||
-    card.execution ||
-    card.status === "running" ||
-    card.status === "ready" ||
-    card.status === "scheduled";
-  return started ? "progress" : undefined;
+  if (card.status === "blocked" || (card.status === "running" && card.metadata?.stale)) {
+    return "stalled";
+  }
+  // An approved merge, ship or post reopens the same card in review.
+  if (automation?.report?.acting || automation?.follow || card.status === "running") {
+    return "working";
+  }
+  if (card.status === "review") {
+    return "done";
+  }
+  return card.execution?.status === "running" ? "working" : "parked";
 }
 
 export function cardStatusLine(card: WorkboardCard): string | undefined {
   const reported = card.metadata?.automation?.report?.line;
   if (reported) {
     return reported;
+  }
+  if (card.status === "running" && card.metadata?.stale) {
+    return card.metadata.stale.reason;
   }
   const finished = card.status === "done" || card.status === "review";
   if (!finished && card.status !== "blocked") {
@@ -66,11 +65,12 @@ export function buildSwitchboard(
   questions: readonly QuestionRecord[],
 ) {
   const columns: Record<SwitchboardColumn, SwitchboardEntry[]> = {
+    parked: [],
     needs: [],
-    progress: [],
+    working: [],
+    stalled: [],
     done: [],
   };
-  let notStarted = 0;
   // Sessions a card already stands for, archived cards included, are not listed twice.
   const covered = new Set<string>();
   const orchestrators = new Set<string>();
@@ -100,17 +100,7 @@ export function buildSwitchboard(
     if (orchestrator && column === "needs") {
       asking.add(orchestrator);
     }
-    if (column) {
-      columns[column].push({
-        kind: "card",
-        key: `card:${card.id}`,
-        at: card.updatedAt,
-        card,
-        stuck: card.status === "blocked",
-      });
-    } else {
-      notStarted += 1;
-    }
+    columns[column].push({ kind: "card", key: `card:${card.id}`, at: card.updatedAt, card });
   }
   for (const row of sessions) {
     const { state, seen, updatedAt } = row.task;
@@ -119,7 +109,19 @@ export function buildSwitchboard(
     if (covered.has(row.key) || listed || state === "dropped" || (state === "done" && seen)) {
       continue;
     }
-    const column = state === "waiting" ? "needs" : state === "done" ? "done" : "progress";
+    let column: SwitchboardColumn = "working";
+    if (state === "waiting") {
+      column = "needs";
+    } else if (state === "done" || state === "parked") {
+      column = state;
+    } else if (
+      row.status === "failed" ||
+      row.status === "interrupted" ||
+      row.status === "killed" ||
+      row.status === "timeout"
+    ) {
+      column = "stalled";
+    }
     columns[column].push({
       kind: "session",
       key: `session:${row.agentId}:${row.key}`,
@@ -138,7 +140,7 @@ export function buildSwitchboard(
   for (const entries of Object.values(columns)) {
     entries.sort((left, right) => right.at - left.at);
   }
-  return { columns, notStarted };
+  return columns;
 }
 
 export type SwitchboardProof = {

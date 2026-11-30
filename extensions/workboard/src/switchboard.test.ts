@@ -1,6 +1,7 @@
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { SessionRow } from "@openclaw/gateway-protocol";
 import type { WorkboardCard } from "@openclaw/workboard-contract";
 import { workboardCardPullRequestUrls } from "@openclaw/workboard-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -25,33 +26,83 @@ const card = (id: string, patch: Partial<WorkboardCard> = {}): WorkboardCard => 
 });
 
 describe("Switchboard view", () => {
-  it("sorts work into needs you, in progress and done", () => {
+  it("groups visible cards, independent session tasks and questions by who acts next", () => {
     const by = { sessionKey: "agent:main:main", agentId: "main" };
-    const asked = {
-      automation: { report: { by, asks: [{ id: "a", kind: "ship", text: "Ship?", at: 1 }] } },
+    const follow = {
+      ...by,
+      sessionId: "s",
+      workerSessionKey: "worker",
+      startedAt: 1,
+      silenceMinutes: 5,
+      deadlineAt: 9,
     };
-    const { columns, notStarted } = buildSwitchboard(
+    const asks = [{ id: "a", kind: "ship" as const, text: "Ship?", at: 1 }];
+    const task = (
+      key: string,
+      state: NonNullable<SessionRow["task"]>["state"],
+      status?: SessionRow["status"],
+    ) => ({
+      key,
+      kind: "direct" as const,
+      agentId: "main",
+      status,
+      task: { state, line: key, revision: 1, updatedAt: 1 },
+    });
+    const columns = buildSwitchboard(
       [
-        card("asked", { status: "done", metadata: asked as WorkboardCard["metadata"] }),
-        card("stuck", { status: "blocked" }),
-        card("working", { sessionKey: "agent:worker:a" }),
-        card("finished", { status: "done" }),
-        card("dismissed", { status: "done", metadata: { archivedAt: 2 } }),
+        card("inbox", { status: "triage" }),
         card("idea", { status: "backlog" }),
+        card("next", { status: "todo" }),
+        card("later", { status: "scheduled" }),
+        card("queued", { status: "ready" }),
+        card("decision", { status: "done", metadata: { automation: { report: { by, asks } } } }),
+        card("blocked question", {
+          status: "blocked",
+          metadata: { automation: { report: { by, asks } } },
+        }),
+        card("worker", { sessionKey: "worker" }),
+        card("checking", { status: "review", metadata: { automation: { follow } } }),
+        card("failed", { status: "blocked", metadata: { automation: { follow } } }),
+        card("stale", {
+          metadata: { stale: { detectedAt: 1, reason: "Worker stopped reporting" } },
+        }),
+        card("reviewed", { status: "review" }),
+        card("finished", { status: "done" }),
+        card("closed", { status: "done", metadata: { archivedAt: 2 } }),
       ],
-      [by.sessionKey, "agent:worker:a", "agent:other:main"].map((key) => ({
-        key,
-        task: { state: "done", line: "Ready.", revision: 1, updatedAt: 1 },
-      })) as never,
-      [],
+      [
+        task("paused", "parked"),
+        task("ask", "waiting"),
+        task("active", "active"),
+        task("timed out", "active", "timeout"),
+        task("shipped", "done"),
+        task("abandoned", "dropped"),
+        task(by.sessionKey, "waiting"),
+        task("worker", "done"),
+      ],
+      [{ id: "q", status: "pending", questions: [], createdAtMs: 1, expiresAtMs: 2 }],
     );
-    expect(columns.needs.map((entry) => entry.key)).toEqual(["card:asked", "card:stuck"]);
-    expect(columns.progress.map((entry) => entry.key)).toEqual(["card:working"]);
-    expect(columns.done.map((entry) => entry.key)).toEqual([
-      "card:finished",
-      "session:undefined:agent:other:main",
-    ]);
-    expect(notStarted).toBe(1);
+    expect(
+      Object.fromEntries(
+        Object.entries(columns).map(([column, entries]) => [
+          column,
+          entries.map((entry) => entry.key),
+        ]),
+      ),
+    ).toEqual({
+      parked: [
+        "card:inbox",
+        "card:idea",
+        "card:next",
+        "card:later",
+        "card:queued",
+        "session:main:paused",
+      ],
+      needs: ["card:decision", "card:blocked question", "session:main:ask", "question:q"],
+      working: ["card:worker", "card:checking", "session:main:active"],
+      stalled: ["card:failed", "card:stale", "session:main:timed out"],
+      done: ["card:reviewed", "card:finished", "session:main:shipped"],
+    });
   });
 
   it("marks only what the orchestrator verified", async () => {
@@ -94,11 +145,13 @@ describe("Switchboard view", () => {
     expect(report.line).toBe('You answered "Ship it". The orchestrator moves next.');
   });
 
-  it("keeps an approved merge on its card, in progress until it finishes", async () => {
+  it("keeps an approved merge on its card, working until it finishes", async () => {
     const store = createWorkboardSqliteTestStore();
     const column = async () => {
-      const { columns } = buildSwitchboard(await store.list(), [], []);
-      return (["needs", "progress", "done"] as const).filter((name) => columns[name].length);
+      const columns = buildSwitchboard(await store.list(), [], []);
+      return Object.entries(columns)
+        .filter(([, entries]) => entries.length)
+        .map(([name]) => name);
     };
     const created = await store.create({ title: "Footer", status: "done" });
     const offer = () =>
@@ -123,20 +176,22 @@ describe("Switchboard view", () => {
     expect(await column()).toEqual(["done"]);
 
     expect((await reply(true)).status).toBe("review");
-    expect(await column()).toEqual(["progress"]);
+    expect(await column()).toEqual(["working"]);
 
     await store.move(created.id, "blocked", undefined);
-    expect(await column()).toEqual(["needs"]);
+    expect(await column()).toEqual(["stalled"]);
 
     await store.move(created.id, "done", undefined);
     expect(await column()).toEqual(["done"]);
   });
 
-  it("takes a failed merge out of Needs you once the person answers", async () => {
+  it("resumes or closes a failed merge once the person answers", async () => {
     const store = createWorkboardSqliteTestStore();
     const column = async () => {
-      const { columns } = buildSwitchboard(await store.list(), [], []);
-      return (["needs", "progress", "done"] as const).filter((name) => columns[name].length);
+      const columns = buildSwitchboard(await store.list(), [], []);
+      return Object.entries(columns)
+        .filter(([, entries]) => entries.length)
+        .map(([name]) => name);
     };
     const created = await store.create({ title: "Sale price", status: "blocked" });
     const answer = async (kind: "question" | "merge", accepted: boolean) => {
@@ -156,7 +211,7 @@ describe("Switchboard view", () => {
     };
 
     await answer("question", true);
-    expect(await column()).toEqual(["progress"]);
+    expect(await column()).toEqual(["working"]);
 
     await store.move(created.id, "blocked", undefined);
     await answer("merge", false);
@@ -185,7 +240,7 @@ describe("Switchboard view", () => {
       key,
       task: { state: "done", line: "Ready.", revision: 1, updatedAt: 1 },
     }));
-    const { columns } = buildSwitchboard([managed], rows as never, []);
+    const columns = buildSwitchboard([managed], rows as never, []);
     expect(
       Object.values(columns)
         .flat()

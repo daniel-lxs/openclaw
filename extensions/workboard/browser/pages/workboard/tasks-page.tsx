@@ -18,12 +18,12 @@ import {
   buildSwitchboard,
   cardProof,
   cardStatusLine,
+  SWITCHBOARD_COLUMNS,
   type SwitchboardColumn,
   type SwitchboardEntry,
   type SwitchboardTaskRow,
 } from "./switchboard-model.ts";
 
-const COLUMNS = ["needs", "progress", "done"] as const;
 const SAME_CARD = "This is not a new request: keep it on that card.";
 export const createTasksPage: ControlUiView = (container, initialContext) => {
   const host = initialContext.host;
@@ -345,7 +345,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
   const openSession = (sessionKey: string, agentId?: string) =>
     host.sessions.open({ sessionKey, ...(agentId ? { agentId } : {}) });
 
-  const board = createMemo(() =>
+  const columns = createMemo(() =>
     buildSwitchboard(cards() ?? [], sessions() ?? [], questions() ?? []),
   );
   const ready = () => cards() !== undefined && sessions() !== undefined;
@@ -476,7 +476,7 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
     };
     const line = () => {
       const known = cardStatusLine(card());
-      if (known || props.column !== "progress") {
+      if (known || props.column !== "working") {
         return known;
       }
       return t(
@@ -488,9 +488,6 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
         <h3>{title(card())}</h3>
         <Show when={line()}>
           <p class="switchboard-line">{host.redact(line()!)}</p>
-        </Show>
-        <Show when={props.entry.stuck && !report()?.asks?.length}>
-          <p class="switchboard-warning">{t("workboard.tasks.stuck")}</p>
         </Show>
         <For each={report()?.asks ?? []} keyed={(ask) => ask.id}>
           {(ask) => Ask(ask())}
@@ -621,15 +618,15 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
         </For>
         <Show when={ready()} fallback={<p role="status">{t("workboard.widget.loading")}</p>}>
           <div class="switchboard-columns">
-            <For each={COLUMNS}>
+            <For each={SWITCHBOARD_COLUMNS}>
               {(column) => (
                 <section class={`switchboard-column switchboard-column--${column}`}>
                   <h2>
-                    {t(`workboard.tasks.${column}`)}
-                    <span class="switchboard-count">{board().columns[column].length}</span>
+                    {t(`workboard.tasks.${column}`)}{" "}
+                    <span class="switchboard-count">{columns()[column].length}</span>
                   </h2>
                   <ul>
-                    <For each={board().columns[column]} keyed={(entry) => entry.key}>
+                    <For each={columns()[column]} keyed={(entry) => entry.key}>
                       {(entry) => {
                         const value = entry();
                         if (value.kind === "card") {
@@ -668,20 +665,18 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
                       }}
                     </For>
                   </ul>
-                  <Show when={!board().columns[column].length}>
+                  <Show when={!columns()[column].length}>
                     <p class="switchboard-empty">{t(`workboard.tasks.empty_${column}`)}</p>
                   </Show>
                 </section>
               )}
             </For>
           </div>
-          <Show when={board().notStarted}>
-            <p class="switchboard-footer">
-              <a href={`${host.basePath}/workboard`}>
-                {t("workboard.tasks.notStarted", { count: String(board().notStarted) })}
-              </a>
-            </p>
-          </Show>
+          <p class="switchboard-footer">
+            <a href={host.navigation.pageHref({ id: "workboard" })}>
+              {t("workboard.tasks.openCards")}
+            </a>
+          </p>
         </Show>
         <dialog
           class="switchboard-dialog"

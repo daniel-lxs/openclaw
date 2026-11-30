@@ -5094,7 +5094,9 @@ workboard-inline-text {
 }
 
 .switchboard {
+  container-type: inline-size;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   padding: var(--space-4);
@@ -5126,9 +5128,21 @@ workboard-inline-text {
 
 .switchboard-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: start;
   gap: var(--space-4);
+}
+
+@container (max-width: 52rem) {
+  .switchboard-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 32rem) {
+  .switchboard-columns {
+    grid-template-columns: 1fr;
+  }
 }
 
 .switchboard-column h2 {

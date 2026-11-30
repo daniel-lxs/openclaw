@@ -4,6 +4,37 @@ import { workboardTestHost } from "../../test/host.setup.ts";
 import { createViewContext } from "../../test/host.ts";
 import { createTasksPage } from "./tasks-page.tsx";
 
+it("shows the five summary columns in order with access to the Cards board below them", async () => {
+  const fixture = workboardTestHost();
+  Object.assign(fixture.connection, { connected: true, canWrite: false, canAdmin: false });
+  const pages: Record<string, unknown> = {
+    "workboard.cards.list": { cards: [{ id: "idea", title: "Plan the move", status: "todo" }] },
+    "sessions.list": { sessions: [] },
+    "question.list": { questions: [] },
+  };
+  fixture.host.request = vi.fn(
+    async (method: string) => pages[method],
+  ) as typeof fixture.host.request;
+  const container = document.createElement("div");
+  const view = createTasksPage(container, createViewContext(fixture.host, {}));
+  onTestFinished(() => view?.dispose?.());
+
+  await vi.waitFor(() => expect(container.querySelector("h2")).toBeTruthy());
+  expect([...container.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual([
+    "Parked 1",
+    "Needs my attention 0",
+    "Working 0",
+    "Stalled 0",
+    "Done 0",
+  ]);
+  expect(container.querySelector("h3")?.textContent).toBe("Plan the move");
+  const cards = container.querySelector('a[href="/workboard"]');
+  expect(cards?.textContent).toBe("Open Cards board");
+  expect([...container.querySelectorAll("h2")].at(-1)!.compareDocumentPosition(cards!)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
 it("keeps an unreadable pull request on the board and refreshes it after a refused Land", async () => {
   const url = "https://github.com/acme/app/pull/7";
   const card = {
