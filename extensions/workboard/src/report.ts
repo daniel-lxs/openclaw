@@ -3,14 +3,88 @@ import type {
   WorkboardAskKind,
   WorkboardCard,
   WorkboardReport,
+  WorkboardReportAction,
 } from "@openclaw/workboard-contract";
 import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
 import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
+import { Type } from "typebox";
 import { oneLine } from "./follow-up-policy.js";
 import { cardSessionKey } from "./store-card-helpers.js";
+import { normalizeBoundedString } from "./store-normalizers.js";
 import type { WorkboardStore } from "./store.js";
+import { cardIdField, strictObject } from "./tools-card-mutations.js";
 
 const MAX_ASKS = 10;
+
+const actionLabel = Type.String({ minLength: 1, maxLength: 80 });
+
+const reportActionsSchema = Type.Array(
+  Type.Union([
+    Type.Object(
+      { label: actionLabel, reply: Type.String({ minLength: 1, maxLength: 2000 }) },
+      { additionalProperties: false },
+    ),
+    Type.Object(
+      { label: actionLabel, url: Type.String({ minLength: 1, maxLength: 2000 }) },
+      { additionalProperties: false },
+    ),
+  ]),
+  {
+    maxItems: MAX_ASKS,
+    description:
+      "Replace the current buttons in display order. Each has a label and either a reply sent back to this conversation or an HTTP(S) URL. Pass [] to clear.",
+  },
+);
+
+export const reportSchema = strictObject({
+  id: cardIdField(),
+  line: Type.Optional(Type.String({ minLength: 1, maxLength: 240 })),
+  actions: Type.Optional(reportActionsSchema),
+  ask: Type.Optional(
+    strictObject({
+      kind: Type.Union(
+        (["question", "merge", "ship", "post"] as const).map((kind) => Type.Literal(kind)),
+      ),
+      text: Type.String({ minLength: 1, maxLength: 240, description: "One line." }),
+    }),
+  ),
+  withdraw: Type.Optional(Type.String({ description: "Ask id that no longer needs an answer." })),
+  next: Type.Optional(
+    strictObject({
+      kind: Type.Union([Type.Literal("try"), Type.Literal("merge_branch"), Type.Literal("none")]),
+      url: Type.Optional(Type.String({ maxLength: 2000 })),
+    }),
+  ),
+  verified: Type.Optional(Type.Array(Type.String(), { maxItems: 40 })),
+});
+
+function reportActions(input: unknown, previous: WorkboardReportAction[] | undefined) {
+  if (input === undefined) {
+    return previous;
+  }
+  if (!Array.isArray(input) || input.length > MAX_ASKS) {
+    throw new Error("Pass an array of up to ten card actions.");
+  }
+  const labels = new Set<string>();
+  return input.map((item): WorkboardReportAction => {
+    const entry = asOptionalRecord(item);
+    const label = normalizeBoundedString(entry?.label, undefined, 80, "action label");
+    const reply = normalizeBoundedString(entry?.reply, undefined, 2000, "action reply");
+    const url = normalizeBoundedString(entry?.url, undefined, 2000, "action URL");
+    if (!label || labels.has(label) || Boolean(reply) === Boolean(url)) {
+      throw new Error("Each card action needs a distinct label and either a reply or a link.");
+    }
+    labels.add(label);
+    if (url && !["http:", "https:"].includes(URL.parse(url)?.protocol ?? "")) {
+      throw new Error("Use an http or https link for the card action.");
+    }
+    const same = previous?.find(
+      (action) =>
+        action.label === label && ("reply" in action ? action.reply === reply : action.url === url),
+    );
+    return same ?? { id: randomUUID(), label, ...(reply ? { reply } : { url: url! }) };
+  });
+}
 
 /** Only the orchestrator writes what the person sees; a worker cannot vouch for its own work. */
 export async function reportWorkboardCard(params: {
@@ -46,6 +120,7 @@ export async function reportWorkboardCard(params: {
     if (previous && previous.by.sessionKey !== sessionKey) {
       throw new Error("Another orchestrator session reports this card.");
     }
+    const actions = reportActions(input.actions, previous?.actions);
     const asks = (previous?.asks ?? []).filter((entry) => entry.id !== input.withdraw);
     const text = typeof ask?.text === "string" ? oneLine(ask.text, 240) : "";
     if (text && !asks.some((entry) => entry.text === text)) {
@@ -76,6 +151,7 @@ export async function reportWorkboardCard(params: {
             : previous?.next;
     return {
       by: { sessionKey, agentId },
+      ...(actions?.length ? { actions } : {}),
       ...(line ? { line } : {}),
       ...(asks.length ? { asks } : {}),
       ...(step ? { next: step } : {}),

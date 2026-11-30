@@ -5548,3 +5548,13 @@ workboard-inline-text {
   font-size: var(--control-ui-text-sm);
   line-height: 1.45;
 }
+
+.workboard-report__actions {
+  align-items: center;
+  gap: var(--space-2);
+}
+.workboard-report__actions .switchboard-button {
+  border-radius: var(--radius-full);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -105,6 +105,44 @@ describe("Switchboard view", () => {
     });
   });
 
+  it("stores only the reporting orchestrator's buttons, preserving offers on refresh and clearing them explicitly", async () => {
+    const store = createWorkboardSqliteTestStore();
+    const by = { agentId: "main", sessionKey: "agent:main:main" };
+    const created = await store.create({ title: "Guide", sessionKey: "agent:worker:one" });
+    const save = (input: Record<string, unknown>, sessionKey = by.sessionKey) =>
+      reportWorkboardCard({
+        store,
+        id: created.id,
+        input,
+        caller: { agentId: by.agentId, sessionKey },
+      });
+    const actions = [
+      { label: "Preview", url: "https://example.org/guide" },
+      { label: "Use this wording", reply: "Please use the proposed wording." },
+    ];
+    await expect(save({ actions }, "agent:worker:one")).rejects.toThrow(/worker cannot report/);
+    const first = (await save({ actions })).metadata!.automation!.report!.actions!;
+    expect(first).toMatchObject(actions);
+    expect(new Set(first.map((action) => action.id)).size).toBe(2);
+    expect((await save({ line: "Draft checked." })).metadata!.automation!.report!.actions).toEqual(
+      first,
+    );
+    expect((await save({ actions })).metadata!.automation!.report!.actions).toEqual(first);
+    await expect(
+      save({ actions: [{ label: "Open", url: "javascript:alert(1)" }] }),
+    ).rejects.toThrow(/link/);
+    await expect(
+      save({ actions: [{ label: "Both", url: actions[0]!.url, reply: "yes" }] }),
+    ).rejects.toThrow(/either/);
+    const changed = (
+      await save({ actions: [actions[0], { ...actions[1], reply: "Use the revised wording." }] })
+    ).metadata!.automation!.report!.actions!;
+    expect(changed[0]).toEqual(first[0]);
+    expect(changed[1]!.id).not.toBe(first[1]!.id);
+    await save({ actions: [] });
+    expect((await store.get(created.id))!.metadata!.automation!.report!.actions).toBeUndefined();
+  });
+
   it("marks only what the orchestrator verified", async () => {
     const store = createWorkboardSqliteTestStore();
     const created = await store.create({ title: "Fix", sessionKey: "agent:worker:a" });

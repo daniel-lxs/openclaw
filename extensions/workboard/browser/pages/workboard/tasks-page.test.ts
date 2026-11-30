@@ -35,129 +35,76 @@ it("shows the five summary columns in order with access to the Cards board below
   );
 });
 
-it("keeps an unreadable pull request on the board and refreshes it after a refused Land", async () => {
-  const url = "https://github.com/acme/app/pull/7";
-  const card = {
-    id: "card",
-    title: "Returns note",
-    status: "done",
-    labels: [],
-    updatedAt: 1,
-    metadata: { proof: [{ id: "p", status: "passed", createdAt: 1, url }] },
-  };
-  let head = "old";
-  let readable = false;
-  const replies: Record<string, (params?: { head?: string }) => unknown> = {
-    "workboard.cards.list": () => ({ cards: [card] }),
-    "sessions.list": () => ({ sessions: [] }),
-    "question.list": () => ({ questions: [] }),
-    "workboard.cards.pullRequests": () => ({
-      pullRequests: readable
-        ? [
-            {
-              url,
-              title: "Note",
-              state: "open",
-              head,
-              checks: { passed: 0, failed: 0, pending: 0 },
-            },
-          ]
-        : [{ url, error: "Pull request read failed" }],
-    }),
-    "workboard.cards.finish": (params) => {
-      if (params?.head !== "new") {
-        head = "new";
-        throw new Error("The pull request changed since you looked.");
-      }
-      return { outcome: "merged", removed: true };
-    },
-  };
-  const fixture = workboardTestHost();
-  Object.assign(fixture.connection, { connected: true, canWrite: true, canAdmin: true });
-  const request = vi.fn(async (method: string, params?: { head?: string }) =>
-    replies[method]!(params),
-  );
-  fixture.host.request = request as typeof fixture.host.request;
-  const container = document.body.appendChild(document.createElement("div"));
-  const view = createTasksPage(container, createViewContext(fixture.host, {}));
-  onTestFinished(() => view?.dispose?.());
-  const button = (label: string) =>
-    [...container.querySelectorAll("button")].find((element) => element.textContent === label);
-  const land = () => button("Land");
-  const finishes = () =>
-    request.mock.calls.filter(([method]) => method === "workboard.cards.finish");
-
-  await vi.waitFor(() => expect(container.textContent).toContain("Pull request read failed"));
-  expect(button("Close")).toBeUndefined();
-  readable = true;
-  button("Refresh")!.click();
-  await vi.waitFor(() => expect(land()).toBeDefined());
-  land()!.click();
-  await vi.waitFor(() => expect(container.textContent).toContain("changed since you looked"));
-  await vi.waitFor(() => {
-    expect(land()?.disabled).toBe(false);
-    land()!.click();
-    expect(finishes().at(-1)?.[1]).toMatchObject({ head: "new" });
-  });
-});
-
-it("offers the open pull request decisions and sends Park to the reporting orchestrator", async () => {
-  const url = "https://github.com/acme/app/pull/27";
-  const by = { agentId: "coordinator", sessionKey: "agent:coordinator:thread:review" };
-  const card = {
-    id: "handoff",
-    title: "Publish the guide",
-    status: "blocked",
-    agentId: "writer",
-    updatedAt: 1,
-    sourceUrl: url,
-    metadata: {
-      automation: {
-        report: { by, asks: [{ id: "merge", kind: "merge", text: "Land the guide?", at: 1 }] },
-      },
-    },
-  };
+it("renders the orchestrator’s labels and sends the offered reply back to the same conversation", async () => {
   const fixture = workboardTestHost();
   Object.assign(fixture.connection, { connected: true, canWrite: true, canAdmin: true });
   Object.assign(fixture.host.agents, { defaultId: "coordinator" });
-  const replies: Record<string, unknown> = {
-    "workboard.cards.list": { cards: [card] },
-    "sessions.list": { sessions: [] },
-    "question.list": { questions: [] },
-    "workboard.cards.pullRequests": {
-      pullRequests: [
-        {
-          url,
-          title: "Guide",
-          head: "reviewed",
-          state: "open",
-          checks: { passed: 1, pending: 0, failed: 0 },
-        },
-      ],
+  const by = { agentId: "coordinator", sessionKey: "agent:coordinator:thread:review" };
+  const url = "https://example.org/welcome";
+  const actions = [
+    { id: "read", label: "Read the draft", url },
+    { id: "accept", label: "Approve wording", reply: "The wording is approved." },
+  ];
+  const cards = [
+    {
+      id: "card",
+      title: "Welcome guide",
+      status: "review",
+      updatedAt: 1,
+      sourceUrl: "https://github.com/acme/app/pull/27",
+      metadata: { automation: { report: { by, actions } } },
     },
-  };
-  const request = vi.fn(async (method: string, _params?: unknown) => replies[method] ?? {});
+    {
+      id: "empty",
+      title: "Finished guide",
+      status: "done",
+      sourceUrl: "https://github.com/acme/app/pull/12",
+      updatedAt: 1,
+    },
+  ];
+  const request = vi.fn(async (method: string, _params?: unknown) => {
+    if (method === "workboard.cards.list") {
+      return { cards };
+    }
+    if (method === "sessions.list") {
+      return { sessions: [] };
+    }
+    if (method === "question.list") {
+      return { questions: [] };
+    }
+    if (method === "workboard.cards.pullRequests") {
+      return { pullRequests: [] };
+    }
+    return {};
+  });
   fixture.host.request = request as typeof fixture.host.request;
   const container = document.body.appendChild(document.createElement("div"));
   const view = createTasksPage(container, createViewContext(fixture.host, {}));
   onTestFinished(() => view?.dispose?.());
-  const item = () => container.querySelector(".switchboard-item");
-  await vi.waitFor(() => expect(item()?.textContent).toContain("Close PR"));
-  expect(item()?.querySelector('a[href="/chat/coordinator"]')).toBeTruthy();
-  expect(item()?.querySelector('a[href="' + url + '"]')).toBeTruthy();
-  const buttons = [...item()!.querySelectorAll("button")];
-  expect(buttons.map((b) => b.textContent?.trim())).toEqual(
-    expect.arrayContaining(["Land", "Park", "Close PR"]),
-  );
-  buttons.find((b) => b.textContent?.trim() === "Park")!.click();
-  await vi.waitFor(() =>
-    expect(request).toHaveBeenCalledWith("workboard.cards.answered", {
-      id: "handoff",
-      askId: "merge",
-      answer: "Park",
-      accepted: false,
+  const item = (title: string) =>
+    [...container.querySelectorAll(".switchboard-item")].find(
+      (el) => el.querySelector("h3")?.textContent === title,
+    );
+  await vi.waitFor(() => expect(item("Welcome guide")).toBeDefined());
+  const row = item("Welcome guide")!.querySelector(".workboard-report__actions")!;
+  expect([...row.querySelectorAll("a,button")].map((el) => el.textContent?.trim())).toEqual([
+    "Talk to orchestrator",
+    "Read the draft",
+    "Approve wording",
+  ]);
+  expect(row.querySelector('a[target="_blank"]')?.getAttribute("href")).toBe(url);
+  const button = row.querySelector("button")!;
+  button.click();
+  await vi.waitFor(() => expect(button.disabled).toBe(true));
+  expect(request).toHaveBeenCalledWith(
+    "chat.send",
+    expect.objectContaining({
+      ...by,
+      message: expect.stringContaining(actions[1]!.reply!),
+      idempotencyKey: "workboard:card:accept",
     }),
   );
-  expect(request).toHaveBeenCalledWith("chat.send", expect.objectContaining(by));
   expect(request.mock.calls.some(([method]) => method === "workboard.cards.finish")).toBe(false);
+  expect(item("Finished guide")!.querySelectorAll("button")).toHaveLength(0);
+  expect(item("Finished guide")!.textContent).not.toMatch(/What’s next|No next step|Land/);
 });

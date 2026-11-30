@@ -12,7 +12,7 @@ import { Type } from "typebox";
 import { redactClaimToken } from "./card-redaction.js";
 import type { WorkboardFollowUps } from "./follow-up.js";
 import { isProofFilePath, readProofFile } from "./proof-image.js";
-import { reportWorkboardCard } from "./report.js";
+import { reportSchema, reportWorkboardCard } from "./report.js";
 import { normalizeCappedStringList } from "./store-string-lists.js";
 import type { WorkboardStore } from "./store.js";
 import {
@@ -155,26 +155,6 @@ const toolSchemas = {
       }),
     ),
     token: ScopedClaimTokenField,
-  }),
-  report: strictObject({
-    id: cardIdField(),
-    line: Type.Optional(Type.String({ minLength: 1, maxLength: 240 })),
-    ask: Type.Optional(
-      strictObject({
-        kind: Type.Union(
-          (["question", "merge", "ship", "post"] as const).map((kind) => Type.Literal(kind)),
-        ),
-        text: Type.String({ minLength: 1, maxLength: 240, description: "One line." }),
-      }),
-    ),
-    withdraw: Type.Optional(Type.String({ description: "Ask id that no longer needs an answer." })),
-    next: Type.Optional(
-      strictObject({
-        kind: Type.Union([Type.Literal("try"), Type.Literal("merge_branch"), Type.Literal("none")]),
-        url: Type.Optional(Type.String({ maxLength: 2000 })),
-      }),
-    ),
-    verified: Type.Optional(Type.Array(Type.String(), { maxItems: 40 })),
   }),
   complete: strictObject({
     id: cardIdField(),
@@ -501,8 +481,8 @@ export function createWorkboardTools(params: {
       name: "workboard_report",
       label: "Workboard Report",
       description:
-        "Orchestrator only: what the person sees for a card. line is one sentence on what is true now and who moves next; set it on every change. ask adds a question only the person can answer, or a merge, ship or post decision; it stays until they answer. next offers them a step on finished work: try (with url) or merge_branch; set none once it no longer applies. verified lists proof or attachment ids you opened and checked yourself; never mark a worker's claim you did not check. A pull request linked in proof gets its own Land button. When the person says yes to a merge, ship or post, that same card is reopened: do the work on it, never on a new card, close it as done once verified, or block it and say what failed.",
-      parameters: toolSchemas.report,
+        "Report a card to the person. Set line to the result and who acts next. Offer actions only when the person has something to do: each button has your label and exactly one reply (sent back to this session) or url (opened in the browser). Replace actions to update the choices, or send [] when none remain. Use ask for an outstanding question; withdraw it when answered. A link in proof is evidence. Offer a button explicitly for reviewing a draft, approving a change, or trying a result. Continue the same card when a reply arrives. Mark only proof or attachment ids you checked yourself as verified.",
+      parameters: reportSchema,
       execute: async (_toolCallId, rawParams) => {
         const record = asNonArrayRecord(rawParams);
         const card = await store.requireCardByIdOrPrefix(

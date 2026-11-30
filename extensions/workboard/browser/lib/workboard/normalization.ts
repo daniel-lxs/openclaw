@@ -132,6 +132,24 @@ const automationSchema = sparseObject({
       ])
       .optional()
       .catch(undefined),
+    actions: tolerantArray(
+      z.union([
+        z
+          .object({
+            id: trimmedRequiredStringSchema,
+            label: trimmedRequiredStringSchema,
+            reply: trimmedRequiredStringSchema,
+          })
+          .strict(),
+        z
+          .object({
+            id: trimmedRequiredStringSchema,
+            label: trimmedRequiredStringSchema,
+            url: z.url({ protocol: /^https?$/ }),
+          })
+          .strict(),
+      ]),
+    ),
     verified: automationStringsSchema,
   })
     .optional()

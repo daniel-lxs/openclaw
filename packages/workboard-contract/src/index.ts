@@ -398,6 +398,12 @@ export type WorkboardAutomation = {
 
 export type WorkboardAskKind = "question" | "merge" | "ship" | "post";
 
+/** A button offered by the reporting orchestrator. Its ID identifies this offer across refreshes. */
+export type WorkboardReportAction = { id: string; label: string } & (
+  | { reply: string }
+  | { url: string }
+);
+
 /** What the orchestrator tells the person about a card. Workers cannot write it. */
 export type WorkboardReport = {
   /** The orchestrator session. Answers go back to it. */
@@ -407,6 +413,7 @@ export type WorkboardReport = {
   /** Questions and decisions only the person can answer; each leaves once answered. */
   asks?: Array<{ id: string; kind: WorkboardAskKind; text: string; at: number }>;
   next?: { kind: "try"; url: string } | { kind: "merge_branch" };
+  actions?: WorkboardReportAction[];
   /** Ids of proof and attachments the orchestrator looked at itself. */
   verified?: string[];
   /** The person said yes to work that has not finished yet. */

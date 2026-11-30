@@ -47,7 +47,6 @@ export type WorkboardProps = {
   client: GatewayBrowserClient | null;
   connected: boolean;
   canWrite?: boolean;
-  canAdmin?: boolean;
   canGrant?: boolean;
   canModelOverride?: boolean;
   agentsList: WorkboardAgentsList | null;
@@ -62,7 +61,6 @@ export type WorkboardProps = {
   onBoardFilterChange?: (boardFilter: string) => void;
   onNewBoard?: () => void;
   onRequestUpdate?: () => void;
-  onRefresh?: () => void;
 };
 
 export function workboardViewState(owner: () => Pick<WorkboardProps, "host" | "revision">) {

@@ -638,8 +638,6 @@ function CardDetailsContent(props: WorkboardProps & { card: WorkboardCard }) {
                       host={workboardHost()}
                       homeAgentId={homeAgentId()}
                       writable={action().writable}
-                      admin={props.canAdmin === true}
-                      onRefresh={props.onRefresh}
                     />
                   )}
                 </Show>

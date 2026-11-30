@@ -34,7 +34,6 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
   const [refreshRevision, setRefreshRevision] = createSignal(0);
   const [access, setAccess] = createSignal({
     write: false,
-    admin: false,
     home: null as string | null,
   });
 
@@ -142,7 +141,6 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
       !disposed && !context.signal.aborted && context.presented && host.connection.connected;
     setAccess({
       write: host.connection.canWrite,
-      admin: host.connection.canAdmin,
       home: host.agents.defaultId,
     });
     if (next === connected) {
@@ -260,10 +258,8 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
                                 host={host}
                                 homeAgentId={access().home}
                                 writable={access().write}
-                                admin={access().admin}
                                 refreshRevision={refreshRevision()}
                                 onNotice={setNotice}
-                                onRefresh={refreshCards}
                               />
                             </li>
                           );

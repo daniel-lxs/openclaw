@@ -2,8 +2,7 @@
 import {
   workboardCardPullRequestUrls,
   type WorkboardCard,
-  type WorkboardPullRequest,
-  type WorkboardReport,
+  type WorkboardReportAction,
 } from "@openclaw/workboard-contract";
 import type { ControlUiHost } from "openclaw/plugin-sdk/control-ui";
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
@@ -11,12 +10,10 @@ import { icons } from "../../components/icons.tsx";
 import { t } from "../../i18n/index.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { switchboardColumnForCard } from "../../lib/workboard/card-columns.ts";
+import { workboardPageTarget } from "./page-target.ts";
 import { CardProof, pullName, PullRow, type PullResult } from "./proof-view.tsx";
 import { cardProof, cardStatusLine, reportText } from "./switchboard-model.ts";
 import { formatUpdatedTime } from "./view-helpers.tsx";
-
-const SAME_CARD = "This is not a new request: keep it on that card.";
-type Ask = NonNullable<WorkboardReport["asks"]>[number];
 
 export function OrchestratorChatLink(props: {
   agentId: string | null | undefined;
@@ -45,11 +42,9 @@ export function CardReport(props: {
   host: ControlUiHost;
   homeAgentId?: string | null;
   writable: boolean;
-  admin: boolean;
   expanded?: boolean;
   refreshRevision?: number;
   onNotice?: (text: string) => void;
-  onRefresh?: () => void;
 }) {
   const host = untrack(() => props.host);
   const card = () => props.card;
@@ -67,7 +62,7 @@ export function CardReport(props: {
     equals: (prev, next) => prev.length === next.length && prev.every((url, i) => url === next[i]),
   });
   const [pulls, setPulls] = createSignal<PullResult[]>();
-  const [retry, setRetry] = createSignal(0);
+  const [sent, setSent] = createSignal<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = createSignal(false);
   const [feedback, setFeedback] = createSignal("");
   const [error, setError] = createSignal("");
@@ -83,7 +78,6 @@ export function CardReport(props: {
             links: urls(),
             updatedAt: updatedAt(),
             refreshRevision: props.refreshRevision,
-            retry: retry(),
           }
         : undefined,
     (query) => {
@@ -118,124 +112,48 @@ export function CardReport(props: {
       };
     },
   );
-  const openPulls = () =>
-    (pulls() ?? []).filter((p): p is WorkboardPullRequest => "state" in p && p.state === "open");
-  const landable = () => openPulls().filter((p) => !p.blocker);
   const finished = () => group() === "done";
-  const reading = () => writable() && urls().length > 0 && !pulls();
-  const allKnown = () => urls().every((url) => pulls()?.some((p) => p.url === url && "state" in p));
-  const send = async (by: WorkboardReport["by"], message: string, idempotencyKey: string) => {
-    await host.request("chat.send", { ...by, message, idempotencyKey });
-  };
-  const act = async (message: string, run: () => Promise<void>) => {
-    if (busy()) {
+  const reading = () => canReadPulls() && !pulls();
+  const actions = () =>
+    card().metadata?.archivedAt
+      ? []
+      : (report()?.actions ?? []).filter((action) => "url" in action || writable());
+  const sendReply = async (action: WorkboardReportAction & { reply: string }) => {
+    const current = report();
+    if (!current || busy() || sent().has(action.id)) {
       return;
     }
     setBusy(true);
     setError("");
     setFeedback("");
+    const href = host.navigation.pageHref(workboardPageTarget(undefined, card().id));
     try {
-      await run();
+      await host.request("chat.send", {
+        ...current.by,
+        message: `About "${card().title}" ([Workboard card](${href})):\n${action.reply}`,
+        idempotencyKey: `workboard:${card().id}:${action.id}`,
+      });
+      setSent(
+        (previous) =>
+          new Set([
+            action.id,
+            ...actions()
+              .filter((offered) => previous.has(offered.id))
+              .map((offered) => offered.id),
+          ]),
+      );
+      const notice = t("workboard.tasks.answerSent");
       if (props.onNotice) {
-        props.onNotice(message);
+        props.onNotice(notice);
       } else {
-        setFeedback(message);
+        setFeedback(notice);
       }
     } catch (cause) {
       setError(formatUiError(cause));
     } finally {
       setBusy(false);
-      setRetry((n) => n + 1);
-      props.onRefresh?.();
     }
   };
-  const answer = (ask: Ask, reply: string, accepted: boolean) => {
-    const { id, title } = card();
-    const by = report()!.by;
-    return act(t("workboard.tasks.answerSent"), async () => {
-      await send(
-        by,
-        `About "${title}": ${ask.text}\nMy answer: ${reply}${accepted ? `\n${SAME_CARD}` : ""}`,
-        `switchboard:${ask.id}:${reply}`,
-      );
-      await host.request("workboard.cards.answered", {
-        id,
-        askId: ask.id,
-        answer: reply,
-        accepted,
-      });
-    });
-  };
-  const finish = (pull: WorkboardPullRequest, action: "land" | "close", ask?: Ask) => {
-    const { id, title } = card();
-    const by = report()?.by;
-    const name = pullName(pull.url);
-    return act(
-      t(action === "land" ? "workboard.tasks.landed" : "workboard.tasks.closed", { name }),
-      async () => {
-        const result = await host.request<{ outcome: string }>("workboard.cards.finish", {
-          id,
-          url: pull.url,
-          head: pull.head,
-          action,
-          ...(ask ? { askId: ask.id } : {}),
-        });
-        if (result.outcome === "queued") {
-          throw new Error(t("workboard.tasks.queued"));
-        }
-        if (ask && by) {
-          await send(
-            by,
-            `About "${title}": ${ask.text}\nMy answer: I ${action === "land" ? "merged" : "closed"} ${pull.url}.`,
-            `switchboard:${ask.id}:${action === "land" ? "landed" : "closed"}`,
-          );
-        }
-      },
-    );
-  };
-  const mergeBranch = () => {
-    const { id, title } = card();
-    const by = report()!.by;
-    return act(t("workboard.tasks.mergeAsked"), async () => {
-      await send(by, `Merge the branch for "${title}". ${SAME_CARD}`, `switchboard:merge:${id}`);
-      await host.request("workboard.cards.answered", {
-        id,
-        answer: t("workboard.tasks.mergeBranch"),
-      });
-    });
-  };
-  const Land = (input: { ask?: Ask }) => (
-    <For each={landable()} keyed={(p) => p.url}>
-      {(p) => (
-        <button
-          type="button"
-          class="switchboard-button switchboard-button--primary"
-          disabled={busy()}
-          onClick={() => void finish(p(), "land", input.ask)}
-        >
-          {landable().length > 1
-            ? t("workboard.tasks.landNamed", { name: pullName(p().url) })
-            : t("workboard.tasks.land")}
-        </button>
-      )}
-    </For>
-  );
-  const ClosePulls = (input: { ask?: Ask }) => (
-    <For each={openPulls()} keyed={(p) => p.url}>
-      {(p) => (
-        <button
-          type="button"
-          class="switchboard-button"
-          disabled={busy()}
-          onClick={() => void finish(p(), "close", input.ask)}
-        >
-          {openPulls().length === 1
-            ? t("workboard.report.closePr")
-            : t("workboard.report.closeNamed", { name: pullName(p().url) })}
-        </button>
-      )}
-    </For>
-  );
   const workspace = () => automation()?.workspace;
   const artifacts = () =>
     card().metadata?.artifacts?.filter(
@@ -249,10 +167,13 @@ export function CardReport(props: {
   const proof = createMemo(() => cardProof(card()));
   const hasProof = () => proof().images.length + proof().files.length + proof().checks.length > 0;
   const asks = () => report()?.asks ?? [];
-  const tryUrl = () => {
-    const next = report()?.next;
-    return next?.kind === "try" ? webUrl(next.url) : undefined;
+  // Previously recorded next steps remain readable in the handoff.
+  const next = () => report()?.next;
+  const nextUrl = () => {
+    const step = next();
+    return step?.kind === "try" ? webUrl(step.url) : undefined;
   };
+
   return (
     <div class={["workboard-report", { "workboard-report--expanded": props.expanded }]}>
       <div class="workboard-report__lead">
@@ -273,7 +194,43 @@ export function CardReport(props: {
         >
           <p class="workboard-report__result">{line()}</p>
         </Show>
-        <OrchestratorChatLink agentId={props.homeAgentId} basePath={host.basePath} />
+        <div class="switchboard-actions workboard-report__actions">
+          <OrchestratorChatLink agentId={props.homeAgentId} basePath={host.basePath} />
+          <For each={actions()} keyed={(action) => action.id}>
+            {(action) => {
+              const reply = () => {
+                const offered = action();
+                return "reply" in offered ? offered : undefined;
+              };
+              const url = () => {
+                const offered = action();
+                return "url" in offered ? offered.url : undefined;
+              };
+              return (
+                <Show
+                  when={reply()}
+                  fallback={
+                    <a class="switchboard-button" href={url()} target="_blank" rel="noreferrer">
+                      {text(action().label)}
+                    </a>
+                  }
+                >
+                  {(choice) => (
+                    <button
+                      class="switchboard-button"
+                      type="button"
+                      disabled={busy() || sent().has(choice().id)}
+                      title={text(choice().reply)}
+                      onClick={() => void sendReply(choice())}
+                    >
+                      {text(choice().label)}
+                    </button>
+                  )}
+                </Show>
+              );
+            }}
+          </For>
+        </div>
       </div>
       <Show when={hasProof() || (finished() && !urls().length)}>
         <section>
@@ -342,13 +299,14 @@ export function CardReport(props: {
               <div class="workboard-report__pull">
                 <Show
                   when={pulls()?.find((p) => p.url === url)}
-                  fallback={<span>{pullName(url)}</span>}
+                  fallback={
+                    <a href={url} target="_blank" rel="noreferrer">
+                      {pullName(url)}
+                    </a>
+                  }
                 >
                   {(p) => <PullRow result={p()} redact={text} />}
                 </Show>
-                <a href={url} target="_blank" rel="noreferrer">
-                  {t("workboard.report.github")}
-                </a>
               </div>
             )}
           </For>
@@ -365,119 +323,23 @@ export function CardReport(props: {
           </section>
         )}
       </Show>
-      <Show
-        when={
-          props.expanded || asks().length || (finished() && (report()?.next || openPulls().length))
-        }
-      >
+      <Show when={asks().length || nextUrl() || next()?.kind === "merge_branch"}>
         <section>
           <h3>{t("workboard.report.next")}</h3>
-          <For each={asks()} keyed={(a) => a.id}>
-            {(a) => (
-              <div class="switchboard-ask">
-                <p>{text(a().text)}</p>
-                <Show when={writable() && a().kind !== "question"}>
-                  <div class="switchboard-actions">
-                    <Show
-                      when={a().kind === "merge" && props.admin && landable().length}
-                      fallback={
-                        <button
-                          type="button"
-                          class="switchboard-button switchboard-button--primary"
-                          disabled={busy() || (a().kind === "merge" && reading())}
-                          onClick={() =>
-                            void answer(a(), t(`workboard.tasks.yes_${a().kind}`), true)
-                          }
-                        >
-                          {t(`workboard.tasks.yes_${a().kind}`)}
-                        </button>
-                      }
-                    >
-                      <Land ask={a()} />
-                    </Show>
-                    <button
-                      type="button"
-                      class="switchboard-button"
-                      disabled={busy()}
-                      onClick={() => void answer(a(), t(`workboard.tasks.no_${a().kind}`), false)}
-                    >
-                      {t(`workboard.tasks.no_${a().kind}`)}
-                    </button>
-                    <Show when={a().kind === "merge" && props.admin}>
-                      <ClosePulls ask={a()} />
-                    </Show>
-                  </div>
-                </Show>
-              </div>
-            )}
+          <For each={asks()} keyed={(ask) => ask.id}>
+            {(ask) => <p>{text(ask().text)}</p>}
           </For>
-          <Show when={finished()}>
-            <div class="switchboard-actions">
-              <Show when={tryUrl()}>
-                {(url) => (
-                  <a class="switchboard-button" href={url()} target="_blank" rel="noreferrer">
-                    {t("workboard.tasks.tryIt")}
-                  </a>
-                )}
-              </Show>
-              <Show when={report()?.next?.kind === "merge_branch"}>
-                <Show when={writable()} fallback={<p>{t("workboard.tasks.mergeBranch")}</p>}>
-                  <button
-                    type="button"
-                    class="switchboard-button"
-                    disabled={busy()}
-                    onClick={() => void mergeBranch()}
-                  >
-                    {t("workboard.tasks.mergeBranch")}
-                  </button>
-                </Show>
-              </Show>
-              <Show when={writable() && props.admin}>
-                <Land />
-                <ClosePulls />
-              </Show>
-            </div>
+          <Show when={nextUrl()}>
+            {(url) => (
+              <a href={url()} target="_blank" rel="noreferrer">
+                {t("workboard.tasks.tryIt")}
+              </a>
+            )}
           </Show>
-          <Show
-            when={
-              props.expanded &&
-              !asks().length &&
-              !(
-                finished() &&
-                (tryUrl() || report()?.next?.kind === "merge_branch" || openPulls().length)
-              )
-            }
-          >
-            <p>
-              {t(
-                group() === "working"
-                  ? "workboard.report.working"
-                  : group() === "stalled"
-                    ? "workboard.report.stalled"
-                    : group() === "parked"
-                      ? "workboard.report.parked"
-                      : "workboard.report.noNext",
-              )}
-            </p>
+          <Show when={next()?.kind === "merge_branch"}>
+            <p>{t("workboard.tasks.mergeBranch")}</p>
           </Show>
         </section>
-      </Show>
-      <Show when={!props.expanded && finished() && writable() && allKnown() && !openPulls().length}>
-        <button
-          type="button"
-          class="switchboard-button"
-          disabled={busy()}
-          onClick={() =>
-            void act(t("workboard.tasks.closed", { name: card().title }), async () => {
-              await host.request("workboard.cards.archive", {
-                id: card().id,
-                archived: true,
-              });
-            })
-          }
-        >
-          {t("workboard.tasks.close")}
-        </button>
       </Show>
       <Show when={error()}>
         <p role="alert">{error()}</p>

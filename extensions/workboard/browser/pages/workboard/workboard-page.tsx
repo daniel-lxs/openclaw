@@ -336,7 +336,6 @@ export function createWorkboardPage(
         client: connected ? host : null,
         connected,
         canWrite: host.connection.canWrite,
-        canAdmin: host.connection.canAdmin,
         canGrant: host.connection.canGrant,
         canModelOverride: host.connection.canAdmin,
         agentsList,

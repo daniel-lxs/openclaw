@@ -56,14 +56,13 @@ questions. **Open Cards board** takes you to the underlying board.
   and sessions with a parked task.
 - **Needs my attention** lists open questions, sessions waiting for you, and cards
   with a question or decision from the orchestrator. Open the orchestrator chat to
-  answer a question, or use the decision buttons on the card.
+  answer a question, or choose a reply the orchestrator offered on the card.
 - **Working** lists work in progress, including work the orchestrator is checking
   or carrying out after your approval.
 - **Stalled** lists blocked cards, running cards whose worker has stopped reporting,
   and active tasks whose session run failed, timed out, or was interrupted. A card
   with a pending question for you appears in **Needs my attention**.
-- **Done** lists finished work. A finished card offers its next step when available
-  (**Land**, **Try it**, or **Merge the branch**) and **Close**.
+- **Done** lists finished work. The orchestrator can offer a next step on a finished card.
 
 The **All boards** Cards page uses the same five columns for cards. Select a
 column name above the board to filter it. Select it again to clear that filter.
@@ -71,17 +70,16 @@ Use **Filters → Workflow status** to narrow a group to a particular step, such
 Drag within a column to reorder cards while keeping their workflow status.
 A move to **Parked**, **Working**, **Stalled**, or **Done** uses Todo, Running,
 Blocked, or Done when that status places the card in the chosen column.
-**Needs my attention** holds cards with an open request. Use the card’s decision buttons or discuss it in the orchestrator chat. The card editor and individual boards retain the full workflow statuses.
+**Needs my attention** holds cards with an open request. Choose an offered action or discuss the question with the orchestrator. The card editor and individual boards retain the full workflow statuses.
 
 Open an orchestrator card to read the result, inspect the checks and attachments,
 and find the files, branch, or pull request. **What’s next** shows any pending
 decision or suggested action. **Talk to orchestrator** opens the main Home chat
 from the sidebar, including when a different agent did the work.
 
-**Worker reported** identifies proof supplied by the worker. **Orchestrator
-verified** marks evidence the orchestrator says it checked. Linked pull requests
-open on GitHub. When GitHub reports a pull request is ready, an operator with the
-required access can land it from the card.
+**Worker reported** identifies proof supplied by the worker. **Orchestrator verified**
+marks evidence the orchestrator says it checked. Linked pull requests are work
+locations. The orchestrator decides whether to offer a review or merge action.
 
 ### Proof
 
@@ -94,26 +92,20 @@ source URL counts only when none of those name one.
 
 ### What the orchestrator writes
 
-`workboard_report` sets a card's status line, asks, next step and verified proof
-ids. Answering an ask updates the status line. Saying yes to a merge, ship or post
-ask, or pressing **Merge the branch**, reopens the same card and shows it under
-**Working** until it is done again. Answering a question on a blocked card can
-reopen it the same way.
-Saying yes to a merge or ship also removes an earlier next step. The card's worker cannot call it, and once a session reports a card, other
-sessions cannot. `workboard_attachment_read` returns a screenshot as an image so
-the orchestrator can look before it marks it verified. The mark is the
-orchestrator's statement; Workboard does not check that the file was opened.
+`workboard_report` belongs to the reporting orchestrator. Use `line` for the
+result and `ask` for an outstanding question. Supply `actions` in the order the
+person should see them beside **Talk to orchestrator**. Each action has a
+`label` and exactly one of these destinations:
 
-### Land and Close
+- `url` opens an HTTP or HTTPS link in a new tab.
+- `reply` sends the specified reply to the reporting orchestrator about this
+  card. The orchestrator handles any resulting work and updates the card.
 
-**Land** and **Close without merging** run the GitHub CLI (`gh`) on the Gateway
-host, so `gh` must be installed and signed in there, and the person needs
-`operator.admin`. **Land** merges only the commit shown on screen, only when
-GitHub reports it ready, by squash or merge commit, never by rebase. The card
-stays visible while another decision or pull request is open. Landing from a
-merge question answers that question. When every linked pull request is known
-to be closed or merged, **Close** archives the card. A card with no pull request
-can also be closed.
+For example, a draft can have `{"label":"Read the draft","url":"https://example.org/guide"}`
+and `{"label":"Approve wording","reply":"I approve the guide wording."}`.
+Reply buttons require write access. Omit `actions` to keep the current offer.
+Send a replacement list when the choices change, or `[]` to remove the buttons.
+Only mark proof and attachments you checked yourself in `verified`.
 
 ### Session tasks
 
@@ -813,28 +805,18 @@ when a handoff or blocker needs explanation. When a
 later worker message changes nothing you already reported, answer exactly
 `NO_REPLY`. Close the card with the verified result.
 
-The person reads only the Switchboard view. Give every request its own card. On
-each change, call `workboard_report` with a one-sentence `line`: what is true now
-and who moves next. Put a question only the person can answer, or a decision to
-merge, ship or post, in `ask`, one line each. Before closing a card, open its
-proof with `workboard_attachment_read`, check it, and list the ids you checked in
-`verified`. Set `next` when the person has a step: `try` with a URL, or
-`merge_branch`. `workboard_assign` already gives each worker that changes code its
-own worktree and branch.
+Give each request its own Workboard card. Use `workboard_report` to tell the
+person the result and who acts next. Put outstanding questions in `ask`. If
+there are choices, offer one labeled `actions` button per choice, each with the
+exact `reply` to send back to you. Use a `url` button for a draft, pull request,
+or result the person should open. A link attached as proof stays evidence.
 
-A yes to a merge, ship or post is not a new assignment, and its card is already
-reopened. Never create a card for it. If the card has a worker, send the brief to
-that same key and call `workboard_follow` with the card's id. If it has none, call
-`workboard_assign` with `action: "start"` and that card's id. Name the checkout and
-branch to merge into. Close the card as done only after you verify the result. If it fails,
-block the card, set `line` to what failed, and `ask` what to do when there is a
-choice to make.
-
-When the work is finished and the next step is the person's, close the card as done
-in the same turn and offer the button: set `next` to `merge_branch` or `try`, or
-link the pull request so it gets **Land**. Never leave a finished card in review
-saying the person moves next. A decision you need before the work can finish still
-goes in `ask`.
+When a reply arrives, continue the same card. Withdraw the answered ask and
+replace the actions with the choices that still apply, or pass `actions: []`.
+Use the existing worker for follow-ups. Only carry out the work the person
+approved. If work is ready for the person, close the card with the verified
+result and offer the appropriate actions. Before marking evidence in `verified`,
+open and check it with `workboard_attachment_read`.
 ```
 
 For the worker:
