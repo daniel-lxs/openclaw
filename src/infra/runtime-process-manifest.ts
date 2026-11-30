@@ -475,6 +475,7 @@ export const pluginRuntimeProcessManifest = {
   teamReportsStore: pluginRuntimeProcess("team-reports", "index", "src/store.worker"),
   teamReportsRun: pluginRuntimeProcess("team-reports", "index", "src/run.worker"),
   logbookStore: pluginRuntimeProcess("logbook", "index", "src/store.worker"),
+  switchboardStore: pluginRuntimeProcess("switchboard", "index", "src/store.worker"),
   workboardSqlite: pluginRuntimeProcess("workboard", "index", "src/sqlite-store.worker"),
 } as const;
 

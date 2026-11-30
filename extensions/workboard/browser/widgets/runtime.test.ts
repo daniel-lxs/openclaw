@@ -290,9 +290,7 @@ it.each([
     expect(select(card)?.value).toBe("running");
     expect(select(peer)?.value).toBe("running");
     expect(texts(mini, ".workboard-widget-mini__card strong")).toEqual(movedTitles);
-    expect(texts(board, ".workboard-column--summary-working .workboard-card h3")).toEqual(
-      movedTitles,
-    );
+    expect(texts(board, ".workboard-column--running .workboard-card h3")).toEqual(movedTitles);
   };
   if (success) {
     move.resolve({ card: moved });
@@ -338,10 +336,7 @@ it.each([
   await settle(() => expect(text(visible)).toContain("Ready card"));
   let move = () => changeStatus(hidden.container);
   if (input === "drop") {
-    const column = expectDefined(
-      query(hidden, ".workboard-column--summary-working"),
-      "destination column",
-    );
+    const column = expectDefined(query(hidden, ".workboard-column--running"), "destination column");
     startDrag(hidden);
     move = () => gesture(column, "drop");
   }
@@ -394,8 +389,6 @@ it.each(["mini", "board"] as const)("filters %s boards and archives", async (kin
   } else {
     const product = mount("board", { boardId: "product" });
     await settle(() => expect(text(product)).toContain("Other card"));
-    expect(query(product, ".workboard-column--summary-working")?.textContent).toContain(
-      "No cards yet",
-    );
+    expect(query(product, ".workboard-column--running")?.textContent).toContain("No cards yet");
   }
 });

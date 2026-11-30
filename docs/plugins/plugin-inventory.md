@@ -52,7 +52,7 @@ Each entry lists the package, distribution route, and description.
 
 ## Core npm package
 
-80 plugins
+82 plugins
 
 - **[a2a](/plugins/reference/a2a)** (`@openclaw/a2a`) - included in OpenClaw. A2A v1.0 Agent-to-Agent protocol channel plugin.
 
@@ -186,6 +186,8 @@ Each entry lists the package, distribution route, and description.
 
 - **[runway](/plugins/reference/runway)** (`@openclaw/runway-provider`) - included in OpenClaw. Adds video generation provider support.
 
+- **[screen-watch](/plugins/reference/screen-watch)** (`@openclaw/screen-watch`) - included in OpenClaw. Watches one app window on a paired Mac and wakes the agent only when a described event appears.
+
 - **[senseaudio](/plugins/reference/senseaudio)** (`@openclaw/senseaudio-provider`) - included in OpenClaw. Adds media understanding provider support.
 
 - **[session-share](/plugins/reference/session-share)** (`@openclaw/session-share`) - included in OpenClaw. Read-only OpenClaw sessions on paired gateways.
@@ -193,6 +195,8 @@ Each entry lists the package, distribution route, and description.
 - **[sglang](/plugins/reference/sglang)** (`@openclaw/sglang-provider`) - included in OpenClaw. Adds SGLang model provider support to OpenClaw.
 
 - **[skill-workshop](/plugins/reference/skill-workshop)** (`@openclaw/skill-workshop`) - included in OpenClaw. Learned skills each agent saves from its own work.
+
+- **[switchboard](/plugins/reference/switchboard)** (`@openclaw/switchboard`) - included in OpenClaw. Your orchestrator’s task board, decisions, and proof.
 
 - **[talk-voice](/plugins/reference/talk-voice)** (`openclaw`) - included in OpenClaw. Manage Talk voice selection (list/set).
 

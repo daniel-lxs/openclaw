@@ -23,7 +23,6 @@ import {
   type WorkboardDiagnosticKind,
   type WorkboardExecution,
   type WorkboardFollow,
-  type WorkboardReport,
   type WorkboardLink,
   type WorkboardLinkType,
   type WorkboardLaunchState,
@@ -227,7 +226,6 @@ export function normalizeAutomation(
     launch?: WorkboardLaunchState;
     follow?: WorkboardFollow | null;
     assignment?: WorkboardAutomation["assignment"];
-    report?: WorkboardReport;
   } = {},
 ): WorkboardAutomation | undefined {
   const record = isRecord(value) ? value : {};
@@ -273,13 +271,7 @@ export function normalizeAutomation(
     assignment: options.assignment ?? fallback.assignment,
     // Only the follow-up owner writes or clears this; client metadata cannot name a session to wake.
     follow: options.follow === null ? undefined : (options.follow ?? fallback.follow),
-    // Seed the report on the first handoff. Later follows cannot transfer its asks or checked proof.
-    report:
-      options.report ??
-      fallback.report ??
-      (options.follow
-        ? { by: { sessionKey: options.follow.sessionKey, agentId: options.follow.agentId } }
-        : undefined),
+    report: fallback.report,
   };
   // Legacy imports can retain empty workspace or authority objects.
   for (const [key, entry] of Object.entries(next)) {
@@ -681,7 +673,6 @@ export function normalizeMetadata(
     automationFollow?: WorkboardFollow | null;
     assignment?: WorkboardAutomation["assignment"];
     ownsAssignmentAttempts?: true;
-    automationReport?: WorkboardReport;
     preserveProofId?: string;
     preserveNotificationId?: string;
   } = {},
@@ -690,7 +681,6 @@ export function normalizeMetadata(
     !isRecord(value) &&
     !options.automationLaunch &&
     !options.assignment &&
-    !options.automationReport &&
     options.automationFollow === undefined
   ) {
     return trimMetadataToBudget(fallback, options);
@@ -763,7 +753,6 @@ export function normalizeMetadata(
         launch: options.automationLaunch,
         follow: options.automationFollow,
         assignment: options.assignment,
-        report: options.automationReport,
       },
     ),
     claim: Object.hasOwn(record, "claim")

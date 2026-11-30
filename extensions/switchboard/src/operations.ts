@@ -1,0 +1,48 @@
+import type {
+  SwitchboardAsk,
+  SwitchboardAttachmentPayload,
+  SwitchboardCard,
+  SwitchboardColumn,
+  SwitchboardConversation,
+  SwitchboardProof,
+  SwitchboardReport,
+} from "./contract.js";
+
+export type CardEdit = Partial<
+  Pick<
+    SwitchboardCard,
+    "title" | "notes" | "column" | "sessionKeys" | "priority" | "labels" | "sourceUrl" | "position"
+  >
+>;
+export type ReportEdit = {
+  line?: string;
+  actions?: ({ label: string; reply: string } | { label: string; url: string })[];
+  ask?: Pick<SwitchboardAsk, "kind" | "text">;
+  withdraw?: string;
+  verified?: string[];
+  next?: NonNullable<SwitchboardReport["next"]> | { kind: "none" };
+  column?: SwitchboardColumn;
+  sessionKeys?: string[];
+};
+export type CardMutation =
+  | { kind: "create"; fields: CardEdit & { title: string } }
+  | { kind: "update"; id: string; fields: CardEdit }
+  | { kind: "report"; id: string; fields: ReportEdit; by: SwitchboardConversation }
+  | { kind: "archive"; id: string; archived: boolean }
+  | { kind: "comment"; id: string; body: string }
+  | {
+      kind: "proof";
+      id: string;
+      proof: Omit<SwitchboardProof, "id" | "createdAt">;
+      file?: { fileName: string; mimeType: string; bytes: Uint8Array; copyNote?: string };
+    };
+export type SwitchboardOperations = {
+  list: {
+    input: { includeArchived?: boolean; column?: SwitchboardColumn };
+    output: SwitchboardCard[];
+  };
+  read: { input: { id: string }; output: SwitchboardCard };
+  mutate: { input: CardMutation; output: SwitchboardCard };
+  delete: { input: { id: string }; output: { deleted: boolean } };
+  attachment: { input: { id: string }; output: SwitchboardAttachmentPayload };
+};

@@ -1,0 +1,26 @@
+---
+summary: "Follow the orchestrator’s work, answer decisions, and inspect card evidence."
+read_when:
+  - You want a task board controlled by your orchestrator
+title: "Switchboard"
+---
+
+Open **Switchboard** in the Control UI to see the orchestrator’s cards. Look in **Needs my attention** for a decision. Open a card to read the question, send a reply to the conversation that asked it, or open an offered link.
+
+| Column             | What belongs there                               |
+| ------------------ | ------------------------------------------------ |
+| Parked             | Work saved for later                             |
+| Needs my attention | The orchestrator needs your answer or decision   |
+| Working            | Work in progress                                 |
+| Stalled            | Work waiting on another dependency               |
+| Done               | Work whose outcome the orchestrator has verified |
+
+The orchestrator controls placement. A card can link several sessions and retain comments, checks, files, and decisions across handoffs. The card and its open details show the same saved column.
+
+## Enable Switchboard
+
+Run `openclaw plugins enable switchboard` and restart the Gateway. If the orchestrator has an explicit tool allowlist, include `switchboard` for the configured ambient owner agent.
+
+Use `switchboard_create` to start a card, `switchboard_move` to place it directly, and `switchboard_report` to save a column, summary, question, and reply choices together. A reply returns to the conversation that offered the choice. The orchestrator decides how to proceed on the same card.
+
+Switchboard keeps its cards and attachment contents in its own Gateway database. [Workboard](/plugins/workboard) manages worker assignments, claims, and dispatch separately. A session update, a finished assignment, or a merged pull request leaves a Switchboard card where the orchestrator placed it.

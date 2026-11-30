@@ -1,20 +1,19 @@
 /** @jsxImportSource @solidjs/web */
 import type { QuestionListResult, SessionRow } from "@openclaw/gateway-protocol";
-import type { WorkboardCard } from "@openclaw/workboard-contract";
 import { render } from "@solidjs/web";
 import type { ControlUiView } from "openclaw/plugin-sdk/control-ui";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { t } from "../../i18n/index.ts";
 import { formatUiError } from "../../lib/format-error.ts";
-import { SWITCHBOARD_COLUMNS } from "../../lib/workboard/card-columns.ts";
-import { WORKBOARD_CHANGED_EVENT } from "../../lib/workboard/types.ts";
-import { CardReport, OrchestratorChatLink } from "./card-report.tsx";
-import { createSessionEntry } from "./session-entry.tsx";
-import {
-  buildSwitchboard,
-  type SwitchboardEntry,
-  type SwitchboardTaskRow,
-} from "./switchboard-model.ts";
+
+const GROUPS = [
+  { state: "waiting", title: "needsYou" },
+  { state: "done", title: "readyForYou" },
+  { state: "active", title: "active" },
+  { state: "parked", title: "parked" },
+] as const;
+
+type TaskRow = SessionRow & { task: NonNullable<SessionRow["task"]> };
 
 export const createTasksPage: ControlUiView = (container, initialContext) => {
   const host = initialContext.host;
@@ -22,288 +21,276 @@ export const createTasksPage: ControlUiView = (container, initialContext) => {
   let disposed = false;
   let connected = false;
   let generation = 0;
+  let taskLoad: Promise<void> | undefined;
+  let questionLoad: Promise<void> | undefined;
+  let tasksDirty = false;
+  let questionsDirty = false;
   let heading: HTMLHeadingElement | undefined;
-  const loading = new Set<string>();
-  const dirty = new Set<string>();
-  const [cards, setCards] = createSignal<WorkboardCard[]>();
-  const [sessions, setSessions] = createSignal<SwitchboardTaskRow[]>();
+  const [tasks, setTasks] = createSignal<TaskRow[]>();
   const [questions, setQuestions] = createSignal<QuestionListResult["questions"]>();
-  const [errors, setErrors] = createSignal<Record<string, string>>({});
-  const [notice, setNotice] = createSignal("");
-  const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
-  const [refreshRevision, setRefreshRevision] = createSignal(0);
-  const [access, setAccess] = createSignal({
-    write: false,
-    home: null as string | null,
-  });
+  const [taskError, setTaskError] = createSignal("");
+  const [questionError, setQuestionError] = createSignal("");
+  const [actionError, setActionError] = createSignal("");
+  const [saving, setSaving] = createSignal(new Set<string>());
+  const [canWrite, setCanWrite] = createSignal(false);
 
-  const setError = (key: string, message: string) =>
-    setErrors((current) => ({ ...current, [key]: message }));
+  async function loadTasks(owner: number) {
+    const rows = new Map<string, TaskRow>();
+    let offset = 0;
+    while (true) {
+      const result = await host.request<{
+        sessions: SessionRow[];
+        nextOffset?: number | null;
+      }>("sessions.list", {
+        taskOnly: true,
+        includeGlobal: true,
+        excludeCron: true,
+        excludeSubagents: true,
+        excludeSystem: true,
+        limit: 100,
+        offset,
+      });
+      if (owner !== generation) {
+        return;
+      }
+      for (const row of result.sessions) {
+        if (row.task) {
+          rows.set(JSON.stringify([row.agentId, row.key]), { ...row, task: row.task });
+        }
+      }
+      if (result.nextOffset == null || result.nextOffset <= offset) {
+        break;
+      }
+      offset = result.nextOffset;
+    }
+    if (owner === generation) {
+      setTasks([...rows.values()].toSorted((a, b) => b.task.updatedAt - a.task.updatedAt));
+      setTaskError("");
+    }
+  }
 
-  /** One load per source at a time; a change during a load runs it once more. */
-  function refresh(source: string, load: (owner: number) => Promise<void>) {
+  function refreshTasks() {
     if (!connected) {
       return;
     }
-    if (loading.has(source)) {
-      dirty.add(source);
+    if (taskLoad) {
+      tasksDirty = true;
       return;
     }
-    loading.add(source);
     const owner = generation;
-    void load(owner)
-      .then(() => {
-        if (owner === generation) {
-          setError(source, "");
-        }
-      })
+    taskLoad = loadTasks(owner)
       .catch((error: unknown) => {
         if (owner === generation) {
-          setError(source, formatUiError(error));
+          setTaskError(formatUiError(error));
         }
       })
       .finally(() => {
         if (owner === generation) {
-          loading.delete(source);
-          if (dirty.delete(source)) {
-            refresh(source, load);
+          taskLoad = undefined;
+          if (tasksDirty) {
+            tasksDirty = false;
+            refreshTasks();
           }
         }
       });
   }
 
-  const refreshCards = () =>
-    refresh("cards", async (owner) => {
-      const loaded: WorkboardCard[] = [];
-      let after: unknown;
-      do {
-        const page = await host.request<{ cards: WorkboardCard[]; nextCursor?: unknown }>(
-          "workboard.cards.list",
-          after ? { after } : {},
-        );
-        if (owner !== generation) {
-          return;
+  function refreshQuestions() {
+    if (!connected) {
+      return;
+    }
+    if (questionLoad) {
+      questionsDirty = true;
+      return;
+    }
+    const owner = generation;
+    questionLoad = host
+      .request<QuestionListResult>("question.list", {})
+      .then(({ questions: pending }) => {
+        if (owner === generation) {
+          setQuestions(pending);
+          setQuestionError("");
         }
-        loaded.push(...page.cards);
-        after = page.nextCursor;
-      } while (after);
-      setCards(loaded);
-    });
-
-  const refreshSessions = () =>
-    refresh("sessions", async (owner) => {
-      const rows: SwitchboardTaskRow[] = [];
-      let offset = 0;
-      while (true) {
-        const result = await host.request<{ sessions: SessionRow[]; nextOffset?: number | null }>(
-          "sessions.list",
-          {
-            taskOnly: true,
-            includeGlobal: true,
-            excludeCron: true,
-            excludeSubagents: true,
-            excludeSystem: true,
-            limit: 100,
-            offset,
-          },
-        );
-        if (owner !== generation) {
-          return;
+      })
+      .catch((error: unknown) => {
+        if (owner === generation) {
+          setQuestionError(formatUiError(error));
         }
-        rows.push(
-          ...result.sessions.flatMap((row) => (row.task ? [{ ...row, task: row.task }] : [])),
-        );
-        if (result.nextOffset == null || result.nextOffset <= offset) {
-          break;
+      })
+      .finally(() => {
+        if (owner === generation) {
+          questionLoad = undefined;
+          if (questionsDirty) {
+            questionsDirty = false;
+            refreshQuestions();
+          }
         }
-        offset = result.nextOffset;
-      }
-      setSessions(rows);
-    });
-
-  const refreshQuestions = () =>
-    refresh("questions", async (owner) => {
-      const result = await host.request<QuestionListResult>("question.list", {});
-      if (owner === generation) {
-        setQuestions(result.questions);
-      }
-    });
-
-  function refreshAll() {
-    setRefreshRevision((revision) => revision + 1);
-    refreshCards();
-    refreshSessions();
-    refreshQuestions();
+      });
   }
 
   function sync() {
     const next =
       !disposed && !context.signal.aborted && context.presented && host.connection.connected;
-    setAccess({
-      write: host.connection.canWrite,
-      home: host.agents.defaultId,
-    });
+    setCanWrite(host.connection.canWrite);
     if (next === connected) {
       return;
     }
     connected = next;
     generation++;
-    loading.clear();
-    dirty.clear();
-    setCards(undefined);
-    setSessions(undefined);
+    taskLoad = questionLoad = undefined;
+    tasksDirty = questionsDirty = false;
+    setTasks(undefined);
     setQuestions(undefined);
-    setErrors({});
-    setNotice("");
-    setBusy(new Set<string>());
-    // Access is applied with the next flush; loads read it after their first response.
-    queueMicrotask(refreshAll);
+    setTaskError("");
+    setQuestionError("");
+    setActionError("");
+    setSaving(new Set<string>());
+    refreshTasks();
+    refreshQuestions();
   }
 
-  async function act(key: string, done: string, run: () => Promise<void>) {
+  const taskKey = (row: TaskRow) => JSON.stringify([row.agentId, row.key]);
+  const sessionTarget = (row: TaskRow) => ({ sessionKey: row.key, agentId: row.agentId });
+
+  async function markSeen(row: TaskRow) {
+    if (!connected || !canWrite() || !row.sessionId || saving().has(taskKey(row))) {
+      return;
+    }
+    const key = taskKey(row);
     const owner = generation;
-    setBusy((keys) => new Set([...keys, key]));
-    setError(key, "");
-    setNotice("");
+    setSaving((keys) => new Set([...keys, key]));
+    setActionError("");
     try {
-      await run();
+      await host.request("progressCard.put", {
+        ...sessionTarget(row),
+        seenTask: { sessionId: row.sessionId, revision: row.task.revision },
+      });
       if (owner === generation) {
-        setNotice(done);
+        setTasks((rows) =>
+          rows?.filter(
+            (candidate) =>
+              taskKey(candidate) !== key || candidate.task.revision !== row.task.revision,
+          ),
+        );
+        refreshTasks();
       }
     } catch (error) {
       if (owner === generation) {
-        setError(key, formatUiError(error));
+        setActionError(formatUiError(error));
+        refreshTasks();
       }
     } finally {
       if (owner === generation) {
-        setBusy((keys) => new Set([...keys].filter((item) => item !== key)));
-        refreshCards();
-        refreshSessions();
+        setSaving((keys) => new Set([...keys].filter((item) => item !== key)));
       }
     }
   }
 
-  const openSession = (sessionKey: string, agentId?: string) =>
-    host.sessions.open({ sessionKey, ...(agentId ? { agentId } : {}) });
-
-  const columns = createMemo(() =>
-    buildSwitchboard(cards() ?? [], sessions() ?? [], questions() ?? []),
+  const groupRows = createMemo(() =>
+    GROUPS.map(({ state, title }) => ({
+      title,
+      state,
+      rows: tasks()?.filter((row) => row.task.state === state) ?? [],
+    })),
   );
-  const ready = () => cards() !== undefined && sessions() !== undefined;
-  const SessionEntry = createSessionEntry({
-    redact: (text) => host.redact(text),
-    errors,
-    busy,
-    canWrite: () => access().write,
-    open: openSession,
-    dismiss: (key, row) =>
-      void act(key, "", async () => {
-        await host.request("progressCard.put", {
-          sessionKey: row.key,
-          agentId: row.agentId,
-          seenTask: { sessionId: row.sessionId, revision: row.task.revision },
-        });
-      }),
-  });
 
   const stop = [
     host.subscribe(sync),
-    host.onEvent(WORKBOARD_CHANGED_EVENT, refreshCards),
-    host.onEvent("sessions.changed", refreshSessions),
+    host.onEvent("sessions.changed", refreshTasks),
     host.onEvent("question.requested", refreshQuestions),
     host.onEvent("question.resolved", refreshQuestions),
   ];
   const unmount = render(
     () => (
-      <section class="switchboard">
-        <header class="switchboard-header">
-          <h1 tabindex="-1" ref={(element: HTMLHeadingElement) => (heading = element)}>
+      <section class="workboard-tasks">
+        <header class="workboard-tasks-header">
+          <h1 tabindex="-1" ref={(element) => (heading = element)}>
             {t("workboard.tasks.title")}
           </h1>
-          <span class="switchboard-grow" role="status">
-            {notice()}
-          </span>
-          <OrchestratorChatLink agentId={access().home} basePath={host.basePath} />
-          <button class="switchboard-button" type="button" onClick={refreshAll}>
+          <button
+            class="workboard-tasks-button"
+            type="button"
+            onClick={() => {
+              refreshTasks();
+              refreshQuestions();
+            }}
+          >
             {t("common.refresh")}
           </button>
         </header>
-        <For each={["cards", "sessions", "questions"].filter((source) => errors()[source])}>
-          {(source) => <p role="alert">{errors()[source]}</p>}
-        </For>
-        <Show when={ready()} fallback={<p role="status">{t("workboard.widget.loading")}</p>}>
-          <div class="switchboard-columns">
-            <For each={SWITCHBOARD_COLUMNS}>
-              {(column) => (
-                <section class={`switchboard-column switchboard-column--${column}`}>
-                  <h2>
-                    {t(`workboard.tasks.${column}`)}{" "}
-                    <span class="switchboard-count">{columns()[column].length}</span>
-                  </h2>
-                  <ul>
-                    <For each={columns()[column]} keyed={(entry) => entry.key}>
-                      {(entry) => {
-                        const value = entry();
-                        if (value.kind === "card") {
-                          return (
-                            <li class="switchboard-item">
-                              <h3>
-                                {host.redact(
-                                  (entry() as Extract<SwitchboardEntry, { kind: "card" }>).card
-                                    .title,
-                                )}
-                              </h3>
-                              <CardReport
-                                card={(entry() as Extract<SwitchboardEntry, { kind: "card" }>).card}
-                                host={host}
-                                homeAgentId={access().home}
-                                writable={access().write}
-                                refreshRevision={refreshRevision()}
-                                onNotice={setNotice}
-                              />
-                            </li>
-                          );
-                        }
-                        if (value.kind === "session") {
-                          return (
-                            <SessionEntry
-                              entry={entry() as Extract<SwitchboardEntry, { kind: "session" }>}
-                            />
-                          );
-                        }
-                        return (
-                          <li class="switchboard-item">
-                            <p class="switchboard-line">
-                              {host.redact(
-                                value.question.questions[0]?.question ??
-                                  t("workboard.tasks.question"),
-                              )}
-                            </p>
-                            <div class="switchboard-actions">
-                              <a
-                                class="switchboard-button switchboard-button--primary"
-                                href={`${host.basePath}/ask/${encodeURIComponent(value.question.id)}`}
-                              >
-                                {t("workboard.tasks.answer")}
-                              </a>
-                            </div>
-                          </li>
-                        );
-                      }}
+        <Show when={taskError() || actionError()}>
+          <p role="alert">{taskError() || actionError()}</p>
+        </Show>
+        <div class="workboard-tasks-groups">
+          <For each={groupRows()}>
+            {(group) => (
+              <section class="workboard-tasks-group">
+                <h2>{t(`workboard.tasks.${group.title}`)}</h2>
+                <Show when={group.state === "waiting" && questionError()}>
+                  <p role="alert">{questionError()}</p>
+                </Show>
+                <ul>
+                  <Show when={group.state === "waiting"}>
+                    <For each={questions() ?? []}>
+                      {(record) => (
+                        <li class="workboard-tasks-row">
+                          <a href={`${host.basePath}/ask/${encodeURIComponent(record.id)}`}>
+                            {host.redact(
+                              record.questions[0]?.question ?? t("workboard.tasks.question"),
+                            )}
+                          </a>
+                        </li>
+                      )}
                     </For>
-                  </ul>
-                  <Show when={!columns()[column].length}>
-                    <p class="switchboard-empty">{t(`workboard.tasks.empty_${column}`)}</p>
                   </Show>
-                </section>
-              )}
-            </For>
-          </div>
-          <p class="switchboard-footer">
-            <a href={host.navigation.pageHref({ id: "workboard" })}>
-              {t("workboard.tasks.openCards")}
-            </a>
-          </p>
+                  <For each={group.rows}>
+                    {(row) => (
+                      <li class="workboard-tasks-row">
+                        <button
+                          class="workboard-tasks-session"
+                          type="button"
+                          onClick={() => host.sessions.open(sessionTarget(row))}
+                        >
+                          {host.redact(
+                            row.label ||
+                              row.displayName ||
+                              row.derivedTitle ||
+                              t("workboard.tasks.openSession"),
+                          )}
+                        </button>
+                        <p>{host.redact(row.task.line)}</p>
+                        <Show when={row.task.inferred}>
+                          <small>{t("workboard.tasks.inferred")}</small>
+                        </Show>
+                        <Show when={group.state === "done" && canWrite() && row.sessionId}>
+                          <button
+                            class="workboard-tasks-button"
+                            type="button"
+                            disabled={saving().has(taskKey(row))}
+                            onClick={() => void markSeen(row)}
+                          >
+                            {t("workboard.tasks.markSeen")}
+                          </button>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+                <Show
+                  when={
+                    tasks() &&
+                    !group.rows.length &&
+                    (group.state !== "waiting" || questions()?.length === 0)
+                  }
+                >
+                  <p class="workboard-tasks-empty">{t("workboard.tasks.empty")}</p>
+                </Show>
+              </section>
+            )}
+          </For>
+        </div>
+        <Show when={!tasks() && !taskError()}>
+          <p role="status">{t("workboard.widget.loading")}</p>
         </Show>
       </section>
     ),

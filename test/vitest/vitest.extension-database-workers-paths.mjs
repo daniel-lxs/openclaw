@@ -2,6 +2,7 @@ export const databaseWorkerExtensionTestRoots = [
   "extensions/logbook",
   "extensions/memory-core",
   "extensions/skill-workshop",
+  "extensions/switchboard",
   "extensions/team-reports",
   "extensions/workboard",
 ];

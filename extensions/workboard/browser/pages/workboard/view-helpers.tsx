@@ -51,7 +51,6 @@ export type WorkboardProps = {
   canModelOverride?: boolean;
   agentsList: WorkboardAgentsList | null;
   defaultAgentId?: string | null;
-  homeOrchestratorId?: string | null;
   sessions: GatewaySessionRow[];
   sessionResolution?: WorkboardSessionResolution;
   scopeAgentId?: string | null;

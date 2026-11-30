@@ -1,0 +1,252 @@
+import path from "node:path";
+import { expect, it } from "vitest";
+import { createControlUiE2eArtifactDir } from "../test-helpers/control-ui-e2e-artifacts.ts";
+import { createControlUiMockSessionRow } from "../test-helpers/control-ui-mock-session-row.ts";
+import { installNativePluginMockGateway } from "../test-helpers/control-ui-plugin-e2e.ts";
+import { createControlUiE2eSuite } from "./control-ui-e2e-suite.test-support.ts";
+import { openSidebarPages } from "./sidebar-customization.test-support.ts";
+
+const suite = createControlUiE2eSuite({ name: "Standalone Switchboard native page" });
+const nativePlugins = [
+  {
+    pluginId: "switchboard",
+    rootDir: path.resolve(import.meta.dirname, "../../../extensions/switchboard"),
+    source: "browser/index.tsx",
+  },
+];
+const tab = {
+  pluginId: "switchboard",
+  id: "switchboard",
+  label: "Switchboard",
+  icon: "kanban",
+  group: "control",
+};
+const sessionKeys = ["agent:writer:draft", "agent:reviewer:editorial"];
+const offeredBy = { agentId: "main", sessionKey: "agent:main:original-draft" };
+const report = {
+  by: { agentId: "main", sessionKey: "agent:main:continued-draft" },
+  line: "Both introductions are ready to review.",
+  asks: [
+    { id: "question", text: "Which introduction should we publish?", at: 1, kind: "question" },
+  ],
+  actions: [
+    { id: "read", label: "Read the drafts", url: "https://example.org/drafts" },
+    {
+      id: "approve",
+      label: "Use the shorter introduction",
+      reply: "Please publish the short introduction.",
+      by: offeredBy,
+    },
+  ],
+  verified: ["editor-check", "release-note"],
+};
+const file = {
+  id: "release-note",
+  cardId: "editorial",
+  fileName: "readback.txt",
+  note: "Editor’s readback",
+  mimeType: "text/plain",
+  byteSize: 16,
+  createdAt: 1,
+};
+const card = {
+  id: "editorial",
+  title: "Choose the release introduction",
+  column: "Needs my attention",
+  position: 0,
+  createdAt: 1,
+  updatedAt: 2,
+  sessionKeys,
+  report,
+  proof: [{ id: "editor-check", label: "Read both introductions", status: "passed", createdAt: 1 }],
+  attachments: [file],
+  events: [
+    { id: "queue-finished", kind: "moved", at: 1, fromStatus: "running", toStatus: "done" },
+    { id: "ask-placed", kind: "placed", at: 2, fromColumn: "Parked", column: "Needs my attention" },
+  ],
+};
+const legacyAsk = {
+  ...card,
+  id: "window",
+  title: "Confirm the release window",
+  column: "Stalled",
+  report: {
+    by: report.by,
+    asks: [
+      {
+        id: "window-question",
+        kind: "question",
+        text: "What time should publishing start?",
+        at: 2,
+        by: offeredBy,
+      },
+    ],
+  },
+  sessionKeys: [],
+  proof: [],
+  attachments: [],
+};
+const sessions = sessionKeys.map((key, index) =>
+  createControlUiMockSessionRow(key, index ? "Editorial review" : "Drafting", 20, {
+    status: "done",
+    hasActiveRun: false,
+  }),
+);
+const url = "plugin?plugin=switchboard&id=switchboard";
+
+suite.define(() => {
+  it("shows saved placement beside the report, opens evidence and replies to the original offer", async () => {
+    await suite.withPage(
+      { locale: "en-US", viewport: { width: 1480, height: 920 } },
+      async ({ page }) => {
+        const gateway = await installNativePluginMockGateway(page, {
+          nativePlugins,
+          controlUiTabs: [tab],
+          sessions,
+          methodResponses: {
+            "switchboard.cards.list": { cards: [card, legacyAsk] },
+            "switchboard.attachments.get": {
+              attachment: file,
+              contentBase64: Buffer.from("Both drafts were read.").toString("base64"),
+            },
+            "chat.send": { runId: "editorial-reply", status: "started" },
+          },
+        });
+        await page.goto(suite.server.baseUrl + url);
+        const board = page.locator(".switchboard");
+        const tile = board.locator('[data-column="needs"] [data-card-id="editorial"]');
+        await tile.waitFor();
+        expect(await page.title()).toContain("Switchboard");
+        expect(await board.getByRole("heading", { level: 1 }).textContent()).toBe("Switchboard");
+        const pages = await openSidebarPages(page);
+        const link = pages.getByRole("link", { name: "Switchboard", exact: true });
+        await expect.poll(() => link.count()).toBe(1);
+        await link.click();
+        await pages.waitFor({ state: "hidden" });
+        await tile.waitFor();
+        expect(await board.getByRole("heading", { level: 2 }).allTextContents()).toEqual([
+          "Parked",
+          "Needs my attention",
+          "Working",
+          "Stalled",
+          "Done",
+        ]);
+        expect(await tile.locator("[data-placement]").textContent()).toBe("Needs my attention");
+        const proofRoot =
+          process.env.OPENCLAW_CAPTURE_UI_PROOF === "1"
+            ? createControlUiE2eArtifactDir("switchboard-placement")
+            : undefined;
+        if (proofRoot) {
+          await board.screenshot({
+            path: path.join(proofRoot, "board.png"),
+            animations: "disabled",
+          });
+        }
+        await tile.click();
+        const drawer = page.locator("#switchboard-card-detail");
+        await drawer.waitFor();
+        expect(await drawer.locator("[data-placement]").textContent()).toBe("Needs my attention");
+        expect(await drawer.locator(".switchboard-linked-sessions a").count()).toBe(2);
+        expect(
+          await drawer.getByRole("link", { name: "Read the drafts" }).getAttribute("href"),
+        ).toBe("https://example.org/drafts");
+        await drawer.getByText("Which introduction should we publish?", { exact: true }).waitFor();
+        if (proofRoot) {
+          await drawer.screenshot({
+            path: path.join(proofRoot, "card.png"),
+            animations: "disabled",
+          });
+        }
+        await drawer.locator(".switchboard-activity summary").click();
+        await drawer
+          .getByText("Worker queue changed from running to done", { exact: true })
+          .waitFor();
+        await drawer
+          .getByText("Orchestrator moved the card from Parked to Needs my attention", {
+            exact: true,
+          })
+          .waitFor();
+        expect(await drawer.locator("[data-placement]").textContent()).toBe("Needs my attention");
+        await drawer.locator(".switchboard-attachment summary").click();
+        await drawer.locator("pre", { hasText: "Both drafts were read." }).waitFor();
+        expect((await gateway.waitForRequest("switchboard.attachments.get")).params).toEqual({
+          id: file.id,
+        });
+        await drawer.getByRole("button", { name: "Use the shorter introduction" }).click();
+        expect((await gateway.waitForRequest("chat.send")).params).toMatchObject({
+          ...offeredBy,
+          message: expect.stringContaining("Please publish the short introduction."),
+          idempotencyKey: "switchboard:editorial:approve",
+        });
+        await drawer.getByText("Reply sent.", { exact: true }).waitFor();
+        expect(await drawer.locator("[data-placement]").textContent()).toBe("Needs my attention");
+        await gateway.setMethodResponse("switchboard.cards.list", {
+          cards: [{ ...card, column: "Working", updatedAt: 3 }, legacyAsk],
+        });
+        await gateway.emitGatewayEvent("plugin.switchboard.changed", {});
+        await expect.poll(() => drawer.locator("[data-placement]").textContent()).toBe("Working");
+        await drawer.getByRole("button", { name: "Close card" }).click();
+        await board.locator('[data-column="working"] [data-card-id="editorial"]').waitFor();
+        await board.locator('[data-card-id="window"]').click();
+        const answer = drawer.getByRole("textbox", {
+          name: "Reply to What time should publishing start?",
+        });
+        await answer.fill("Publish tomorrow morning.");
+        await drawer.getByRole("button", { name: "Send reply", exact: true }).click();
+        const second = await gateway.waitForRequest("chat.send", { after: 1 });
+        expect(second.params).toMatchObject({
+          ...offeredBy,
+          message: expect.stringContaining("Publish tomorrow morning."),
+          idempotencyKey: "switchboard:window:ask:window-question",
+        });
+        expect(await board.locator("[draggable=true],select").count()).toBe(0);
+      },
+    );
+  });
+  it("keeps a read-only card readable when a session title is absent or evidence is unavailable", async () => {
+    await suite.withPage({ locale: "en-US" }, async ({ page }) => {
+      const readerCard = {
+        ...card,
+        title: "Review the `release:notes` file",
+        sessionKeys: ["agent:archived:older"],
+      };
+      const gateway = await installNativePluginMockGateway(page, {
+        nativePlugins,
+        controlUiTabs: [tab],
+        operatorScopes: ["operator.read"],
+        sessions: [],
+        methodResponses: {
+          "switchboard.cards.list": { cards: [readerCard] },
+          "switchboard.attachments.get": {
+            __mockError: { code: "UNAVAILABLE", message: "The attachment is unavailable." },
+          },
+        },
+      });
+      await page.goto(suite.server.baseUrl + url + "&p.cardId=editorial");
+      const drawer = page.locator("#switchboard-card-detail");
+      await drawer.waitFor();
+      expect(await drawer.getByRole("heading", { level: 2 }).textContent()).toBe(readerCard.title);
+      await drawer.getByText("Use the shorter introduction", { exact: true }).waitFor();
+      expect(
+        await drawer.getByRole("button", { name: "Use the shorter introduction" }).count(),
+      ).toBe(0);
+      expect(await drawer.getByRole("textbox").count()).toBe(0);
+      const link = drawer.locator(".switchboard-linked-sessions a");
+      expect(
+        new URL((await link.getAttribute("href"))!, page.url()).searchParams.get("session"),
+      ).toBe(readerCard.sessionKeys[0]);
+      await drawer.locator(".switchboard-attachment summary").click();
+      await drawer
+        .getByRole("alert")
+        .filter({ hasText: "The attachment is unavailable." })
+        .waitFor();
+      await gateway.setMethodResponse("switchboard.attachments.get", {
+        attachment: file,
+        contentBase64: Buffer.from("Restored evidence").toString("base64"),
+      });
+      await drawer.getByRole("button", { name: "Retry" }).click();
+      await drawer.getByText("Restored evidence", { exact: true }).waitFor();
+      expect(await gateway.getRequests("chat.send")).toHaveLength(0);
+    });
+  });
+});

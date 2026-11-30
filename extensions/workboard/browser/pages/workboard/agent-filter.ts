@@ -2,7 +2,6 @@ import { normalizeOptionalString } from "openclaw/plugin-sdk/string-coerce-runti
 import type { AgentsListResult } from "../../api/types.ts";
 import { t } from "../../i18n/index.ts";
 import { listSelectableAgents } from "../../lib/agents/display.ts";
-import { needsHumanAttention } from "../../lib/workboard/card-columns.ts";
 import type { WorkboardCard, WorkboardUiState } from "../../lib/workboard/types.ts";
 
 export type WorkboardAgentsList = Pick<AgentsListResult, "defaultId" | "agents">;
@@ -50,12 +49,11 @@ export function matchesAgentFilter(
 }
 
 export function matchesAgentScope(
-  card: WorkboardCard,
+  card: Pick<WorkboardCard, "agentId">,
   defaultAgentId: string | null | undefined,
   agentId: string | null | undefined,
 ): boolean {
-  // Decisions belong to the person viewing the board, even when a worker owns the card.
-  if (!agentId || needsHumanAttention(card)) {
+  if (!agentId) {
     return true;
   }
   const explicitAgentId = card.agentId?.trim();

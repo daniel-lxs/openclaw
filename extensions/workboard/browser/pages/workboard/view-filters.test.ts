@@ -21,103 +21,6 @@ import {
 
 describe("WorkboardView", () => {
   it.each(["__all__", "default"])(
-    "shows cross-agent decisions and blocked cards under Needs my attention in %s",
-    async (boardFilter) => {
-      const { state, host, container, renderView } = createWorkboardView();
-      const by = { agentId: "main", sessionKey: "agent:main:main" };
-      const ask = { id: "question", kind: "question" as const, text: "Which version?", at: 1 };
-      const cards = [
-        createWorkboardCard({
-          id: "choice",
-          agentId: "worker",
-          status: "blocked",
-          metadata: { automation: { report: { by, asks: [ask] } } },
-        }),
-        createWorkboardCard({ id: "blocked", agentId: "worker", status: "blocked" }),
-        createWorkboardCard({
-          id: "approval",
-          agentId: "worker",
-          status: "done",
-          metadata: { automation: { report: { by, asks: [ask] } } },
-        }),
-        createWorkboardCard({ id: "unrelated", agentId: "worker", status: "running" }),
-      ];
-      const client = createWorkboardTestClient(async () => ({ cards }));
-      await loadWorkboard({ host, client, force: true });
-      state.boardFilter = boardFilter;
-      renderView({ client, scopeAgentId: "main", defaultAgentId: "main", showAgentFilter: false });
-      const columns = [...container.querySelectorAll(".workboard-column")];
-      expect(columns.map((col) => col.querySelector("h2")?.textContent)).toEqual([
-        "Parked",
-        "Needs my attention",
-        "Working",
-        "Stalled",
-        "Done",
-      ]);
-      expect(
-        [...columns[1]!.querySelectorAll("[data-card-id]")]
-          .map((row) => row.getAttribute("data-card-id"))
-          .sort(),
-      ).toEqual(["approval", "blocked", "choice"]);
-      expect(container.querySelector('[data-card-id="unrelated"]')).toBeNull();
-    },
-  );
-
-  it("shows every card in its orchestrator column on All boards and filters those same columns", async () => {
-    const { state, host, container, renderView } = createWorkboardView({ canWrite: true });
-    const by = { agentId: "main", sessionKey: "agent:main:main" };
-    const client = createWorkboardTestClient(async () => ({
-      cards: [
-        createWorkboardCard({ id: "later", title: "Later", status: "scheduled" }),
-        createWorkboardCard({
-          id: "ask",
-          title: "Approve shipping",
-          status: "done",
-          metadata: {
-            automation: {
-              report: { by, asks: [{ id: "q", kind: "ship", text: "Ship it?", at: 1 }] },
-            },
-          },
-        }),
-        createWorkboardCard({
-          id: "work",
-          title: "Shipping",
-          status: "review",
-          metadata: { automation: { report: { by, acting: true } } },
-        }),
-        createWorkboardCard({ id: "blocked", title: "Repair", status: "blocked" }),
-        createWorkboardCard({ id: "complete", title: "Finished", status: "done" }),
-      ],
-    }));
-    await loadWorkboard({ host, client, force: true });
-    renderView({ client });
-    const tabs = () => [
-      ...container.querySelectorAll<HTMLButtonElement>(".workboard-status-tabs button"),
-    ];
-    const headings = () =>
-      [...container.querySelectorAll(".workboard-column h2")].map((el) => el.textContent);
-    const labels = ["Parked", "Needs my attention", "Working", "Stalled", "Done"];
-    expect(tabs().map((button) => button.textContent)).toEqual(labels);
-    expect(headings()).toEqual(labels);
-    expect(
-      [...container.querySelectorAll(".workboard-column")].map((column) =>
-        [...column.querySelectorAll(".workboard-column__item")].map((row) =>
-          row.getAttribute("data-card-id"),
-        ),
-      ),
-    ).toEqual([["later"], ["ask", "blocked"], ["work"], [], ["complete"]]);
-    expect(buttonByLabel(container, "New card in Stalled")).toBeNull();
-    tabs()[1]!.click();
-    renderView({ client });
-    expect(headings()).toEqual(["Needs my attention"]);
-    tabs()[1]!.click();
-    renderView({ client });
-    expect(headings()).toEqual(labels);
-    requireButton(container, "New card in Parked").click();
-    expect(state.draftStatus).toBe("todo");
-  });
-
-  it.each(["__all__", "default"])(
     "keeps unread card results unknown in %s",
     async (boardFilter) => {
       const { state, host, container, renderView } = createWorkboardView();
@@ -185,36 +88,37 @@ describe("WorkboardView", () => {
     await waitForFast(() => expect(toast(container)?.querySelector('[role="alert"]')).toBeNull());
   });
 
-  it("filters a named Cards board by multiple workflow statuses from the menu", () => {
+  it("filters cards by multiple selected statuses from menu", () => {
     const { state, container, renderView } = createWorkboardView();
-    state.boardFilter = "default";
     state.cards = [
       createWorkboardCard({ id: "ready", title: "Ready card", status: "ready" }),
       createWorkboardCard({ id: "blocked", title: "Blocked card", status: "blocked" }),
       createWorkboardCard({ id: "done", title: "Done card", status: "done" }),
     ];
     renderView();
-    const workflow = (label: string) =>
-      expectDefined(
-        container.querySelector<HTMLInputElement>(
-          `[aria-label="Workflow status"] label[title="${label}"] input`,
+    const selectStatus = (label: string) =>
+      textButton(
+        expectDefined(
+          container.querySelector<HTMLElement>('[role="dialog"][aria-label="Status"]'),
+          '[role="dialog"][aria-label="Status"]',
         ),
-        `workflow filter ${label}`,
+        label === "All" ? "All work" : label,
       );
-    workflow("Ready").click();
+    selectStatus("Ready").click();
     renderView();
     expect(container.querySelector(".workboard-board")?.textContent).toContain("Ready card");
     expect(container.querySelector(".workboard-board")?.textContent).not.toContain("Blocked card");
-    workflow("Blocked").click();
+    selectStatus("Blocked").click();
     renderView();
     expect(state.statusFilter).toEqual(new Set(["ready", "blocked"]));
-    expect(workflow("Ready").checked).toBe(true);
-    expect(workflow("Blocked").checked).toBe(true);
+    expect(selectStatus("Ready").getAttribute("aria-pressed")).toBe("true");
+    expect(selectStatus("Blocked").getAttribute("aria-pressed")).toBe("true");
+    expect(selectStatus("All").getAttribute("aria-pressed")).toBe("false");
     expect(container.querySelector(".workboard-board")?.textContent).toContain("Blocked card");
     expect(container.querySelector(".workboard-board")?.textContent).not.toContain("Done card");
-    workflow("Ready").click();
-    workflow("Blocked").click();
+    selectStatus("All").click();
     renderView();
+    expect(selectStatus("All").getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".workboard-board")?.textContent).toContain("Done card");
   });
 
@@ -222,7 +126,7 @@ describe("WorkboardView", () => {
     const { state, container, renderView } = createWorkboardView();
     state.cards = [createWorkboardCard({ id: "ready", title: "Ready card", status: "ready" })];
     renderView();
-    const running = statusButton(container, "Working");
+    const running = statusButton(container, "Running");
     expect(running.disabled).toBe(false);
     running.click();
     renderView();
@@ -237,7 +141,7 @@ describe("WorkboardView", () => {
 
   it("keeps keyboard focus usable when search updates chips and chips are removed", async () => {
     const { state, container, renderView } = createWorkboardView();
-    state.statusFilter = new Set(["summary-parked", "summary-stalled"]);
+    state.statusFilter = new Set(["ready", "blocked"]);
     state.priorityFilter = new Set(["high"]);
     state.searchOpen = true;
     renderView();
@@ -268,7 +172,7 @@ describe("WorkboardView", () => {
     expect(state.query).toBe("");
     const removePriority = requireButton(container, "Remove filter: Priority: High");
     expect(document.activeElement).toBe(removePriority);
-    expect(state.statusFilter).toEqual(new Set(["summary-parked", "summary-stalled"]));
+    expect(state.statusFilter).toEqual(new Set(["ready", "blocked"]));
     removePriority.click();
     renderView();
     await Promise.resolve();
@@ -284,7 +188,7 @@ describe("WorkboardView", () => {
       onClearAgentScope,
     });
     state.priorityFilter = new Set(["high"]);
-    state.statusFilter = new Set(["summary-parked"]);
+    state.statusFilter = new Set(["ready"]);
     state.cards = [
       createWorkboardCard({
         id: "writer-card",
@@ -318,18 +222,18 @@ describe("WorkboardView", () => {
     expect(container.querySelector(".workboard-board")?.textContent).toContain("Writer card");
     expect(container.querySelector(".workboard-board")?.textContent).not.toContain("Low priority");
     expect(state.priorityFilter).toEqual(new Set(["high"]));
-    expect(state.statusFilter).toEqual(new Set(["summary-parked"]));
+    expect(state.statusFilter).toEqual(new Set(["ready"]));
   });
 
   it("keeps list group actions independent of its disclosure while collapsed", () => {
     const { state, container, renderView } = createWorkboardView({ canWrite: true });
     state.viewMode = "list";
     state.cards = [createWorkboardCard({ id: "todo-card", title: "Review notes", status: "todo" })];
-    state.collapsedStatuses.add("summary-parked");
+    state.collapsedStatuses.add("todo");
     renderView();
     const group = expectDefined(
-      container.querySelector<HTMLElement>('section[aria-label="Parked, 1"]'),
-      'section[aria-label="Parked, 1"]',
+      container.querySelector<HTMLElement>('section[aria-label="Todo, 1"]'),
+      'section[aria-label="Todo, 1"]',
     );
     const actions = expectDefined(
       group.querySelector<HTMLButtonElement>("button[popovertarget]"),
@@ -341,11 +245,11 @@ describe("WorkboardView", () => {
     renderView();
     expect(state.selectedCardIds).toEqual(new Set(["todo-card"]));
     expect(group.querySelector('[role="listitem"]')).toBeNull();
-    requireButton(group, "New card in Parked").click();
+    requireButton(group, "New card in Todo").click();
     renderView();
     expect(state.draftOpen).toBe(true);
     expect(state.draftStatus).toBe("todo");
-    expect(state.collapsedStatuses).toContain("summary-parked");
+    expect(state.collapsedStatuses).toContain("todo");
   });
 
   it("toggles the same list disclosure after its collapsed state changes", () => {
@@ -354,7 +258,7 @@ describe("WorkboardView", () => {
     state.cards = [createWorkboardCard({ status: "todo" })];
     renderView();
     const toggle = expectDefined(
-      container.querySelector<HTMLButtonElement>('section[aria-label="Parked, 1"] h2 button'),
+      container.querySelector<HTMLButtonElement>('section[aria-label="Todo, 1"] h2 button'),
       "list disclosure",
     );
     toggle.click();
@@ -363,7 +267,7 @@ describe("WorkboardView", () => {
     toggle.click();
     renderView();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(state.collapsedStatuses.has("summary-parked")).toBe(false);
+    expect(state.collapsedStatuses.has("todo")).toBe(false);
   });
 
   it("supports showing, collapsing, and hiding empty columns", () => {
@@ -372,30 +276,30 @@ describe("WorkboardView", () => {
     });
     state.cards = [createWorkboardCard({ title: "Keep visible" })];
     renderView();
-    expect(container.querySelectorAll(".workboard-column")).toHaveLength(5);
+    expect(container.querySelectorAll(".workboard-column")).toHaveLength(9);
     expect(container.querySelector(".workboard-column--collapsed")).toBeNull();
     buttonByLabel(container, "Collapse empty")?.click();
     renderView();
     expect(state.emptyColumnMode).toBe("collapse");
-    expect(container.querySelectorAll(".workboard-column")).toHaveLength(5);
-    expect(container.querySelectorAll(".workboard-column--collapsed")).toHaveLength(4);
-    expect(container.querySelector(".workboard-column--summary-parked")?.classList).not.toContain(
+    expect(container.querySelectorAll(".workboard-column")).toHaveLength(9);
+    expect(container.querySelectorAll(".workboard-column--collapsed")).toHaveLength(8);
+    expect(container.querySelector(".workboard-column--todo")?.classList).not.toContain(
       "workboard-column--collapsed",
     );
-    buttonByLabel(container, "Collapse Parked column")?.click();
+    buttonByLabel(container, "Collapse Todo column")?.click();
     renderView();
-    expect(state.collapsedStatuses).toContain("summary-parked");
-    expect(container.querySelector(".workboard-column--summary-parked")?.classList).toContain(
+    expect(state.collapsedStatuses).toContain("todo");
+    expect(container.querySelector(".workboard-column--todo")?.classList).toContain(
       "workboard-column--collapsed",
     );
-    buttonByLabel(container, "Expand Parked column")?.click();
+    buttonByLabel(container, "Expand Todo column")?.click();
     renderView();
-    expect(state.collapsedStatuses).not.toContain("summary-parked");
+    expect(state.collapsedStatuses).not.toContain("todo");
     buttonByLabel(container, "Hide empty")?.click();
     renderView();
     expect(state.emptyColumnMode).toBe("hide");
     expect(container.querySelectorAll(".workboard-column")).toHaveLength(1);
-    expect(container.querySelector(".workboard-column--summary-parked")).not.toBeNull();
+    expect(container.querySelector(".workboard-column--todo")).not.toBeNull();
   });
 
   it.each([
@@ -484,9 +388,9 @@ describe("WorkboardView", () => {
     expect(container.querySelector(".workboard-board")?.textContent).not.toContain(
       "Other agent work",
     );
-    statusButton(container, "Parked").click();
+    statusButton(container, "Todo").click();
     renderView();
-    statusButton(container, "Parked").click();
+    statusButton(container, "All").click();
     renderView();
     expect(container.querySelector(".workboard-board")?.textContent).toContain(created.title);
     expect(container.querySelector(".workboard-board")?.textContent).toContain(

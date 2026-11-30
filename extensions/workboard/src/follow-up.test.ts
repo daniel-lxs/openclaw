@@ -228,9 +228,16 @@ it("wakes the waiting session once for a result it has not seen, across a restar
   await start().sweep(startedAt + 50 * MINUTE);
   expect(wakes()).toHaveLength(1);
   expect(wakes()[0]?.[1]).toMatchObject({ sessionKey: coordinator.sessionKey });
-  expect(vi.mocked(system.captureSessionEventTarget).mock.calls[0]?.[2]?.toolsAllow).toContain(
-    "workboard_*",
+  const allowed = vi.mocked(system.captureSessionEventTarget).mock.calls[0]?.[2]?.toolsAllow;
+  expect(allowed).toEqual(
+    expect.arrayContaining([
+      "workboard_*",
+      "switchboard_read",
+      "switchboard_move",
+      "switchboard_report",
+    ]),
   );
+  expect(allowed).not.toContain("switchboard_delete");
   const intruder = { agentId: "other", sessionKey: "agent:other:main", sessionId: "other-1" };
   await expect(
     tool(intruder, "workboard_follow").execute("take", {

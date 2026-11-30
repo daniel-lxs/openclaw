@@ -12,7 +12,6 @@ import { Type } from "typebox";
 import { redactClaimToken } from "./card-redaction.js";
 import type { WorkboardFollowUps } from "./follow-up.js";
 import { isProofFilePath, readProofFile } from "./proof-image.js";
-import { createWorkboardReportTool } from "./report.js";
 import { normalizeCappedStringList } from "./store-string-lists.js";
 import type { WorkboardStore } from "./store.js";
 import {
@@ -477,7 +476,6 @@ export function createWorkboardTools(params: {
         }
       },
     },
-    createWorkboardReportTool(store, params.context),
     {
       name: "workboard_complete",
       label: "Workboard Complete",

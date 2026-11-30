@@ -92,68 +92,6 @@ const automationSchema = sparseObject({
   maxRetries: automationNumberSchema,
   scheduledAt: automationNumberSchema,
   summary: optionalStringSchema,
-  assignment: z
-    .object({
-      sessionKey: trimmedRequiredStringSchema,
-      sessionId: trimmedRequiredStringSchema,
-      agentId: trimmedRequiredStringSchema,
-      workerSessionKey: trimmedRequiredStringSchema,
-    })
-    .optional()
-    .catch(undefined),
-  follow: z
-    .object({
-      sessionKey: trimmedRequiredStringSchema,
-      sessionId: trimmedRequiredStringSchema,
-      agentId: trimmedRequiredStringSchema,
-      workerSessionKey: trimmedRequiredStringSchema,
-      startedAt: z.number(),
-      silenceMinutes: z.number(),
-      deadlineAt: z.number(),
-    })
-    .optional()
-    .catch(undefined),
-  report: sparseObject({
-    by: z.object({ sessionKey: trimmedRequiredStringSchema, agentId: trimmedRequiredStringSchema }),
-    line: optionalStringSchema,
-    asks: tolerantArray(
-      z.object({
-        id: trimmedRequiredStringSchema,
-        kind: z.enum(["question", "merge", "ship", "post"]),
-        text: trimmedRequiredStringSchema,
-        at: z.number(),
-      }),
-    ),
-    acting: z.literal(true).optional().catch(undefined),
-    next: z
-      .discriminatedUnion("kind", [
-        z.object({ kind: z.literal("try"), url: z.string() }),
-        z.object({ kind: z.literal("merge_branch") }),
-      ])
-      .optional()
-      .catch(undefined),
-    actions: tolerantArray(
-      z.union([
-        z
-          .object({
-            id: trimmedRequiredStringSchema,
-            label: trimmedRequiredStringSchema,
-            reply: trimmedRequiredStringSchema,
-          })
-          .strict(),
-        z
-          .object({
-            id: trimmedRequiredStringSchema,
-            label: trimmedRequiredStringSchema,
-            url: z.url({ protocol: /^https?$/ }),
-          })
-          .strict(),
-      ]),
-    ),
-    verified: automationStringsSchema,
-  })
-    .optional()
-    .catch(undefined),
   dispatchCount: automationNumberSchema,
   lastDispatchAt: automationNumberSchema,
 })

@@ -25,6 +25,7 @@ export function createSqliteWorkerBackend(
     owner.close();
     throw new Error("PostgreSQL fixture did not select PostgreSQL");
   }
+  const schema = db.anchor.prepare("SELECT schema FROM openclaw_engine_anchor").get()?.schema;
   function executeOperation(operation: PostgresFixtureRequest["operation"]): unknown {
     switch (operation.kind) {
       case "groupedRollback": {
@@ -56,8 +57,7 @@ export function createSqliteWorkerBackend(
             kernel.withWriteTransaction(() => {
               const board = { id: "grouped", createdAt: 1, updatedAt: 2 };
               kernel.boards.register(board.id, { version: 1, board });
-              const replacement = { version: 1, card: next };
-              kernel.cards.claimIfOwnerAvailable(id, replacement, updatedAt, {
+              kernel.cards.claimIfOwnerAvailable(id, { version: 1, card: next }, updatedAt, {
                 ownerId: "slot-owner",
                 now: 3000,
                 limit: 1,
@@ -77,7 +77,7 @@ export function createSqliteWorkerBackend(
         }
       }
       case "state":
-        return { schema: db.schema, isOpen: db.isOpen, isTransaction: db.isTransaction };
+        return { schema, isOpen: db.isOpen, isTransaction: db.isTransaction };
       case "statements": {
         const execute = () => {
           const values = operation.statements.map(({ sql, args, method, catchError }) => {

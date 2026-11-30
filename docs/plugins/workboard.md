@@ -47,74 +47,17 @@ openclaw dashboard
 Enablement applies to a running Gateway automatically. If it is offline, start
 it before opening the dashboard. See [Apply changes and inspect](/plugins/manage-plugins#apply-changes-and-inspect).
 
-## Switchboard
+## Session tasks
 
-Open **Workboard → Switchboard** for a summary of cards, session tasks, and open
-questions. **Open Cards board** takes you to the underlying board.
+Open **Workboard → Tasks** to see the current task for each session. **Needs you**
+shows unanswered agent questions and tasks waiting for you. **Ready for you**
+keeps completed work visible until you select **Mark seen**. **Active** shows
+work the agent can advance. **Parked** holds paused work and external
+dependencies. Dropped tasks leave the view.
 
-- **Parked** lists cards waiting to start, including scheduled and ready cards,
-  and sessions with a parked task.
-- **Needs my attention** lists blocked cards, open questions, sessions waiting for you,
-  and cards with a decision from the orchestrator. Choose an offered reply or discuss
-  the question in the orchestrator chat.
-- **Working** lists work in progress, including work the orchestrator is checking
-  or carrying out after your approval.
-- **Stalled** lists running cards whose worker has stopped reporting,
-  and active tasks whose session run failed, timed out, or was interrupted. A card
-  with a pending question for you appears in **Needs my attention**.
-- **Done** lists finished work. The orchestrator can offer a next step on a finished card.
-
-All Cards boards and the board widget use these five columns. Blocked cards and
-cards with an open request stay visible across the board’s agent scope, so a worker
-can hand a decision back to you. Select a
-column name above the board to filter it. Select it again to clear that filter.
-Use **Filters → Workflow status** to narrow a group to a particular step, such as Ready.
-Drag within a column to reorder cards while keeping their workflow status.
-A move to **Parked**, **Needs my attention**, **Working**, or **Done** uses Todo,
-Blocked, Running, or Done when that status places the card in the chosen column.
-Choose an offered action on the card or open the orchestrator chat. The card
-editor retains the full workflow statuses.
-
-Open an orchestrator card to read the result, inspect the checks and attachments,
-and find the files, branch, or pull request. **What’s next** shows any pending
-decision or suggested action. **Talk to orchestrator** opens the main Home chat
-from the sidebar, including when a different agent did the work.
-
-**Worker reported** identifies proof supplied by the worker. **Orchestrator verified**
-marks evidence the orchestrator says it checked. Linked pull requests are work
-locations. The orchestrator decides whether to offer a review or merge action.
-
-### Proof
-
-Workers attach proof with `workboard_proof`. A screenshot or log named in
-`artifactPath` is copied to the card if it is inside the worker's managed worktree
-or workspace.
-Large screenshots are reduced and long logs keep their end. A GitHub pull request
-URL in a proof, artifact or link gives the card a pull request row. The card's
-source URL counts only when none of those name one.
-
-### What the orchestrator writes
-
-`workboard_report` belongs to the reporting orchestrator. Use `line` for the
-result and `ask` for an outstanding question. Supply `actions` in the order the
-person should see them beside **Talk to orchestrator**. Each action has a
-`label` and exactly one of these destinations:
-
-- `url` opens an HTTP or HTTPS link in a new tab.
-- `reply` sends the specified reply to the reporting orchestrator about this
-  card. The orchestrator handles any resulting work and updates the card.
-
-For example, a draft can have `{"label":"Read the draft","url":"https://example.org/guide"}`
-and `{"label":"Approve wording","reply":"I approve the guide wording."}`.
-Reply buttons require write access. Omit `actions` to keep the current offer.
-Send a replacement list when the choices change, or `[]` to remove the buttons.
-Only mark proof and attachments you checked yourself in `verified`.
-
-### Session tasks
-
-An independent session appears by its task line. Its finished task stays in
-**Done** until you close it. Work on a card appears once, including when the
-orchestrator replaces a worker.
+A worker reply or a plugin wake that reaches a session with a current task counts
+as a task turn too. Card follow-ups write the line themselves on handoff, block,
+and completion; see [Delegating to another session](#delegating-to-another-session).
 
 With the embedded agent runtime, a substantial turn uses `progress_card` to
 record one line naming the task, its current state, and who acts next. Detailed
@@ -592,7 +535,6 @@ do not need it: each worker run is granted `workboard_heartbeat`,
 | `workboard_verify`                                                                                                                               | Record what a checker checked on a card and what it concluded. Evidence only; see Verification.                                                                                                                                 |
 | `workboard_unblock`                                                                                                                              | Move blocked work back to `todo`.                                                                                                                                                                                               |
 | `workboard_follow`                                                                                                                               | Record a handoff to a worker session, or watch the worker's result file. See Delegating to another session.                                                                                                                     |
-| `workboard_report`                                                                                                                               | Orchestrator only: set what Switchboard shows for a card. See Switchboard.                                                                                                                                                      |
 | `workboard_assign`                                                                                                                               | Create a worker for an unassigned card, stop it, or replace it with a fresh idle worker.                                                                                                                                        |
 | `workboard_move`                                                                                                                                 | Move a card to another status; claimed cards require the caller's agent claim scope.                                                                                                                                            |
 | `workboard_dispatch`                                                                                                                             | Nudge dependency promotion or stale-claim cleanup without launching workers; worker launch uses Gateway or slash-command dispatch.                                                                                              |
@@ -780,7 +722,9 @@ the person's attention.
 
 A wake turn has no owner authority and may call only `progress_card`, `read`,
 `sessions_create`, `sessions_history`, `sessions_list`, `sessions_send`, and the
-Workboard tools, within the agent's own policy. A wake whose turn started is not
+Workboard tools, within the agent's own policy. An orchestrator with Switchboard
+enabled can also read an existing card, update its placement and report, or
+inspect and record evidence during that turn. A wake whose turn started is not
 repeated, even if that turn failed. Only the session that follows a card can
 follow it again. A worker should not claim a followed card: the claim would block
 the coordinator from updating it.
@@ -810,19 +754,6 @@ worker. If it refuses, keep the card with its current worker. Workboard updates 
 when a handoff or blocker needs explanation. When a
 later worker message changes nothing you already reported, answer exactly
 `NO_REPLY`. Close the card with the verified result.
-
-Give each request its own Workboard card. Use `workboard_report` to tell the
-person the result and who acts next. Put outstanding questions in `ask`. If
-there are choices, offer one labeled `actions` button per choice, each with the
-exact `reply` to send back to you. Use a `url` button for a draft, pull request,
-or result the person should open. A link attached as proof stays evidence.
-
-When a reply arrives, continue the same card. Withdraw the answered ask and
-replace the actions with the choices that still apply, or pass `actions: []`.
-Use the existing worker for follow-ups. Only carry out the work the person
-approved. If work is ready for the person, close the card with the verified
-result and offer the appropriate actions. Before marking evidence in `verified`,
-open and check it with `workboard_attachment_read`.
 ```
 
 For the worker:
@@ -1149,8 +1080,6 @@ read/write scopes as boards:
 | `operator.read`  | `sessionsBoard.read`                                                                                                                                                                                                                                                                                                                                                                                    |
 | `operator.write` | `cards.diagnostics.refresh`, create/captureSession/update/move/delete/comment/link/linkDependency/proof/artifact, attachment add/delete, worker log, protocol violation, claim/heartbeat/release/promote/reassign/reclaim/complete/block/unblock/start, `cards.dispatch`, `cards.bulk`, archive, `boards.upsert`/`archive`/`delete`, `cards.specify`/`decompose`, notification subscribe/delete/advance |
 | `operator.write` | `sessionsBoard.update`, `sessionsBoard.move`                                                                                                                                                                                                                                                                                                                                                            |
-| `operator.write` | `cards.pullRequests`, `cards.answered`                                                                                                                                                                                                                                                                                                                                                                  |
-| `operator.admin` | `cards.finish` (Land or close a linked pull request)                                                                                                                                                                                                                                                                                                                                                    |
 
 `workboard.cards.update`, `workboard.cards.move`, `workboard.cards.archive`, and
 `workboard.cards.delete` accept an optional `expectedUpdatedAt` request field.

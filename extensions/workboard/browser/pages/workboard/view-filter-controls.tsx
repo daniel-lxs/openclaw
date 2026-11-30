@@ -5,12 +5,12 @@ import { SelectPicker } from "../../components/host-components.tsx";
 import { icons } from "../../components/icons.tsx";
 import { t } from "../../i18n/index.ts";
 import { createElementRefs } from "../../lib/element-refs.ts";
-import {
-  cardColumnKey,
-  type BoardColumnKey,
-  type CardBoardColumn,
-} from "../../lib/workboard/card-columns.ts";
-import type { WorkboardCard, WorkboardUiState } from "../../lib/workboard/types.ts";
+import type {
+  WorkboardCard,
+  WorkboardStatus,
+  WorkboardUiState,
+} from "../../lib/workboard/types.ts";
+import { formatStatusLabel } from "./view-helpers.tsx";
 import { workboardPopoverRef } from "./view-popover.ts";
 import type { WorkboardSelectOption } from "./workboard-select.ts";
 export type ActiveFilter = {
@@ -121,48 +121,73 @@ export function ActiveFilters(props: {
     </Show>
   );
 }
+function toggleStatus(state: WorkboardUiState, status: WorkboardStatus | undefined) {
+  if (status === undefined) {
+    state.statusFilter.clear();
+  } else if (state.statusFilter.has(status)) {
+    state.statusFilter.delete(status);
+  } else {
+    state.statusFilter.add(status);
+  }
+}
 type StatusFilterProps = {
-  columns: readonly CardBoardColumn[];
-  selected: ReadonlySet<BoardColumnKey>;
-  toggle: (key: BoardColumnKey) => void;
+  state: WorkboardUiState;
+  onChange?: () => void;
+  revision?: number;
 };
-
 export function StatusTabs(props: StatusFilterProps) {
+  const state = () => {
+    void props.revision;
+    return props.state;
+  };
   return (
     <div class="workboard-status-tabs" role="group" aria-label={t("workboard.fieldStatus")}>
-      <For each={props.columns} keyed={(column) => column.key}>
-        {(column) => (
+      <For each={[undefined, ...state().statuses]} keyed={(status) => status}>
+        {(status) => (
           <button
             type="button"
-            aria-pressed={props.selected.has(column().key) ? "true" : "false"}
-            onClick={() => props.toggle(column().key)}
+            aria-pressed={
+              status() === undefined
+                ? state().statusFilter.size === 0
+                  ? "true"
+                  : "false"
+                : state().statusFilter.has(status()!)
+                  ? "true"
+                  : "false"
+            }
+            onClick={() => {
+              toggleStatus(state(), status());
+              props.onChange?.();
+            }}
           >
-            {t(column().labelKey)}
+            {status() === undefined ? t("workboard.allStatuses") : formatStatusLabel(status()!)}
           </button>
         )}
       </For>
     </div>
   );
 }
-
 export function MobileStatusPicker(
   props: StatusFilterProps & {
     cards: readonly WorkboardCard[] | null;
   },
 ) {
+  const state = () => {
+    void props.revision;
+    return props.state;
+  };
   const counts = createMemo(() => {
-    const result = new Map<BoardColumnKey, number>();
+    const result = new Map<WorkboardStatus, number>();
     for (const card of props.cards ?? []) {
-      const key = cardColumnKey(card);
-      result.set(key, (result.get(key) ?? 0) + 1);
+      result.set(card.status, (result.get(card.status) ?? 0) + 1);
     }
     return result;
   });
+  const selected = createMemo(() =>
+    state().statuses.filter((status) => state().statusFilter.has(status)),
+  );
   const label = () =>
-    props.columns
-      .filter((column) => props.selected.has(column.key))
-      .map((column) => t(column.labelKey))
-      .join(", ") || t("workboard.allWork");
+    selected().length ? selected().map(formatStatusLabel).join(", ") : t("workboard.allWork");
   const popoverId = "workboard-status-popover";
   return (
     <div class="workboard-mobile-status">
@@ -191,22 +216,41 @@ export function MobileStatusPicker(
         aria-label={t("workboard.fieldStatus")}
         ref={workboardPopoverRef("start")}
       >
-        <For each={props.columns} keyed={(column) => column.key}>
-          {(column) => (
+        <For each={[undefined, ...state().statuses]} keyed={(status) => status}>
+          {(status) => (
             <button
               class="workboard-status-option"
               type="button"
-              aria-pressed={props.selected.has(column().key) ? "true" : "false"}
-              onClick={() => props.toggle(column().key)}
+              aria-pressed={
+                status() === undefined
+                  ? selected().length === 0
+                    ? "true"
+                    : "false"
+                  : state().statusFilter.has(status()!)
+                    ? "true"
+                    : "false"
+              }
+              onClick={() => {
+                toggleStatus(state(), status());
+                props.onChange?.();
+              }}
             >
               <span class="workboard-status-option__icon" aria-hidden="true">
-                <span class={["workboard-status-dot", `workboard-status-dot--${column().key}`]} />
+                {status() === undefined ? (
+                  icons.kanban
+                ) : (
+                  <span class={["workboard-status-dot", `workboard-status-dot--${status()}`]} />
+                )}
               </span>
-              <span>{t(column().labelKey)}</span>
+              <span>
+                {status() === undefined ? t("workboard.allWork") : formatStatusLabel(status()!)}
+              </span>
               <Show when={props.cards}>
-                <span class="workboard-mobile-status__count">
-                  {counts().get(column().key) ?? 0}
-                </span>
+                {(cards) => (
+                  <span class="workboard-mobile-status__count">
+                    {status() === undefined ? cards().length : (counts().get(status()!) ?? 0)}
+                  </span>
+                )}
               </Show>
               <span class="workboard-status-option__check" aria-hidden="true">
                 {icons.check}
@@ -282,11 +326,7 @@ function DisplayChoice<Field extends "viewMode" | "layout" | "emptyColumnMode">(
     </div>
   );
 }
-export function DisplayChoices(props: {
-  state: WorkboardUiState;
-  revision?: number;
-  onChange?: () => void;
-}) {
+export function DisplayChoices(props: StatusFilterProps) {
   return (
     <>
       <DisplayChoice

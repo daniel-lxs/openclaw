@@ -2,7 +2,6 @@ import type {
   WorkboardAutomation,
   WorkboardCard,
   WorkboardFollow,
-  WorkboardReport,
   WorkboardNotification,
   WorkboardNotificationSubscription,
 } from "@openclaw/workboard-contract";
@@ -113,17 +112,6 @@ export class WorkboardNotificationStore extends WorkboardWorkflowStore {
         assignment,
         ...(retired && { ownsAssignmentAttempts: true }),
       });
-    });
-  }
-
-  async updateReport(
-    id: string,
-    next: (card: WorkboardCard) => WorkboardReport,
-    patch: (card: WorkboardCard) => Pick<WorkboardCardPatch, "status"> = () => ({}),
-  ): Promise<WorkboardCard> {
-    return await this.enqueueMutation(async () => {
-      const card = await this.requireCard(id);
-      return await this.updateCard(card, patch(card), { automationReport: next(card) });
     });
   }
 

@@ -1,0 +1,332 @@
+import { tryResolveAmbientOwnerAgentId } from "openclaw/plugin-sdk/agent-scope-runtime";
+import { jsonResult } from "openclaw/plugin-sdk/core";
+import type {
+  AnyAgentTool,
+  OpenClawPluginApi,
+  OpenClawPluginToolContext,
+} from "openclaw/plugin-sdk/plugin-entry";
+import { isSubagentSessionKey } from "openclaw/plugin-sdk/routing";
+import { Type, type Static, type TProperties, type TSchema } from "typebox";
+import { Value } from "typebox/value";
+import { SWITCHBOARD_COLUMNS, type SwitchboardCard } from "./contract.js";
+import type { CardMutation } from "./operations.js";
+import { readSwitchboardProof } from "./proof-file.js";
+import type { SwitchboardStore } from "./store.js";
+
+const obj = <const P extends TProperties>(properties: P) =>
+  Type.Object(properties, { additionalProperties: false });
+const text = (description?: string) => Type.String({ minLength: 1, pattern: "\\S", description });
+const columnField = Type.Union(
+  SWITCHBOARD_COLUMNS.map((name) => Type.Literal(name)),
+  { description: "Column on Switchboard." },
+);
+const cardIdField = text("Switchboard card ID.");
+const sessionKeys = Type.Optional(
+  Type.Array(text(), {
+    description: "The complete list of linked sessions. An empty list removes the links.",
+  }),
+);
+const fields = {
+  notes: Type.Optional(Type.String()),
+  column: Type.Optional(columnField),
+  sessionKeys,
+  priority: Type.Optional(
+    Type.Union((["low", "normal", "high", "urgent"] as const).map((x) => Type.Literal(x))),
+  ),
+  labels: Type.Optional(Type.Array(text())),
+  sourceUrl: Type.Optional(text()),
+  position: Type.Optional(Type.Number()),
+};
+const reportSchema = obj({
+  id: cardIdField,
+  column: Type.Optional(columnField),
+  sessionKeys,
+  line: Type.Optional(Type.String({ maxLength: 240 })),
+  actions: Type.Optional(
+    Type.Array(
+      Type.Union([obj({ label: text(), reply: text() }), obj({ label: text(), url: text() })]),
+      {
+        description:
+          "Replace the card’s buttons. Give each one a label and either a reply or a web address. An empty list clears the buttons.",
+      },
+    ),
+  ),
+  ask: Type.Optional(
+    obj({
+      kind: Type.Union(
+        (["question", "merge", "ship", "post"] as const).map((x) => Type.Literal(x)),
+      ),
+      text: text("A question or decision for the person."),
+    }),
+  ),
+  withdraw: Type.Optional(text("ID of an ask to withdraw.")),
+  verified: Type.Optional(
+    Type.Array(text(), { description: "IDs of the evidence you personally checked." }),
+  ),
+  next: Type.Optional(
+    Type.Union([
+      obj({ kind: Type.Literal("try"), url: text() }),
+      obj({ kind: Type.Literal("merge_branch") }),
+      obj({ kind: Type.Literal("none") }),
+    ]),
+  ),
+});
+const proofSchema = obj({
+  id: cardIdField,
+  label: Type.Optional(text()),
+  status: Type.Union(
+    (["passed", "failed", "skipped", "unknown"] as const).map((x) => Type.Literal(x)),
+  ),
+  command: Type.Optional(text()),
+  url: Type.Optional(text()),
+  note: Type.Optional(text()),
+  artifactPath: Type.Optional(
+    text("A screenshot or proof file in this session’s workspace to copy onto the card."),
+  ),
+});
+const schemas = {
+  list: obj({ column: Type.Optional(columnField), includeArchived: Type.Optional(Type.Boolean()) }),
+  read: obj({ id: cardIdField }),
+  create: obj({ title: text(), ...fields }),
+  update: obj({ id: cardIdField, title: Type.Optional(text()), ...fields }),
+  move: obj({ id: cardIdField, column: columnField }),
+  report: reportSchema,
+  archive: obj({
+    id: cardIdField,
+    archived: Type.Boolean({ description: "True to archive the card, false to restore it." }),
+  }),
+  delete: obj({ id: cardIdField }),
+  comment: obj({ id: cardIdField, body: text() }),
+  proof: proofSchema,
+  attachment_read: obj({ id: text("Switchboard attachment ID.") }),
+};
+export const SWITCHBOARD_TOOLS = Object.keys(schemas).map((key) => "switchboard_" + key);
+
+function webLink(url: string) {
+  if (!["http:", "https:"].includes(URL.parse(url)?.protocol ?? "")) {
+    throw new Error("Use an HTTP or HTTPS link.");
+  }
+}
+
+export function createSwitchboardTools(
+  context: OpenClawPluginToolContext,
+  store: SwitchboardStore,
+  gateway: Pick<OpenClawPluginApi["runtime"]["gateway"], "withSessionFacts">,
+  changed: () => void,
+): AnyAgentTool[] {
+  const config = context.runtimeConfig ?? context.config;
+  const agentId = context.agentId,
+    sessionKey = context.sessionKey;
+  if (
+    !config ||
+    !sessionKey ||
+    !agentId ||
+    agentId !== tryResolveAmbientOwnerAgentId(config) ||
+    context.backgroundRun ||
+    isSubagentSessionKey(sessionKey)
+  ) {
+    return [];
+  }
+  const by = { agentId, sessionKey };
+  const make = <S extends TSchema>(
+    name: keyof typeof schemas,
+    label: string,
+    description: string,
+    schema: S,
+    execute: (input: Static<S>) => ReturnType<AnyAgentTool["execute"]>,
+  ): AnyAgentTool => ({
+    name: "switchboard_" + name,
+    label,
+    description,
+    parameters: schema,
+    execute: async (_callId, input) => {
+      if (!Value.Check(schema, input)) {
+        throw new Error("Invalid Switchboard arguments. Check the fields for this tool.");
+      }
+      return execute(input);
+    },
+  });
+  async function checkLinks(keys: string[] | undefined) {
+    if (!keys?.length) {
+      return;
+    }
+    await gateway.withSessionFacts(
+      {
+        sessionKeys: [...new Set(keys)],
+        archived: "all",
+        includeGlobal: true,
+        includeUnknown: true,
+      },
+      async ({ sessions }) => {
+        const visible = new Set(sessions.filter((row) => !row.unavailable).map((row) => row.key));
+        if (keys.some((key) => !visible.has(key))) {
+          throw new Error("A linked session is unavailable to this conversation.");
+        }
+      },
+    );
+  }
+  async function mutate(input: CardMutation) {
+    const card = await store.execute("mutate", input);
+    changed();
+    if (input.kind === "proof") {
+      return jsonResult({
+        card,
+        proofId: card.proof?.at(-1)?.id,
+        ...(input.file && {
+          attachmentId: card.attachments?.at(-1)?.id,
+          copyNote: input.file.copyNote,
+        }),
+      });
+    }
+    return jsonResult({ card });
+  }
+  function summary(card: SwitchboardCard) {
+    return {
+      id: card.id,
+      title: card.title,
+      column: card.column,
+      sessionKeys: card.sessionKeys,
+      archivedAt: card.archivedAt,
+      line: card.report?.line,
+    };
+  }
+  return [
+    make(
+      "list",
+      "List Switchboard cards",
+      "List the orchestrator’s cards by their saved column.",
+      schemas.list,
+      async (input) => jsonResult({ cards: (await store.execute("list", input)).map(summary) }),
+    ),
+    make(
+      "read",
+      "Read Switchboard card",
+      "Read the card, its current column, linked sessions, open decisions, and proof.",
+      schemas.read,
+      async (input) => jsonResult({ card: await store.execute("read", input) }),
+    ),
+    make(
+      "create",
+      "Create Switchboard card",
+      "Create a card directly in its chosen column. New cards start in Parked by default.",
+      schemas.create,
+      async (input) => {
+        await checkLinks(input.sessionKeys);
+        if (input.sourceUrl) {
+          webLink(input.sourceUrl);
+        }
+        return mutate({ kind: "create", fields: input });
+      },
+    ),
+    make(
+      "update",
+      "Edit Switchboard card",
+      "Edit a card’s title, notes, links, or placement. Linked sessions are informational.",
+      schemas.update,
+      async ({ id, ...input }) => {
+        await checkLinks(input.sessionKeys);
+        if (input.sourceUrl) {
+          webLink(input.sourceUrl);
+        }
+        return mutate({ kind: "update", id, fields: input });
+      },
+    ),
+    make(
+      "move",
+      "Move Switchboard card",
+      "Put this card in the chosen column immediately. Only the orchestrator places cards.",
+      schemas.move,
+      async ({ id, column }) => mutate({ kind: "update", id, fields: { column } }),
+    ),
+    make(
+      "report",
+      "Report on Switchboard",
+      "In one update, place the card and tell the person what happened. Offer reply or link buttons for decisions or next steps. Continue the same card when the person replies.",
+      schemas.report,
+      async ({ id, ...input }) => {
+        await checkLinks(input.sessionKeys);
+        for (const action of input.actions ?? []) {
+          if ("url" in action) {
+            webLink(action.url);
+          }
+        }
+        if (input.next?.kind === "try") {
+          webLink(input.next.url);
+        }
+        return mutate({ kind: "report", id, fields: input, by });
+      },
+    ),
+    make(
+      "comment",
+      "Comment on Switchboard",
+      "Append a note to the card’s history.",
+      schemas.comment,
+      async (input) => mutate({ kind: "comment", ...input }),
+    ),
+    make(
+      "proof",
+      "Add Switchboard proof",
+      "Record a check, a result, or a proof file on this card. Use switchboard_attachment_read to inspect a copied file.",
+      schemas.proof,
+      async ({ id, artifactPath, ...proof }) => {
+        if (proof.url) {
+          webLink(proof.url);
+        }
+        if (!artifactPath) {
+          return mutate({ kind: "proof", id, proof });
+        }
+        const workspace = context.fsPolicy?.root ?? context.workspaceDir;
+        if (context.sandboxed || !workspace) {
+          throw new Error("Copy proof from a conversation with access to its local workspace.");
+        }
+        const file = await readSwitchboardProof(workspace, artifactPath);
+        context.assertInputCommitAllowed?.();
+        return mutate({ kind: "proof", id, proof, file });
+      },
+    ),
+    make(
+      "attachment_read",
+      "Read Switchboard attachment",
+      "Open an attachment by its ID to check the evidence.",
+      schemas.attachment_read,
+      async (input) => {
+        const item = await store.execute("attachment", input);
+        const mimeType = item.attachment.mimeType;
+        if (mimeType && /^image\/(?:gif|jpeg|png|webp)$/.test(mimeType)) {
+          return {
+            content: [{ type: "image" as const, data: item.contentBase64, mimeType }],
+            details: { attachment: item.attachment },
+          };
+        }
+        return jsonResult(
+          mimeType?.startsWith("text/")
+            ? {
+                attachment: item.attachment,
+                text: Buffer.from(item.contentBase64, "base64").toString("utf8"),
+              }
+            : item,
+        );
+      },
+    ),
+    make(
+      "archive",
+      "Archive or restore Switchboard card",
+      "Archive a card or return it to its saved column.",
+      schemas.archive,
+      async (input) => mutate({ kind: "archive", ...input }),
+    ),
+    make(
+      "delete",
+      "Delete Switchboard card",
+      "Permanently delete a card and its attachments.",
+      schemas.delete,
+      async (input) => {
+        const result = await store.execute("delete", input);
+        if (result.deleted) {
+          changed();
+        }
+        return jsonResult(result);
+      },
+    ),
+  ];
+}

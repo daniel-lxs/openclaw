@@ -50,7 +50,7 @@ suite.define(() => {
       const bottomFade = { scrollable: true, top: "0px", bottom: "24px" };
 
       await page.goto(`${suite.server.baseUrl}workboard`);
-      const column = page.locator(".workboard-column--summary-parked");
+      const column = page.locator(".workboard-column--todo");
       const viewport = column.locator(".workboard-column__cards");
       await column.locator(".workboard-card").waitFor();
       await expect.poll(() => fades(viewport)).toEqual(noFade);
@@ -108,7 +108,7 @@ suite.define(() => {
           epoch: "scroll-fade-window-boundary",
           revision: revision + 1,
         });
-        await expect.poll(() => column.getAttribute("aria-label")).toBe(`Parked, ${count}`);
+        await expect.poll(() => column.getAttribute("aria-label")).toBe(`Todo, ${count}`);
         if (count === 25) {
           await expect.poll(() => column.locator(".workboard-card").count()).toBeLessThan(count);
         } else {
@@ -183,7 +183,7 @@ suite.define(() => {
 
       await page.goto(`${suite.server.baseUrl}plugin?plugin=workboard&id=workboard`);
       const content = page.locator("#control-ui-main");
-      const column = page.locator(".workboard-column--summary-parked");
+      const column = page.locator(".workboard-column--todo");
       const viewport = column.locator(".workboard-column__cards");
       const toolbar = page.locator(".workboard-toolbar");
       await column.locator(".workboard-card").first().waitFor();
@@ -232,12 +232,10 @@ suite.define(() => {
       expect((await page.goto(`${suite.server.baseUrl}workboard`))?.status()).toBe(200);
       const content = page.locator(".content--workboard");
       const board = page.locator(".workboard-board");
-      const columnCards = page.locator(
-        ".workboard-column--summary-parked .workboard-column__cards",
-      );
+      const columnCards = page.locator(".workboard-column--todo .workboard-column__cards");
       const toolbar = page.locator(".workboard-toolbar");
       const lastCard = page
-        .locator(".workboard-column--summary-parked .workboard-card", {
+        .locator(".workboard-column--todo .workboard-card", {
           hasText: "Mobile workboard card 6",
         })
         .first();

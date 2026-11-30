@@ -114,7 +114,7 @@ suite.define(() => {
       await loadMore.click();
       await expect.poll(() => board.locator(".workboard-card").count()).toBe(9);
       expect(await loadMore.count()).toBe(0);
-      const ready = board.locator(".workboard-column--summary-parked .workboard-column__cards");
+      const ready = board.locator(".workboard-column--ready .workboard-column__cards");
       await expect
         .poll(() =>
           ready.evaluate((element) => ({

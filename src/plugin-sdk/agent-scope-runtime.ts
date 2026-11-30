@@ -19,7 +19,7 @@ export {
   tryResolveDefaultAgentId,
 } from "../agents/agent-scope.js";
 
-export { resolveSessionAgentIdStrict, resolveSessionAgentIdsStrict };
+export { resolveSessionAgentIdStrict, resolveSessionAgentIdsStrict, tryResolveAmbientOwnerAgentId };
 
 /** Preserve the SDK's writable array while core readers share immutable roster facts. */
 function listAgentIdsCompatibility(config: Parameters<typeof readAgentIds>[0]): string[] {

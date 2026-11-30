@@ -1895,6 +1895,7 @@
                       "plugins/mcp-relay",
                       "plugins/oc-path",
                       "plugins/session-share",
+                      "plugins/switchboard",
                       "plugins/workboard",
                       "plugins/zalouser"
                     ]

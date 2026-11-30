@@ -20,6 +20,13 @@ const WAKE_TOOLS = [
   "sessions_list",
   "sessions_send",
   "workboard_*",
+  // The coordinator can report the result on an existing Switchboard card if its own tools allow it.
+  "switchboard_list",
+  "switchboard_read",
+  "switchboard_move",
+  "switchboard_report",
+  "switchboard_proof",
+  "switchboard_attachment_read",
 ];
 
 export type WorkboardNotice = {

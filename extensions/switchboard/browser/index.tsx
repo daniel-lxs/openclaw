@@ -1,0 +1,286 @@
+/** @jsxImportSource @solidjs/web */
+import { render } from "@solidjs/web";
+import { defineControlUiPlugin, type ControlUiView } from "openclaw/plugin-sdk/control-ui";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import {
+  SWITCHBOARD_CHANGED_EVENT,
+  SWITCHBOARD_COLUMNS,
+  type SwitchboardCard,
+  type SwitchboardColumn,
+} from "../src/contract.js";
+import { CardDrawer, Placement, type SessionRow } from "./card.js";
+import "./styles.css";
+
+const mount: ControlUiView = (container, initial) => {
+  const host = initial.host;
+  let context = initial;
+  let active = false;
+  let reading: object | undefined;
+  let trailing = false;
+  let opener: HTMLElement | undefined;
+  let heading: HTMLElement | undefined;
+  const [cards, setCards] = createSignal<SwitchboardCard[]>();
+  const [loading, setLoading] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const [selected, setSelected] = createSignal(context.props.cardId);
+  const [sessions, setSessions] = createSignal<readonly SessionRow[]>(host.sessions.rows);
+  const [canRead, setCanRead] = createSignal(false);
+  const [writable, setWritable] = createSignal(false);
+  const [home, setHome] = createSignal(host.agents.defaultId);
+
+  function refresh() {
+    if (!active) {
+      return;
+    }
+    if (reading) {
+      trailing = true;
+      return;
+    }
+    const token = {};
+    reading = token;
+    setLoading(true);
+    void host
+      .request<{ cards: SwitchboardCard[] }>("switchboard.cards.list", {})
+      .then(
+        (result) => {
+          if (reading !== token) {
+            return;
+          }
+          setCards(result.cards);
+          setError("");
+        },
+        (cause: unknown) => {
+          if (reading === token) {
+            setError(
+              host.redact(cause instanceof Error ? cause.message : "Couldn’t load Switchboard."),
+            );
+          }
+        },
+      )
+      .finally(() => {
+        if (reading !== token) {
+          return;
+        }
+        reading = undefined;
+        if (trailing) {
+          trailing = false;
+          refresh();
+        } else {
+          setLoading(false);
+        }
+      });
+  }
+
+  function sync() {
+    const available = context.presented && host.connection.connected && host.connection.canRead;
+    setCanRead(available);
+    setSessions(host.sessions.rows);
+    setWritable(host.connection.canWrite);
+    setHome(host.agents.defaultId);
+    if (!available) {
+      active = false;
+      reading = undefined;
+      trailing = false;
+      setLoading(false);
+      setCards(undefined);
+      setError(
+        host.connection.connected
+          ? "Read access is required to open Switchboard."
+          : "Connect to the Gateway to open Switchboard.",
+      );
+    } else if (!active) {
+      active = true;
+      setError("");
+      refresh();
+    }
+  }
+  const navigate = (id?: string) => {
+    setSelected(id);
+    host.navigation.openPage(
+      { id: "switchboard", ...(id ? { params: { cardId: id } } : {}) },
+      { replace: true },
+    );
+  };
+  const stopEvents = host.onEvent(SWITCHBOARD_CHANGED_EVENT, refresh);
+  const stopHost = host.subscribe(sync);
+  sync();
+
+  const unmount = render(() => {
+    const columns = createMemo(() => {
+      const grouped = new Map<SwitchboardColumn, SwitchboardCard[]>(
+        SWITCHBOARD_COLUMNS.map((column) => [column, []]),
+      );
+      for (const card of cards() ?? []) {
+        grouped.get(card.column)!.push(card);
+      }
+      return grouped;
+    });
+    const byId = createMemo(() => new Map((cards() ?? []).map((card) => [card.id, card])));
+    return (
+      <section class="switchboard" aria-label="Switchboard">
+        <header class="switchboard-heading">
+          <h1
+            class="page-title"
+            tabindex="-1"
+            ref={(node) => {
+              heading = node;
+            }}
+          >
+            Switchboard
+          </h1>
+          <div class="switchboard-controls">
+            <Show when={home()}>
+              {(agent) => (
+                <a class="btn" href={`${host.basePath}/chat/${encodeURIComponent(agent())}`}>
+                  Talk to orchestrator
+                </a>
+              )}
+            </Show>
+            <Show when={canRead()}>
+              <button class="btn" type="button" disabled={loading()} onClick={refresh}>
+                Refresh
+              </button>
+            </Show>
+          </div>
+        </header>
+        <Show when={error()}>
+          {(message) => (
+            <p class="switchboard-error" role="alert">
+              {message()}
+            </p>
+          )}
+        </Show>
+        <Show when={loading() && !cards()}>
+          <p class="switchboard-muted" role="status">
+            Loading cards…
+          </p>
+        </Show>
+        <Show when={cards()}>
+          <div class="switchboard-columns">
+            <For each={SWITCHBOARD_COLUMNS}>
+              {(column) => {
+                const entries = () => columns().get(column) ?? [];
+                return (
+                  <section
+                    class="switchboard-column"
+                    data-column={column === "Needs my attention" ? "needs" : column.toLowerCase()}
+                    aria-label={column}
+                  >
+                    <header class="switchboard-column-heading">
+                      <h2>{column}</h2>
+                      <span aria-label={`${entries().length} cards`}>{entries().length}</span>
+                    </header>
+                    <div class="switchboard-stack">
+                      <For each={entries()} keyed={(card) => card.id}>
+                        {(card) => {
+                          const summary = () =>
+                            host.redact(
+                              card().report?.line ||
+                                card().notes ||
+                                card().report?.asks?.[0]?.text ||
+                                "",
+                            );
+                          return (
+                            <a
+                              class="switchboard-card"
+                              data-card-id={card().id}
+                              href={host.navigation.pageHref({
+                                id: "switchboard",
+                                params: { cardId: card().id },
+                              })}
+                              aria-haspopup="dialog"
+                              onClick={(event) => {
+                                if (
+                                  event.button ||
+                                  event.metaKey ||
+                                  event.ctrlKey ||
+                                  event.shiftKey ||
+                                  event.altKey
+                                ) {
+                                  return;
+                                }
+                                event.preventDefault();
+                                opener = event.currentTarget;
+                                navigate(card().id);
+                              }}
+                            >
+                              <h3>{host.redact(card().title)}</h3>
+                              <Show when={summary()}>{(line) => <p>{line()}</p>}</Show>
+                              <Placement column={card().column} />
+                            </a>
+                          );
+                        }}
+                      </For>
+                    </div>
+                  </section>
+                );
+              }}
+            </For>
+          </div>
+          <Show when={selected()} keyed>
+            {(id) => (
+              <Show
+                when={byId().get(id)}
+                fallback={
+                  <p role="status" class="switchboard-muted">
+                    This card is no longer on the board.{" "}
+                    <button class="btn" type="button" onClick={() => navigate()}>
+                      Dismiss
+                    </button>
+                  </p>
+                }
+              >
+                {(card) => (
+                  <CardDrawer
+                    host={host}
+                    card={card()}
+                    sessions={sessions()}
+                    writable={writable()}
+                    home={home()}
+                    opener={opener}
+                    close={() => navigate()}
+                  />
+                )}
+              </Show>
+            )}
+          </Show>
+        </Show>
+      </section>
+    );
+  }, container);
+  return {
+    update(next) {
+      context = next;
+      setSelected(next.props.cardId);
+      sync();
+    },
+    focus() {
+      heading?.focus();
+    },
+    dispose() {
+      active = false;
+      reading = undefined;
+      stopHost();
+      stopEvents();
+      unmount();
+    },
+  };
+};
+
+export default defineControlUiPlugin({
+  id: "switchboard",
+  activate(host) {
+    const stopPage = host.ui.registerPage({ id: "switchboard", label: "Switchboard", mount });
+    const stopNav = host.ui.registerNavigation({
+      id: "switchboard",
+      label: "Switchboard",
+      page: { id: "switchboard" },
+      icon: "kanban",
+      order: 10,
+    });
+    return () => {
+      stopNav();
+      stopPage();
+    };
+  },
+});

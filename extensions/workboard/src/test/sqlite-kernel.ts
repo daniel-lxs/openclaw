@@ -35,6 +35,7 @@ export function createKernelStores(
   const kernel = createWorkboardSqliteKernel(dbPath);
   return {
     ready: Promise.resolve(),
+    cardPublicationScope: dbPath,
     readWriteToken: () => readSqliteDatabaseWriteTokenForPath(dbPath),
     close: async () => kernel.close(),
     cards: {

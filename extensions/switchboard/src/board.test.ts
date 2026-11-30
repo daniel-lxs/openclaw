@@ -1,0 +1,185 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import type { SwitchboardCard, SwitchboardSnapshot } from "./contract.js";
+import { openSwitchboardDatabase } from "./database.js";
+import { importSwitchboardSnapshot } from "./import.js";
+import { readSwitchboardProof } from "./proof-file.js";
+import { createSwitchboardStore } from "./store.js";
+import { createSwitchboardTools } from "./tools.js";
+
+const roots: string[] = [];
+function directory() {
+  const root = mkdtempSync(path.join(tmpdir(), "openclaw-switchboard-test-"));
+  roots.push(root);
+  return root;
+}
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("only the orchestrator gets card tools in a multi-agent fleet", () => {
+  const store = createSwitchboardStore(undefined);
+  const config = {
+    agents: {
+      ownership: "explicit" as const,
+      defaults: { systemAgent: { agentId: "coordinate" } },
+      entries: { coordinate: {}, worker: {} },
+    },
+  };
+  const gateway = { withSessionFacts: vi.fn() };
+  const tools = (agentId: string, sessionKey: string, backgroundRun = false) =>
+    createSwitchboardTools(
+      {
+        agentId,
+        sessionKey,
+        config,
+        ...(backgroundRun ? { backgroundRun: { sourceSessionKey: "agent:coordinate:home" } } : {}),
+      },
+      store,
+      gateway,
+      () => {},
+    ).map((tool) => tool.name);
+  expect(tools("worker", "agent:worker:a")).toEqual([]);
+  expect(tools("coordinate", "agent:coordinate:subagent:one")).toEqual([]);
+  expect(tools("coordinate", "agent:coordinate:home", true)).toEqual([]);
+  expect(tools("coordinate", "agent:coordinate:other")).toContain("switchboard_move");
+});
+
+it("supports direct placement with multiple sessions and keeps each outstanding reply addressed to the conversation that offered it", () => {
+  const file = path.join(directory(), "switchboard.sqlite");
+  const first = { agentId: "coordinate", sessionKey: "agent:coordinate:first" };
+  const second = { agentId: "coordinate", sessionKey: "agent:coordinate:second" };
+  const db = openSwitchboardDatabase(file);
+  let id: string;
+  try {
+    const draft = db.mutate({ kind: "create", fields: { title: "Design" } });
+    id = draft.id;
+    expect(draft.column).toBe("Parked");
+    const pending = db.mutate({
+      kind: "report",
+      id,
+      by: first,
+      fields: {
+        column: "Needs my attention",
+        sessionKeys: ["one", "two"],
+        actions: [{ label: "Approve draft", reply: "Approve it" }],
+        ask: { kind: "question", text: "Is the draft ready?" },
+      },
+    });
+    const offer = pending.report!.actions![0]!;
+    const ongoing = db.mutate({
+      kind: "report",
+      id,
+      by: second,
+      fields: { line: "Reviewing the revised draft", column: "Working" },
+    });
+    expect(ongoing.report).toMatchObject({
+      by: second,
+      actions: [{ ...offer, by: first }],
+      asks: [{ by: first }],
+    });
+    db.mutate({ kind: "proof", id, proof: { label: "Check", status: "passed" } });
+    db.mutate({ kind: "update", id, fields: { sessionKeys: ["two", "three"] } });
+    db.mutate({ kind: "archive", id, archived: true });
+    expect(db.list({})).toEqual([]);
+    db.mutate({ kind: "archive", id, archived: false });
+  } finally {
+    db.close();
+  }
+  const reopened = openSwitchboardDatabase(file);
+  try {
+    expect(reopened.read(id)).toMatchObject({
+      column: "Working",
+      sessionKeys: ["two", "three"],
+      proof: [{ status: "passed" }],
+    });
+  } finally {
+    reopened.close();
+  }
+});
+
+it("imports source history and exact attachment bytes atomically and preserves later moves when replayed", () => {
+  const file = path.join(directory(), "switchboard.sqlite");
+  const attachment = {
+    id: "proof-1",
+    cardId: "a",
+    fileName: "before.png",
+    mimeType: "image/png",
+    createdAt: 12,
+    byteSize: 4,
+  };
+  const card: SwitchboardCard = {
+    id: "a",
+    title: "Design",
+    column: "Done",
+    position: 1,
+    sessionKeys: ["one", "two"],
+    createdAt: 10,
+    updatedAt: 12,
+    attachments: [attachment],
+  };
+  const snapshot: SwitchboardSnapshot = {
+    cards: [card],
+    attachments: [{ attachment, contentBase64: "AAEC/w==" }],
+    sourceRecords: [
+      { id: "a", record: { metadata: { claim: { ownerId: "old", token: "secret" } } } },
+    ],
+  };
+  expect(() =>
+    importSwitchboardSnapshot(file, {
+      ...snapshot,
+      cards: [{ ...card, id: "new", attachments: [] }, card],
+      attachments: [],
+    }),
+  ).toThrow("Attachment record mismatch");
+  expect(importSwitchboardSnapshot(file, snapshot)).toEqual({
+    imported: 1,
+    existing: 0,
+    attachments: 1,
+  });
+  const db = openSwitchboardDatabase(file);
+  try {
+    expect(db.list({})).toEqual([card]);
+    expect(db.attachment("proof-1")).toEqual(snapshot.attachments[0]);
+    expect(
+      db.db.prepare("SELECT source_record FROM switchboard_cards").get()?.source_record,
+    ).toContain("old");
+    expect(
+      db.db.prepare("SELECT source_record FROM switchboard_cards").get()?.source_record,
+    ).not.toContain("secret");
+    db.mutate({ kind: "update", id: "a", fields: { column: "Parked" } });
+  } finally {
+    db.close();
+  }
+  expect(importSwitchboardSnapshot(file, snapshot)).toMatchObject({ imported: 0, existing: 1 });
+  const final = openSwitchboardDatabase(file);
+  try {
+    expect(final.read("a").column).toBe("Parked");
+    expect(final.delete("a")).toEqual({ deleted: true });
+    expect(() => final.attachment("proof-1")).toThrow("not found");
+  } finally {
+    final.close();
+  }
+});
+
+it("copies exact small proof bytes and identifies the retained tail of an oversized log", async () => {
+  const root = directory();
+  const bytes = Buffer.from([137, 80, 78, 71, 1, 2, 3, 4]);
+  writeFileSync(path.join(root, "check.png"), bytes);
+  expect(await readSwitchboardProof(root, "check.png")).toEqual({
+    fileName: "check.png",
+    mimeType: "image/png",
+    bytes,
+  });
+  const log = Buffer.alloc(300 * 1024, 32);
+  log.write("PASS", log.length - 4);
+  writeFileSync(path.join(root, "check.log"), log);
+  const copied = await readSwitchboardProof(root, "check.log");
+  expect(copied.copyNote).toContain("Last 256 KiB");
+  expect(Buffer.from(copied.bytes)).toEqual(log.subarray(-256 * 1024));
+  await expect(readSwitchboardProof(root, "../outside")).rejects.toThrow();
+});

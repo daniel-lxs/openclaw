@@ -133,7 +133,7 @@ describe("WorkboardView", () => {
         view.state.selectedCardIds = new Set(["collapsed", "selected"]);
         view.renderView();
       }
-      current.state.collapsedStatuses.add("summary-parked");
+      current.state.collapsedStatuses.add("todo");
       current.renderView();
       const selected = expectDefined(
         current.container.querySelector<HTMLElement>(".workboard-card--selected"),
@@ -463,8 +463,8 @@ describe("WorkboardView", () => {
       "workboard-card--dragging",
     );
     expect(container.querySelector(".workboard-column--drop-target")).toBeNull();
-    const running = container.querySelector(".workboard-column--summary-working")!;
-    const todo = container.querySelector(".workboard-column--summary-parked")!;
+    const running = container.querySelector(".workboard-column--running")!;
+    const todo = container.querySelector(".workboard-column--todo")!;
     running.dispatchEvent(new Event("dragover", { bubbles: true, cancelable: true }));
     renderView();
     expect(container.querySelectorAll(".workboard-column--drop-target")).toHaveLength(1);
@@ -474,7 +474,7 @@ describe("WorkboardView", () => {
     expect(container.querySelectorAll(".workboard-column--drop-target")).toHaveLength(1);
     expect(todo.classList).toContain("workboard-column--drop-target");
     todo.dispatchEvent(new MouseEvent("dragleave", { relatedTarget: todo.firstElementChild }));
-    expect(state.dragOverStatus).toBe("summary-parked");
+    expect(state.dragOverStatus).toBe("todo");
     todo.dispatchEvent(new Event("dragleave"));
     renderView();
     expect(container.querySelector(".workboard-column--drop-target")).toBeNull();
@@ -489,7 +489,7 @@ describe("WorkboardView", () => {
 
   it("previews a dense drop but keeps only confirmed placements after a conflict", async () => {
     const moving = createWorkboardCard({ id: "moving", status: "backlog" });
-    const peer = createWorkboardCard({ id: "peer", status: "scheduled", position: 0 });
+    const peer = createWorkboardCard({ id: "peer", position: 0 });
     const firstReceipt = createDeferred<unknown>();
     const secondReceipt = createDeferred<unknown>();
     const request = vi
@@ -513,18 +513,13 @@ describe("WorkboardView", () => {
       "peer",
     );
     target.dispatchEvent(new MouseEvent("drop", { bubbles: true, cancelable: true, clientY: -1 }));
-    await waitForFast(() => expect(rows("summary-parked")).toEqual([moving.id, peer.id]));
-    expect(state.pendingDrops.get(peer.id)).toEqual({ position: 1999 });
+    await waitForFast(() => expect(rows("todo")).toEqual([moving.id, peer.id]));
+    expect(rows("backlog")).toEqual([]);
     expect(state.cards).toEqual([peer, moving]);
     expect(request).toHaveBeenCalledTimes(1);
     const shifted = { ...peer, position: 1999, updatedAt: 2 };
     firstReceipt.resolve({ card: shifted });
     await waitForFast(() => expect(request).toHaveBeenCalledTimes(2));
-    expect(request).toHaveBeenNthCalledWith(
-      2,
-      "workboard.cards.move",
-      expect.objectContaining({ id: moving.id, status: "backlog" }),
-    );
     const newer = { ...moving, title: "Already moved elsewhere", status: "review", updatedAt: 3 };
     secondReceipt.reject(
       new GatewayProtocolRequestError({
@@ -533,8 +528,8 @@ describe("WorkboardView", () => {
         details: { type: "workboard_card_conflict", card: newer },
       }),
     );
-    await waitForFast(() => expect(rows("summary-parked")).toEqual([peer.id]));
-    expect(rows("summary-done")).toEqual([moving.id]);
+    await waitForFast(() => expect(rows("todo")).toEqual([peer.id]));
+    expect(rows("review")).toEqual([moving.id]);
     expect(state.cards).toEqual([newer, shifted]);
     expect(state.error).toContain("Card changed. Review and retry.");
     expect(state.busyCardIds.size).toBe(0);
@@ -554,10 +549,7 @@ describe("WorkboardView", () => {
     );
     state.draggedCardId = "dragged";
     renderView();
-    const column = expectDefined(
-      container.querySelector(".workboard-column--summary-parked"),
-      "todo column",
-    );
+    const column = expectDefined(container.querySelector(".workboard-column--todo"), "todo column");
     const row = (id: string) =>
       expectDefined(
         column.querySelector<HTMLElement>(`.workboard-column__item[data-card-id="${id}"]`),
@@ -910,7 +902,7 @@ describe("WorkboardView", () => {
     renderView({ client: { request } });
     if (route === "drop") {
       container
-        .querySelector(".workboard-column--summary-working")
+        .querySelector(".workboard-column--running")
         ?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
     } else {
       const moveSelect = openCardMenu(container).querySelector<HTMLSelectElement>(

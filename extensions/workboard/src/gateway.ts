@@ -21,8 +21,6 @@ import { z } from "zod";
 import type { OpenClawPluginApi } from "../api.js";
 import { redactClaimToken, redactDispatchResult } from "./card-redaction.js";
 import { dispatchAndStartWorkboardCards } from "./dispatcher.js";
-import { finishCardPullRequest, readCardPullRequests } from "./pull-requests.js";
-import { recordWorkboardAnswer } from "./report.js";
 import {
   presentWorkboardBoard,
   presentWorkboardBoards,
@@ -155,7 +153,6 @@ async function resolveGatewayWorkspaceMutationAccess(
 
 const READ_SCOPE = "operator.read" as const;
 const WRITE_SCOPE = "operator.write" as const;
-const ADMIN_SCOPE = "operator.admin" as const;
 const cardsListFilterSchema = z.object({
   sessionKey: z.string().trim().min(1).optional(),
   after: z
@@ -297,7 +294,7 @@ export function registerWorkboardGatewayMethods(params: {
   }
   const register = (
     method: string,
-    scope: typeof READ_SCOPE | typeof WRITE_SCOPE | typeof ADMIN_SCOPE,
+    scope: typeof READ_SCOPE | typeof WRITE_SCOPE,
     handler: (request: GatewayMethodContext) => unknown,
   ) => {
     const requestHandler: Parameters<OpenClawPluginApi["registerGatewayMethod"]>[1] = async (
@@ -660,37 +657,6 @@ export function registerWorkboardGatewayMethods(params: {
   register("workboard.notifications.advance", WRITE_SCOPE, ({ params: input }) =>
     store.advanceNotificationEvents(input),
   );
-  register("workboard.cards.pullRequests", WRITE_SCOPE, async ({ params: input }) => {
-    const card = await store.get(readId(input));
-    return { pullRequests: card ? await readCardPullRequests(card) : [] };
-  });
-  // Merging and closing use the Gateway host's own GitHub sign-in, so they need admin.
-  register("workboard.cards.finish", ADMIN_SCOPE, async (request) => {
-    const action = readStringParam(request.params, "action", { required: true });
-    if (action !== "land" && action !== "close") {
-      throw new Error("action must be land or close.");
-    }
-    return await finishCardPullRequest({
-      store,
-      cardId: readId(request.params),
-      url: readStringParam(request.params, "url", { required: true }),
-      action,
-      head: normalizeOptionalString(request.params.head),
-      askId: normalizeOptionalString(request.params.askId),
-      assertCurrent: request.sessionMutationCommitGuard,
-    });
-  });
-  register("workboard.cards.answered", WRITE_SCOPE, async ({ params: input }) => ({
-    card: redactClaimToken(
-      await recordWorkboardAnswer({
-        store,
-        id: readId(input),
-        askId: normalizeOptionalString(input.askId),
-        answer: readStringParam(input, "answer", { required: true }),
-        accepted: input.accepted === true,
-      }),
-    ),
-  }));
   register("workboard.cards.attachments.list", READ_SCOPE, async ({ params: input }) => {
     const result = await store.listAttachments(readId(input));
     return { ...result, card: redactClaimToken(result.card) };

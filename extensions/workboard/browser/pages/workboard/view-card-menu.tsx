@@ -13,7 +13,6 @@ import { icons } from "../../components/icons.tsx";
 import { t } from "../../i18n/index.ts";
 import { getWorkboardState } from "../../lib/workboard/runtime.ts";
 import type { WorkboardCard } from "../../lib/workboard/types.ts";
-import { isOrchestratorCard } from "./switchboard-model.ts";
 import {
   CardAction,
   CardMoveControl,
@@ -153,7 +152,6 @@ function CardMenuContent(props: { workboard: WorkboardProps; card: WorkboardCard
     },
     { equals: equalCardActions },
   );
-  const orchestrated = () => isOrchestratorCard(props.card, props.workboard.homeOrchestratorId);
   const detailOpen = () => state().detailCardId === props.card.id;
   const showDetails = () => {
     openCardDetails(state(), props.card);
@@ -182,10 +180,9 @@ function CardMenuContent(props: { workboard: WorkboardProps; card: WorkboardCard
           <CardAction kind="edit" workboard={props.workboard} card={props.card} />
         ) : null}
       </div>
-      {!orchestrated() &&
-      (action().showStartControls ||
-        action().sessionTarget ||
-        (action().writable && action().linkedSessionKey && action().live)) ? (
+      {action().showStartControls ||
+      action().sessionTarget ||
+      (action().writable && action().linkedSessionKey && action().live) ? (
         <div class="workboard-card__menu-group">
           {action().showStartControls ? (
             <StartExecutionButton
