@@ -157,6 +157,7 @@ it("reports sibling closures once as an explicit batch and leaves a revised resu
     });
   await followUps.sweep(now);
   expect(wakes()).toHaveLength(1);
+  expect(wakes()[0]?.[0]).toContain("NO_REPLY");
   for (const card of cards) {
     expect(wakes()[0]?.[0]).toContain(card.id);
   }

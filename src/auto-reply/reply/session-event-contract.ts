@@ -110,6 +110,7 @@ export type SessionEventOptions = {
     | "session_state"
     | "device"
     | "plugin"
+    | "workboard_follow"
     // A yielded tool's result resuming its own conversation; hidden from chat display.
     | "tool_handoff"
     | "cron"

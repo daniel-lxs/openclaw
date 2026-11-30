@@ -1,6 +1,7 @@
 import type { SessionEventSourcePolicy } from "../auto-reply/reply/session-event-contract.js";
 import { readScheduledToolTargets } from "../cron/execution-context-registry.js";
 import { getPluginToolMeta } from "../plugins/tool-metadata.js";
+import { isPluginSessionEventSource } from "../sessions/input-provenance.js";
 import { resolveGatewayMessageChannel } from "../utils/message-channel.js";
 import { bindAgentToolSourceExecutionGuard } from "./agent-tool-source-execution-guard.js";
 import { rewrapToolWithBeforeToolCallHook } from "./agent-tools.before-tool-call.wrapper.js";
@@ -30,7 +31,7 @@ function assignmentCaller(
   const assignmentWake =
     options?.trigger === "event" &&
     options.inputProvenance?.kind === "internal_system" &&
-    options.inputProvenance.sourceTool === "plugin";
+    isPluginSessionEventSource(options.inputProvenance.sourceTool);
   const restricted =
     (!assignmentWake &&
       (Boolean(policy.runtimeToolPolicyForInheritance) ||

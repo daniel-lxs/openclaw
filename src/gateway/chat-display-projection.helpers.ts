@@ -355,6 +355,29 @@ export function isProjectedForwardedMessage(message: Record<string, unknown>): b
   return message.role === "assistant" && hasForwardedMessageProvenance(message);
 }
 
+/** Recognize the old plugin envelope before a chat reader truncates its text. */
+export function isLegacyWorkboardFollowInput(
+  message: Record<string, unknown> | undefined,
+): boolean {
+  if (message?.role !== "user") {
+    return false;
+  }
+  const provenance = readRecord(message.provenance);
+  if (provenance?.kind !== "internal_system" || provenance.sourceTool !== "plugin") {
+    return false;
+  }
+  const text = extractProjectedText(message.content ?? message.text);
+  return (
+    /^Workboard follow-up for card ".{1,120}" \([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\), status [a-z]+\.\n/u.test(
+      text,
+    ) &&
+    (/^Worker session: agent:[^\s]+\.$/mu.test(text) ||
+      text.endsWith(
+        "\nRead it, report the outcome on the card, and close the card as done or blocked.",
+      ))
+  );
+}
+
 /** Legacy peer delivery failure notices were persisted without `display: false`. */
 export function isLegacySessionsSendFailureNoticeMessage(
   message: Record<string, unknown>,

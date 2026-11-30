@@ -55,6 +55,11 @@ export function isCronExecutionInputProvenance(provenance: InputProvenance | und
   );
 }
 
+/** Workboard follow-ups retain the plugin event's task and tool handling. */
+export function isPluginSessionEventSource(source: string | undefined): boolean {
+  return source === "plugin" || source === "workboard_follow";
+}
+
 /** Background exec exit wake; its prompt invites NO_REPLY when nothing new needs reporting. */
 export function isExecCompletionInputProvenance(provenance: InputProvenance | undefined): boolean {
   return provenance?.kind === "internal_system" && provenance.sourceTool === "exec";
@@ -164,7 +169,8 @@ export function applyInputProvenanceToUserMessage<T extends AgentMessage>(
   }
   const hideExecutionInput =
     isCronExecutionInputProvenance(provenance) ||
-    (provenance.kind === "internal_system" && provenance.sourceTool === "session_state");
+    (provenance.kind === "internal_system" &&
+      (provenance.sourceTool === "session_state" || provenance.sourceTool === "workboard_follow"));
   if (existing && (!hideExecutionInput || Reflect.get(message, "display") === false)) {
     return message;
   }

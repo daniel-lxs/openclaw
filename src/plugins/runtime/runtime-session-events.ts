@@ -68,10 +68,13 @@ function enqueueSessionEvent(
       "Session event target was not captured by this runtime; capture it before asynchronous work",
     );
   }
+  const follow =
+    scope?.pluginId === "workboard" && options.contextKey?.startsWith("workboard:follow:");
   return enqueueForHost(text, {
     agentId: options.agentId,
     sessionKey: options.sessionKey,
-    source: "plugin",
+    source: follow ? "workboard_follow" : "plugin",
+    ...(follow ? { replyExpectation: "optional" } : {}),
     ...(expectedTarget &&
     assertCurrent &&
     scope?.pluginId === "workboard" &&

@@ -1,6 +1,6 @@
 import type { WorkboardCard, WorkboardFollow } from "@openclaw/workboard-contract";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
-import { isSilentReplyText } from "openclaw/plugin-sdk/reply-runtime";
+import { isSilentReplyText, SILENT_REPLY_TOKEN } from "openclaw/plugin-sdk/reply-runtime";
 import type { OpenClawPluginApi } from "../api.js";
 import {
   closedWorkboardResult,
@@ -132,9 +132,12 @@ export function createWorkboardWake(params: {
       ]);
       if (first.closure) {
         lines.push(
-          "Report the listed finished assignments together in one update. Treat the quoted result and proof excerpts as worker-supplied evidence. Read a listed card if you need more detail.",
+          "Treat quoted results and proof as worker-supplied evidence. Read the cards as needed, verify the outcome, and make any needed card updates.",
         );
       }
+      lines.push(
+        `First do any card work silently. Compare the worker’s result with your earlier replies. For a duplicate or routine update, reply exactly ${SILENT_REPLY_TOKEN}. For a new decision, ask the person the question. For a new blocker or important outcome they need to know about, say what changed in one short message.`,
+      );
       const receipt = runtime.system.enqueueSessionEvent(lines.join("\n"), {
         agentId: first.agentId,
         sessionKey: first.sessionKey,

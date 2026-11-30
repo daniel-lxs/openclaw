@@ -16,6 +16,7 @@ import {
   type StoredSessionTask,
 } from "../../../config/sessions/session-task.js";
 import { stripInvisibleUnicode } from "../../../infra/unicode-visibility.js";
+import { isPluginSessionEventSource } from "../../../sessions/input-provenance.js";
 import { emitSessionLifecycleEvent } from "../../../sessions/session-lifecycle-events.js";
 import type { RuntimeContextFragment } from "../../internal-runtime-context.js";
 import type { AgentRunSessionTarget } from "../../run-session-target.types.js";
@@ -92,7 +93,7 @@ export async function prepareSessionTaskTurn(input: {
   const followUp =
     params.inputProvenance?.kind === "inter_session" ||
     (params.inputProvenance?.kind === "internal_system" &&
-      params.inputProvenance.sourceTool === "plugin");
+      isPluginSessionEventSource(params.inputProvenance.sourceTool));
   const interactive =
     params.trigger === "user" ||
     params.trigger === "manual" ||

@@ -139,6 +139,8 @@ describe("plugin session-event boundary", () => {
           }),
       );
       const event: SessionEventOptions = host.enqueue.mock.calls[0][1];
+      expect(event.source).toBe(pluginId === "workboard" ? "workboard_follow" : "plugin");
+      expect(event.replyExpectation).toBe(pluginId === "workboard" ? "optional" : undefined);
       bindWorkboardEventAuthority(instance, event.workboardEventProducer);
       expect(readWorkboardEventAuthority(instance)).toBe(
         pluginId === "workboard" ? assertCurrent : undefined,

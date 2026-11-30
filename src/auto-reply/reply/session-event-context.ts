@@ -23,7 +23,10 @@ import {
 import { channelRouteTargetsMatchExact } from "../../plugin-sdk/channel-route.js";
 import { normalizeAccountId } from "../../routing/account-id.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
-import { CRON_EXECUTION_SOURCE_TOOL } from "../../sessions/input-provenance.js";
+import {
+  CRON_EXECUTION_SOURCE_TOOL,
+  isPluginSessionEventSource,
+} from "../../sessions/input-provenance.js";
 import type { UserTurnTranscriptRecorder } from "../../sessions/user-turn-transcript.types.js";
 import type { DeliveryContext } from "../../utils/delivery-context.types.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
@@ -182,7 +185,7 @@ export function claimSessionEventOccurrenceInput(params: {
         // Refuse matching keyed plugin and tool-handoff retries; unkeyed and host occurrences stay distinct.
         {
           allowDuplicate:
-            (options.source !== "plugin" && options.source !== "tool_handoff") ||
+            (!isPluginSessionEventSource(options.source) && options.source !== "tool_handoff") ||
             !options.contextKey?.trim(),
         },
       );
@@ -297,7 +300,7 @@ export function buildSessionEventContext(params: {
   }
   const operatorAuthority = automation
     ? automation.operatorAuthority
-    : options.source === "plugin" ||
+    : isPluginSessionEventSource(options.source) ||
         options.source === "exec" ||
         options.source === "tool_handoff" ||
         options.source === "restart" ||

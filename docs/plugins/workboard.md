@@ -774,6 +774,9 @@ such a file contains a string even if its policy denies `read`.
 
 A worker can create a system-event automation scoped to its own session. Workboard
 uses the coordinator's saved follow to deliver a result to the coordinator.
+Follow-up instructions stay in the agent's context. The coordinator updates
+the card silently unless a new decision, blocker, or important result needs
+the person's attention.
 
 A wake turn has no owner authority and may call only `progress_card`, `read`,
 `sessions_create`, `sessions_history`, `sessions_list`, `sessions_send`, and the

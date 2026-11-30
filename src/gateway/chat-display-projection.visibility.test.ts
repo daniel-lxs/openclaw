@@ -104,6 +104,42 @@ it("hides tool handoff resumes from history, live, and pending chat but keeps pl
   expect(pending(pluginEvent)).toMatchObject({ content: pluginEvent.content });
 });
 
+it.each(["workboard_follow", "plugin"])(
+  "keeps %s card follow-ups in the model input and out of pending, live, and reloaded chat",
+  (sourceTool) => {
+    const brief =
+      'Workboard follow-up for card "Review the guide" (6b59bf54-7cee-4049-bc78-659774a28a75), status done.\n' +
+      'Proof: "The headings match."\nWorker session: agent:worker:guide.';
+    const input = buildPersistedUserTurnMessage({
+      text: brief,
+      provenance: { kind: "internal_system", sourceTool },
+      timestamp: 2,
+    });
+    const human = userTextMessage(brief);
+    const plugin = internalMessage(
+      brief.replace(/\nWorker session:.*$/u, "\nThe card template is ready for review."),
+      "plugin",
+    );
+    const answer = assistantTextMessage("Which guide should we publish?", 3);
+    expect(input.content).toBe(brief);
+    expect(projectChatDisplayMessages([input], { maxChars: 25 })).toEqual([]);
+    expect(projectChatDisplayMessages([human, input, plugin, answer])).toMatchObject([
+      human,
+      plugin,
+      answer,
+    ]);
+    expect(
+      projectSessionMessagePayload({ message: input, sessionKey: "agent:main:main" }).payload,
+    ).toBeUndefined();
+    expect(
+      projectPendingInputMessage(
+        { id: "wake", runId: "wake", message: input, acceptedAt: 2, state: "queued" },
+        20_000,
+      ),
+    ).toBeUndefined();
+  },
+);
+
 it("hides attributed child coordination without hiding peer messages or parent answers", () => {
   const child = {
     role: "user",

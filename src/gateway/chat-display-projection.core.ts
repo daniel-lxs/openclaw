@@ -39,6 +39,7 @@ import {
   hasTranscriptMediaFacts,
   isAssistantTextContentType,
   isAssistantInternalReasoningContentType,
+  isLegacyWorkboardFollowInput,
   projectReplyMediaFailureText,
 } from "./chat-display-projection.helpers.js";
 import {
@@ -568,6 +569,9 @@ export function prepareChatHistoryRecoveryMessages(
       projectTranscriptImageArtifacts(prepareAssistantHistoryMessage(original)),
     );
     const entry = asOptionalRecord(message);
+    if (isLegacyWorkboardFollowInput(entry)) {
+      return { ...entry, display: false };
+    }
     const failureRunId = readSessionTranscriptFailureRunId(entry);
     if (failureRunId) {
       // Retain failure correlation before sanitation removes private report details.
