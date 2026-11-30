@@ -4,10 +4,12 @@ import {
   type WorkboardCard,
   type WorkboardProof,
 } from "@openclaw/workboard-contract";
+import { t } from "../../i18n/index.ts";
 import {
   switchboardColumnForCard,
   type SwitchboardColumn,
 } from "../../lib/workboard/card-columns.ts";
+import type { WorkboardAgentsList } from "./agent-filter.ts";
 export type SwitchboardTaskRow = SessionRow & { task: NonNullable<SessionRow["task"]> };
 export type SwitchboardEntry = { key: string; at: number } & (
   | { kind: "card"; card: WorkboardCard }
@@ -17,6 +19,51 @@ export type SwitchboardEntry = { key: string; at: number } & (
 
 // The store fills in these sentences when nobody gave a result or reason.
 const PLACEHOLDER = /^Workboard card (?:completed\.|blocked\.|moved to \w+\.)$/;
+
+function reportingAgentId(card: WorkboardCard) {
+  const automation = card.metadata?.automation;
+  return (
+    automation?.report?.by.agentId ?? automation?.assignment?.agentId ?? automation?.follow?.agentId
+  );
+}
+
+// Older cards can predate assignment records. Recognize the configured Orchestrator
+// or a renamed Home agent that has coordinated work on this board.
+export function findHomeOrchestrator(
+  roster: WorkboardAgentsList | null,
+  cards: readonly WorkboardCard[],
+) {
+  if (!roster) {
+    return null;
+  }
+  const home = roster.agents.find((agent) => agent.id === roster.defaultId);
+  const named = [home?.name, home?.identity?.name, roster.defaultId].some(
+    (name) => name?.toLowerCase() === "orchestrator",
+  );
+  return named || cards.some((card) => reportingAgentId(card) === roster.defaultId)
+    ? roster.defaultId
+    : null;
+}
+
+export function isOrchestratorCard(card: WorkboardCard, homeOrchestratorId?: string | null) {
+  return Boolean(
+    reportingAgentId(card) ||
+    (homeOrchestratorId && (!card.agentId || card.agentId === homeOrchestratorId)),
+  );
+}
+
+// Older handoffs included routing keys in the result itself. Keep the surrounding account of the work.
+export function reportText(value: string) {
+  return value
+    .replace(/\bworker session:\s*agent:[\w:-]+\.?\s*/gi, "")
+    .replace(/\bworker session\s+agent:[\w:-]+/gi, t("workboard.report.worker"))
+    .replace(/\bagent:[\w-]+:[\w:-]+/gi, t("workboard.report.conversation"))
+    .replace(
+      /\b(proof|artifact|attachment|card|run|session)(?:\s+(?:ID|key))?[:#]?\s+\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi,
+      "$1",
+    )
+    .trim();
+}
 
 export function cardStatusLine(card: WorkboardCard): string | undefined {
   const reported = card.metadata?.automation?.report?.line;
@@ -134,6 +181,7 @@ export type SwitchboardProof = {
   checks: Array<{
     id: string;
     label: string;
+    note?: string;
     status: "passed" | "failed" | "skipped" | "unknown";
     url?: string;
     verified: boolean;
@@ -192,6 +240,7 @@ export function cardProof(card: WorkboardCard): SwitchboardProof {
           {
             id: entry.id,
             label: name,
+            ...(entry.note && entry.note !== name ? { note: entry.note } : {}),
             status: entry.status,
             ...(url ? { url } : {}),
             verified: verified.has(entry.id),

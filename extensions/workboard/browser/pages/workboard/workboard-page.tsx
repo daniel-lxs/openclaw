@@ -39,6 +39,7 @@ import { matchesBoardFilter, WORKBOARD_ALL_BOARDS_FILTER } from "./board-filter.
 import { openLinkedCardDetails, reconcileCardOverlays } from "./card-navigation.ts";
 import { workboardPageTarget } from "./page-target.ts";
 import { createSessionsBoardController } from "./sessions-board-controller.ts";
+import { findHomeOrchestrator, isOrchestratorCard } from "./switchboard-model.ts";
 import {
   BoardAutomationHeading,
   syncBoardAutomationReads,
@@ -275,9 +276,12 @@ export function createWorkboardPage(
       } else {
         stop();
       }
+      const homeOrchestratorId = findHomeOrchestrator(agentsList, state.cards);
       const detailCard = getVisibleDetailCard(state);
-      const detailJobId = detailCard
-        ? state.boards.find((board) => board.id === workboardCardBoardId(detailCard))
+      const sessionCard =
+        detailCard && !isOrchestratorCard(detailCard, homeOrchestratorId) ? detailCard : null;
+      const detailJobId = sessionCard
+        ? state.boards.find((board) => board.id === workboardCardBoardId(sessionCard))
             ?.automationJobId
         : undefined;
       const activeJobIds = new Set(
@@ -294,7 +298,7 @@ export function createWorkboardPage(
       });
       const focusedCard = state.draftOpen
         ? state.cards.find((card) => card.id === state.editingCardId)
-        : getVisibleDetailCard(state);
+        : sessionCard;
       sessionResolver.sync(
         focusedCard ? workboardCardSessionKey(focusedCard) : undefined,
         connected && context.presented,
@@ -332,9 +336,11 @@ export function createWorkboardPage(
         client: connected ? host : null,
         connected,
         canWrite: host.connection.canWrite,
+        canAdmin: host.connection.canAdmin,
         canGrant: host.connection.canGrant,
         canModelOverride: host.connection.canAdmin,
         agentsList,
+        homeOrchestratorId,
         defaultAgentId,
         sessions,
         sessionResolution,

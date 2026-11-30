@@ -55,8 +55,8 @@ questions. **Open Cards board** takes you to the underlying board.
 - **Parked** lists cards waiting to start, including scheduled and ready cards,
   and sessions with a parked task.
 - **Needs my attention** lists open questions, sessions waiting for you, and cards
-  with a question or decision from the orchestrator. Answer a question or choose
-  a decision to send your reply to the orchestrator.
+  with a question or decision from the orchestrator. Open the orchestrator chat to
+  answer a question, or use the decision buttons on the card.
 - **Working** lists work in progress, including work the orchestrator is checking
   or carrying out after your approval.
 - **Stalled** lists blocked cards, running cards whose worker has stopped reporting,
@@ -71,13 +71,17 @@ Use **Filters → Workflow status** to narrow a group to a particular step, such
 Drag within a column to reorder cards while keeping their workflow status.
 A move to **Parked**, **Working**, **Stalled**, or **Done** uses Todo, Running,
 Blocked, or Done when that status places the card in the chosen column.
-**Needs my attention** holds cards with an open request. Answer the request in
-Switchboard. The card editor and individual boards retain the full workflow statuses.
+**Needs my attention** holds cards with an open request. Use the card’s decision buttons or discuss it in the orchestrator chat. The card editor and individual boards retain the full workflow statuses.
 
-Each card shows its one-line status and its proof: screenshots, logs, check
-results, and the state of linked GitHub pull requests read from GitHub. Proof is
-marked **Checked** when the orchestrator verified it and **Not checked** when only
-the worker supplied it.
+Open an orchestrator card to read the result, inspect the checks and attachments,
+and find the files, branch, or pull request. **What’s next** shows any pending
+decision or suggested action. **Talk to orchestrator** opens the main Home chat
+from the sidebar, including when a different agent did the work.
+
+**Worker reported** identifies proof supplied by the worker. **Orchestrator
+verified** marks evidence the orchestrator says it checked. Linked pull requests
+open on GitHub. When GitHub reports a pull request is ready, an operator with the
+required access can land it from the card.
 
 ### Proof
 

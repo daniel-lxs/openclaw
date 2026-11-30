@@ -100,3 +100,64 @@ it("keeps an unreadable pull request on the board and refreshes it after a refus
     expect(finishes().at(-1)?.[1]).toMatchObject({ head: "new" });
   });
 });
+
+it("offers the open pull request decisions and sends Park to the reporting orchestrator", async () => {
+  const url = "https://github.com/acme/app/pull/27";
+  const by = { agentId: "coordinator", sessionKey: "agent:coordinator:thread:review" };
+  const card = {
+    id: "handoff",
+    title: "Publish the guide",
+    status: "blocked",
+    agentId: "writer",
+    updatedAt: 1,
+    sourceUrl: url,
+    metadata: {
+      automation: {
+        report: { by, asks: [{ id: "merge", kind: "merge", text: "Land the guide?", at: 1 }] },
+      },
+    },
+  };
+  const fixture = workboardTestHost();
+  Object.assign(fixture.connection, { connected: true, canWrite: true, canAdmin: true });
+  Object.assign(fixture.host.agents, { defaultId: "coordinator" });
+  const replies: Record<string, unknown> = {
+    "workboard.cards.list": { cards: [card] },
+    "sessions.list": { sessions: [] },
+    "question.list": { questions: [] },
+    "workboard.cards.pullRequests": {
+      pullRequests: [
+        {
+          url,
+          title: "Guide",
+          head: "reviewed",
+          state: "open",
+          checks: { passed: 1, pending: 0, failed: 0 },
+        },
+      ],
+    },
+  };
+  const request = vi.fn(async (method: string, _params?: unknown) => replies[method] ?? {});
+  fixture.host.request = request as typeof fixture.host.request;
+  const container = document.body.appendChild(document.createElement("div"));
+  const view = createTasksPage(container, createViewContext(fixture.host, {}));
+  onTestFinished(() => view?.dispose?.());
+  const item = () => container.querySelector(".switchboard-item");
+  await vi.waitFor(() => expect(item()?.textContent).toContain("Close PR"));
+  expect(item()?.querySelector('a[href="/chat/coordinator"]')).toBeTruthy();
+  expect(item()?.querySelector('a[href="' + url + '"]')).toBeTruthy();
+  const buttons = [...item()!.querySelectorAll("button")];
+  expect(buttons.map((b) => b.textContent?.trim())).toEqual(
+    expect.arrayContaining(["Land", "Park", "Close PR"]),
+  );
+  buttons.find((b) => b.textContent?.trim() === "Park")!.click();
+  await vi.waitFor(() =>
+    expect(request).toHaveBeenCalledWith("workboard.cards.answered", {
+      id: "handoff",
+      askId: "merge",
+      answer: "Park",
+      accepted: false,
+    }),
+  );
+  expect(request).toHaveBeenCalledWith("chat.send", expect.objectContaining(by));
+  expect(request.mock.calls.some(([method]) => method === "workboard.cards.finish")).toBe(false);
+});

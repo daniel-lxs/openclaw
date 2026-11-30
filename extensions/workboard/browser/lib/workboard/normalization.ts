@@ -92,6 +92,15 @@ const automationSchema = sparseObject({
   maxRetries: automationNumberSchema,
   scheduledAt: automationNumberSchema,
   summary: optionalStringSchema,
+  assignment: z
+    .object({
+      sessionKey: trimmedRequiredStringSchema,
+      sessionId: trimmedRequiredStringSchema,
+      agentId: trimmedRequiredStringSchema,
+      workerSessionKey: trimmedRequiredStringSchema,
+    })
+    .optional()
+    .catch(undefined),
   follow: z
     .object({
       sessionKey: trimmedRequiredStringSchema,

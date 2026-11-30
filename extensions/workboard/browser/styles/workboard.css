@@ -5120,8 +5120,7 @@ workboard-inline-text {
 .switchboard-header,
 .switchboard-actions,
 .switchboard-checks li,
-.switchboard-file summary,
-.switchboard-ask form {
+.switchboard-file summary {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -5223,16 +5222,6 @@ workboard-inline-text {
   display: grid;
   gap: var(--space-2);
   font-weight: 600;
-}
-
-.switchboard-ask input {
-  flex: 1;
-  min-width: 8rem;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--text);
 }
 
 .switchboard-button {
@@ -5416,4 +5405,146 @@ workboard-inline-text {
   justify-content: flex-start;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.workboard-detail--report {
+  height: auto;
+  max-height: var(--openclaw-modal-height-limit);
+}
+.workboard-detail--report .workboard-detail__header {
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+.workboard-report {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.workboard-report--expanded {
+  gap: 0;
+}
+.workboard-report p,
+.workboard-report h3,
+.workboard-report figure,
+.workboard-report ul {
+  margin: 0;
+}
+.workboard-report__lead,
+.workboard-report > section {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+.workboard-report > section {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+.workboard-report--expanded > section {
+  padding-block: var(--space-4);
+}
+.workboard-report--expanded > section:last-of-type {
+  padding-bottom: var(--space-1);
+}
+.workboard-report--expanded .workboard-report__lead {
+  padding-bottom: var(--space-4);
+}
+.workboard-report__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--control-ui-text-sm);
+}
+.workboard-report__status strong,
+.workboard-report__chat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.workboard-report__status [data-status="done"] {
+  color: var(--ok);
+}
+.workboard-report__status svg,
+.workboard-report__chat svg,
+.workboard-report__file > svg {
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
+.workboard-report__result,
+.workboard-report__update {
+  white-space: pre-line;
+}
+.workboard-report--expanded .workboard-report__result {
+  font-size: 1.15rem;
+  color: var(--text-strong);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.workboard-report__chat {
+  width: fit-content;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--bg-elevated);
+  color: var(--text-strong);
+  text-decoration: none;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--control-ui-text-sm);
+  font-weight: 550;
+}
+.workboard-report__chat:hover {
+  background: var(--bg-hover);
+}
+.workboard-report > section > h3 {
+  font-size: var(--control-ui-text-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+.workboard-report .switchboard-checks,
+.workboard-report .switchboard-images,
+.workboard-report .switchboard-file {
+  width: 100%;
+}
+.workboard-report .switchboard-checks {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  gap: var(--space-3);
+}
+.switchboard-check-note {
+  flex-basis: 100%;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.workboard-report__file {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.workboard-report__file details,
+.workboard-report__pull > a {
+  font-size: var(--control-ui-text-sm);
+}
+.workboard-report__file summary {
+  cursor: pointer;
+}
+.workboard-report__file code {
+  user-select: all;
+}
+.workboard-report .switchboard-actions:empty {
+  display: none;
+}
+.workboard-report__pull {
+  display: grid;
+  width: 100%;
+  gap: var(--space-1);
+}
+
+.workboard-card__result {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--control-ui-text-sm);
+  line-height: 1.45;
 }

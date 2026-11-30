@@ -1,12 +1,14 @@
 /** @jsxImportSource @solidjs/web */
 import { asDateTimestampMs } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { createMemo, For, Show } from "solid-js";
+import { workboardRedact } from "../../host.ts";
 import { t } from "../../i18n/index.ts";
 import type { createElementRefs } from "../../lib/element-refs.ts";
 import { getCardAlerts, visibleCardAlerts } from "../../lib/workboard/card-alerts.ts";
 import { getWorkboardDependencyState } from "../../lib/workboard/card-state.ts";
 import { getWorkboardLifecycle } from "../../lib/workboard/lifecycle.ts";
 import type { WorkboardCard } from "../../lib/workboard/types.ts";
+import { cardStatusLine, isOrchestratorCard, reportText } from "./switchboard-model.ts";
 import { getCardActionState, CardMoveControl } from "./view-card-actions.tsx";
 import {
   CardAlertView,
@@ -62,6 +64,29 @@ export function WorkboardCardView(input: {
         ? sessionStatus().state
         : undefined,
     ),
+  );
+  const orchestrated = () => isOrchestratorCard(input.card, input.workboard.homeOrchestratorId);
+  const result = createMemo(() =>
+    orchestrated()
+      ? reportText(workboardRedact(cardStatusLine(input.card) || input.card.notes || ""))
+      : "",
+  );
+  const CardContext = () => (
+    <Show
+      when={orchestrated()}
+      fallback={
+        <CardSession
+          workboard={input.workboard}
+          card={input.card}
+          lifecycle={lifecycle()}
+          status={sessionStatus()}
+        />
+      }
+    >
+      <Show when={result()}>
+        {(line) => <p class="workboard-card__result workboard-truncate-two">{line()}</p>}
+      </Show>
+    </Show>
   );
   const showDetails = () => {
     openCardDetails(state(), input.card);
@@ -124,7 +149,10 @@ export function WorkboardCardView(input: {
           </div>
           <div class="workboard-list-row__identity">
             <div class="workboard-list-row__title">
-              <h3 class="workboard-truncate" aria-description={input.card.notes || undefined}>
+              <h3
+                class="workboard-truncate"
+                aria-description={(orchestrated() ? result() : input.card.notes) || undefined}
+              >
                 {input.card.title}
               </h3>
               {input.card.labels.length ? (
@@ -159,12 +187,7 @@ export function WorkboardCardView(input: {
             </div>
           </div>
           <div class="workboard-list-row__session">
-            <CardSession
-              workboard={input.workboard}
-              card={input.card}
-              lifecycle={lifecycle()}
-              status={sessionStatus()}
-            />
+            <CardContext />
           </div>
           <div class="workboard-list-row__updated">
             <CardUpdatedTime updatedAt={updatedAt()} now={now()} />
@@ -276,12 +299,7 @@ export function WorkboardCardView(input: {
               <ActionsMenu />
             </div>
           </header>
-          <CardSession
-            workboard={input.workboard}
-            card={input.card}
-            lifecycle={lifecycle()}
-            status={sessionStatus()}
-          />
+          <CardContext />
           <CardMeta card={input.card} archived={action().archived} />{" "}
           <CardAlertView alerts={alerts()} descriptionId={alertDescriptionId()} />
           <CardCounts card={input.card} />
