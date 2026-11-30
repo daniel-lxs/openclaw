@@ -1,4 +1,5 @@
 import type { TObject } from "typebox";
+import { Check } from "typebox/value";
 import { expect, it } from "vitest";
 import { contract } from "./contract.js";
 import { buildKnowledgeMemoryPrompt } from "./memory-prompt.js";
@@ -28,8 +29,10 @@ it("prompt call shapes match the knowledge tool schemas", () => {
   const text = prompt(["knowledge_grep", "knowledge_lookup", "knowledge_remember"]);
   const remember = text.match(/knowledge_remember\(\{.*?\}\] \}\)/u)?.[0];
   const [outer, item] = remember!.split(/\[\{|\}\]/u) as [string, string];
-  // requestId is optional only for the host pre-compaction flush, which agents never run.
-  expectShapeMatches(`${outer}}`, ops.remember.input as TObject, ["requestId"]);
+  // The schema also admits the dialogue form and host flushes without a request ID.
+  expectShapeMatches(`${outer}}`, ops.remember.input as TObject, ["requestId", "excerpt", "items"]);
+  const example = text.match(/knowledge_remember\((\{"requestId":.*?\})\)\./u);
+  expect(Check(ops.remember.input, JSON.parse(example![1]!))).toBe(true);
   expectShapeMatches(`${item}}`, RememberItem);
   expect([...item.matchAll(/"([^"]+)"/gu)].map((match) => match[1])).toStrictEqual(
     RememberItem.properties.kind.anyOf.map((kind: { const: string }) => kind.const),

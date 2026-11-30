@@ -8,21 +8,92 @@ import { claimCard } from "./claim-card.js";
 import { EvidenceInspector, inspectEvidence, withEvidenceFile } from "./evidence-files.js";
 import { EvidenceReadInput } from "./evidence-read-contract.js";
 import { readEvidence } from "./evidence-read.js";
+import { REMEMBER_EXCERPT_MAX_BYTES } from "./limits.js";
 import { mergeDetail } from "./merge-view.js";
 import { linkTargets, mergeRedirects } from "./merge.js";
-import type { Evidence } from "./model.js";
+import {
+  publishedStatement,
+  statementBody,
+  statementWords,
+  type Evidence,
+  type LoadedRecord,
+} from "./model.js";
 import { expandTypes } from "./ontology.js";
 import { documentLinkReader } from "./page-citations.js";
 import { queryFreshness } from "./query-freshness.js";
 import { recordSummary as summary, sourceCount } from "./record-summary.js";
 import { withinBudget, compactSummary } from "./response-budget.js";
+import type { FullHit } from "./retrieval-contract.js";
 import { eligible } from "./retrieval.js";
+import { statementCitation } from "./source-descriptors.js";
 import { temporalPredicate, type TimeFilter } from "./temporal-query.js";
 import { VaultScanner } from "./vault-scan.js";
 export { digest, type ScanResult, type ScanCache } from "./vault-scan.js";
 
+/** Read only the requested claim's cited span. The scanner already verifies file integrity;
+ * previews here also bind speaker and date to the original, independently of authored edits. */
+function readStatement(record: LoadedRecord, inspector: EvidenceInspector) {
+  const tag =
+    record.kind === "claim" ? publishedStatement(record.metadata.source_quotation) : undefined;
+  const e = tag && statementCitation(record.metadata, tag.passageKey);
+  if (!tag || !e?.start_line || !e.end_line || !e.path.startsWith("artifacts/")) {
+    return undefined;
+  }
+  try {
+    const passage = inspector.inspect(e, REMEMBER_EXCERPT_MAX_BYTES);
+    if (passage.excerptTruncated) {
+      return undefined;
+    }
+    const words = statementWords(tag.speaker, passage.excerpt);
+    if (words === undefined) {
+      return undefined;
+    }
+    if (
+      tag.saidAt &&
+      inspector.inspect({ ...e, quote: undefined, start_line: 1, end_line: 1 }, 64).excerpt !==
+        `Source date: ${tag.saidAt}`
+    ) {
+      return undefined;
+    }
+    const quotation = { speaker: tag.speaker, ...(tag.saidAt ? { saidAt: tag.saidAt } : {}) };
+    return { quotation, words, matchesBody: record.body === statementBody(quotation, words) };
+  } catch {
+    return undefined;
+  }
+}
+
 // Scope is selected by the service from trusted authority, never from operation inputs.
 export class SampleVault extends VaultScanner {
+  verifyHitStatements(records: readonly LoadedRecord[], hits: FullHit[]) {
+    const matched = new Map(
+      hits.filter((hit) => hit.snippet.field === "body").map((hit) => [hit.record.id, hit]),
+    );
+    if (!matched.size) {
+      return;
+    }
+    const inspector = new EvidenceInspector(this.root);
+    for (const record of records) {
+      const hit = matched.get(record.id);
+      if (hit && record.metadata.source_quotation !== undefined) {
+        const source = readStatement(record, inspector);
+        if (source?.matchesBody) {
+          hit.quotation = source.quotation;
+        }
+      }
+    }
+  }
+
+  claimCards() {
+    const inspector = new EvidenceInspector(this.root);
+    return (record: LoadedRecord, records: LoadedRecord[] = []) => {
+      const card = claimCard(record, records);
+      if (card.body.includes("<!--") && readStatement(record, inspector)?.matchesBody) {
+        card.literalStatementBody = true;
+      }
+      return card;
+    };
+  }
+
   async list(
     input: TimeFilter & {
       assertionOrigin?: string;
@@ -71,6 +142,7 @@ export class SampleVault extends VaultScanner {
     );
     const offset = input.offset ?? 0,
       limit = input.limit ?? 50;
+    const makeCard = input.includeCards ? this.claimCards() : undefined;
     type Row = ReturnType<typeof summary> & { card?: ReturnType<typeof claimCard> };
     const envelope = (records: Row[], compactEndpoints = false) => {
       // Resolve only the returned page's endpoints within this authorized scan.
@@ -97,9 +169,7 @@ export class SampleVault extends VaultScanner {
     for (const record of matched.slice(offset, offset + limit)) {
       const row: Row = {
         ...summary(record),
-        ...(input.includeCards && record.kind === "claim"
-          ? { card: claimCard(record, current) }
-          : {}),
+        ...(makeCard && record.kind === "claim" ? { card: makeCard(record, current) } : {}),
       };
       let candidate = envelope([...result.records, row]);
       if (!withinBudget(candidate)) {
@@ -298,6 +368,7 @@ export class SampleVault extends VaultScanner {
       relatedStatements,
       record: {
         ...summary(r),
+        statement: readStatement(r, inspector),
         body: r.body,
         raw: r.raw,
         hash: r.hash,
