@@ -20,8 +20,24 @@ const columnAccent: Record<SwitchboardColumn, string> = {
   Done: "var(--ok)",
 };
 
+const columnKey = (column: SwitchboardColumn) =>
+  column === "Needs my attention" ? "needs" : column.toLowerCase();
+
+function readCollapsedColumns(storageKey: string): ReadonlySet<SwitchboardColumn> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    if (Array.isArray(saved)) {
+      return new Set(SWITCHBOARD_COLUMNS.filter((column) => saved.includes(column)));
+    }
+  } catch {
+    // An unavailable or invalid preference must not prevent the board from opening.
+  }
+  return new Set();
+}
+
 const mount: ControlUiView = (container, initial) => {
   const host = initial.host;
+  const storageKey = `openclaw.switchboard.collapsed-columns:${host.basePath}`;
   let context = initial;
   let active = false;
   let reading: object | undefined;
@@ -30,6 +46,7 @@ const mount: ControlUiView = (container, initial) => {
   let heading: HTMLElement | undefined;
   const [board, setBoard] = createSignal<SwitchboardCardList>();
   const cards = () => board()?.cards;
+  const [collapsed, setCollapsed] = createSignal(readCollapsedColumns(storageKey));
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal("");
   const [selected, setSelected] = createSignal(context.props.cardId);
@@ -37,6 +54,23 @@ const mount: ControlUiView = (container, initial) => {
   const [canRead, setCanRead] = createSignal(false);
   const [writable, setWritable] = createSignal(false);
   const [home, setHome] = createSignal(host.agents.defaultId);
+
+  function saveCollapsed(next: ReadonlySet<SwitchboardColumn>) {
+    setCollapsed(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify([...next]));
+    } catch {
+      // The preference still applies to this view when storage is unavailable.
+    }
+  }
+
+  function toggleColumn(column: SwitchboardColumn) {
+    const next = new Set(collapsed());
+    if (!next.delete(column)) {
+      next.add(column);
+    }
+    saveCollapsed(next);
+  }
 
   function refresh() {
     if (!active) {
@@ -146,6 +180,25 @@ const mount: ControlUiView = (container, initial) => {
                 </a>
               )}
             </Show>
+            <Show when={cards()}>
+              <button
+                class="btn"
+                type="button"
+                onClick={() =>
+                  saveCollapsed(
+                    new Set([
+                      ...collapsed(),
+                      ...SWITCHBOARD_COLUMNS.filter((column) => !columns().get(column)?.length),
+                    ]),
+                  )
+                }
+              >
+                Collapse empty
+              </button>
+              <button class="btn" type="button" onClick={() => saveCollapsed(new Set())}>
+                Expand all
+              </button>
+            </Show>
             <Show when={canRead()}>
               <button class="btn" type="button" disabled={loading()} onClick={refresh}>
                 Refresh
@@ -166,14 +219,28 @@ const mount: ControlUiView = (container, initial) => {
           </p>
         </Show>
         <Show when={cards()}>
-          <div class="switchboard-columns">
+          <div
+            class="switchboard-columns"
+            style={{
+              "grid-template-columns": SWITCHBOARD_COLUMNS.map((column) =>
+                collapsed().has(column)
+                  ? "var(--switchboard-collapsed-track)"
+                  : "var(--switchboard-expanded-track)",
+              ).join(" "),
+            }}
+          >
             <For each={SWITCHBOARD_COLUMNS}>
               {(column) => {
                 const entries = () => columns().get(column) ?? [];
+                const isCollapsed = () => collapsed().has(column);
+                const stackId = `switchboard-stack-${columnKey(column)}`;
                 return (
                   <section
-                    class="switchboard-column"
-                    data-column={column === "Needs my attention" ? "needs" : column.toLowerCase()}
+                    class={[
+                      "switchboard-column",
+                      { "switchboard-column--collapsed": isCollapsed() },
+                    ]}
+                    data-column={columnKey(column)}
                     aria-label={column}
                   >
                     <header class="switchboard-column-heading">
@@ -184,8 +251,16 @@ const mount: ControlUiView = (container, initial) => {
                       />
                       <h2>{column}</h2>
                       <span aria-label={`${entries().length} cards`}>{entries().length}</span>
+                      <button
+                        class="switchboard-column-toggle"
+                        type="button"
+                        aria-label={`${isCollapsed() ? "Expand" : "Collapse"} ${column}`}
+                        aria-expanded={isCollapsed() ? "false" : "true"}
+                        aria-controls={stackId}
+                        onClick={() => toggleColumn(column)}
+                      />
                     </header>
-                    <div class="switchboard-stack">
+                    <div id={stackId} class="switchboard-stack" hidden={isCollapsed()}>
                       <For each={entries()} keyed={(card) => card.id}>
                         {(card) => {
                           const summary = () =>

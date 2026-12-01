@@ -251,6 +251,60 @@ suite.define(() => {
       },
     );
   });
+  it("persists column collapse, updates hidden counts, and supports one-shot bulk actions", async () => {
+    await suite.withPage(
+      { locale: "en-US", viewport: { width: 1480, height: 920 } },
+      async ({ page }) => {
+        const gateway = await installNativePluginMockGateway(page, {
+          nativePlugins,
+          controlUiTabs: [tab],
+          methodResponses: { "switchboard.cards.list": { cards: [card, legacyAsk] } },
+        });
+        await page.goto(suite.server.baseUrl + url);
+        const board = page.locator(".switchboard");
+        const attention = board.getByRole("region", { name: "Needs my attention", exact: true });
+        const tile = attention.locator('[data-card-id="editorial"]');
+        const collapse = attention.getByRole("button", { name: "Collapse Needs my attention" });
+        const expand = attention.getByRole("button", { name: "Expand Needs my attention" });
+        const working = board.getByRole("region", { name: "Working", exact: true });
+        await tile.waitFor();
+        expect(await collapse.getAttribute("aria-expanded")).toBe("true");
+        await collapse.focus();
+        await page.keyboard.press("Space");
+        await tile.waitFor({ state: "hidden" });
+        expect(await expand.getAttribute("aria-expanded")).toBe("false");
+        expect(await expand.getAttribute("aria-controls")).toBe("switchboard-stack-needs");
+        await attention.getByLabel("1 cards", { exact: true }).waitFor();
+
+        await board.getByRole("button", { name: "Collapse empty", exact: true }).click();
+        await working.getByRole("button", { name: "Expand Working", exact: true }).waitFor();
+        await board.getByRole("button", { name: "Collapse Stalled", exact: true }).waitFor();
+        expect(await board.locator(".switchboard-column--collapsed").count()).toBe(4);
+
+        await page.reload();
+        await expand.waitFor();
+        await working.getByRole("button", { name: "Expand Working", exact: true }).waitFor();
+        await attention.getByLabel("1 cards", { exact: true }).waitFor();
+        await tile.waitFor({ state: "hidden" });
+
+        await gateway.setMethodResponse("switchboard.cards.list", {
+          cards: [card, { ...legacyAsk, column: "Working", updatedAt: 3 }],
+        });
+        await gateway.emitGatewayEvent("plugin.switchboard.changed", {});
+        await working.getByLabel("1 cards", { exact: true }).waitFor();
+        await working.locator('[data-card-id="window"]').waitFor({ state: "hidden" });
+        await board.getByRole("button", { name: "Collapse Stalled", exact: true }).waitFor();
+
+        await board.getByRole("button", { name: "Expand all", exact: true }).click();
+        await tile.waitFor();
+        await working.locator('[data-card-id="window"]').waitFor();
+        await page.reload();
+        await tile.waitFor();
+        expect(await board.locator(".switchboard-column--collapsed").count()).toBe(0);
+      },
+    );
+  });
+
   it("keeps a read-only card readable when a session title is absent or evidence is unavailable", async () => {
     await suite.withPage({ locale: "en-US" }, async ({ page }) => {
       const readerCard = {
