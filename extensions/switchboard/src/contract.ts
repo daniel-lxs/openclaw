@@ -101,6 +101,10 @@ export type SwitchboardCard = {
   links?: SwitchboardLink[];
   events?: SwitchboardEvent[];
 };
+export type SwitchboardCardList = {
+  cards: SwitchboardCard[];
+  orchestrator?: SwitchboardConversation;
+};
 export type SwitchboardAttachmentPayload = {
   attachment: SwitchboardAttachment;
   contentBase64: string;

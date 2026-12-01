@@ -3,6 +3,7 @@ import { Portal } from "@solidjs/web";
 import type { ControlUiDialogProps, ControlUiHost } from "openclaw/plugin-sdk/control-ui";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type {
+  SwitchboardAsk,
   SwitchboardCard,
   SwitchboardColumn,
   SwitchboardConversation,
@@ -72,7 +73,7 @@ export function CardDrawer(props: {
   card: SwitchboardCard;
   sessions: readonly SessionRow[];
   writable: boolean;
-  home: string | null;
+  orchestrator?: SwitchboardConversation;
   opener?: HTMLElement;
   close: () => void;
 }) {
@@ -130,6 +131,25 @@ export function CardDrawer(props: {
     } finally {
       setSending(undefined);
     }
+  }
+  function openComposer(question?: SwitchboardAsk) {
+    const { dock } = props.host;
+    const target = props.orchestrator;
+    if (!target || !dock) {
+      return;
+    }
+    dock.openSession({
+      ...target,
+      label: title(),
+      context: {
+        page: "switchboard",
+        detail: {
+          cardId: props.card.id,
+          ...(question && { questionId: question.id, excerpt: text(question.text) }),
+        },
+      },
+    });
+    props.close();
   }
   const report = () => props.card.report;
   const actions = () => report()?.actions ?? [];
@@ -189,48 +209,16 @@ export function CardDrawer(props: {
               <section class="switchboard-decision">
                 <h3>What’s next</h3>
                 <For each={ask()} keyed={(item) => item.id}>
-                  {(item) => {
-                    const [answer, setAnswer] = createSignal("");
-                    const id = () => `ask:${item().id}`;
-                    const submit = (event: SubmitEvent) => {
-                      event.preventDefault();
-                      const body = answer().trim();
-                      if (body) {
-                        void reply(id(), `${item().text}\n\n${body}`, item().by ?? report()!.by);
-                      }
-                    };
-                    return (
-                      <div class="switchboard-ask">
-                        <p>{text(item().text)}</p>
-                        <Show when={props.writable}>
-                          <details
-                            class="switchboard-answer"
-                            open={!actions().some((action) => "reply" in action)}
-                          >
-                            <summary>Write a reply</summary>
-                            <form onSubmit={submit}>
-                              <textarea
-                                aria-label={`Reply to ${text(item().text)}`}
-                                rows={2}
-                                value={answer()}
-                                disabled={sent().has(id())}
-                                onInput={(event) => setAnswer(event.currentTarget.value)}
-                              />
-                              <button
-                                class="btn"
-                                type="submit"
-                                disabled={
-                                  !answer().trim() || Boolean(sending()) || sent().has(id())
-                                }
-                              >
-                                Send reply
-                              </button>
-                            </form>
-                          </details>
-                        </Show>
-                      </div>
-                    );
-                  }}
+                  {(item) => (
+                    <div class="switchboard-ask">
+                      <p>{text(item().text)}</p>
+                      <Show when={props.writable && props.orchestrator && props.host.dock}>
+                        <button class="btn" type="button" onClick={() => openComposer(item())}>
+                          Write a reply
+                        </button>
+                      </Show>
+                    </div>
+                  )}
                 </For>
                 <div class="switchboard-choices">
                   <For each={actions()} keyed={(item) => item.id}>
@@ -307,12 +295,10 @@ export function CardDrawer(props: {
                 </Show>
               </section>
             </Show>
-            <Show when={props.home}>
-              {(agent) => (
-                <a href={`${props.host.basePath}/chat/${encodeURIComponent(agent())}`}>
-                  Talk to orchestrator
-                </a>
-              )}
+            <Show when={props.orchestrator && props.host.dock}>
+              <button class="btn" type="button" onClick={() => openComposer()}>
+                Talk to orchestrator
+              </button>
             </Show>
             <CardEvidence card={props.card} host={props.host} />
             <Show when={links().length || props.card.artifacts?.length}>

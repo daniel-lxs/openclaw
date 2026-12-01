@@ -22,6 +22,7 @@ const tab = {
   group: "control",
 };
 const sessionKeys = ["agent:writer:draft", "agent:reviewer:editorial"];
+const orchestrator = { agentId: "editor", sessionKey: "agent:editor:main" };
 const offeredBy = { agentId: "main", sessionKey: "agent:main:original-draft" };
 const report = {
   by: { agentId: "main", sessionKey: "agent:main:continued-draft" },
@@ -102,9 +103,14 @@ suite.define(() => {
         const gateway = await installNativePluginMockGateway(page, {
           nativePlugins,
           controlUiTabs: [tab],
-          sessions,
+          defaultAgentId: orchestrator.agentId,
+          sessionScope: "per-sender",
+          sessions: [
+            ...sessions,
+            createControlUiMockSessionRow(orchestrator.sessionKey, "Editorial desk", 20),
+          ],
           methodResponses: {
-            "switchboard.cards.list": { cards: [card, legacyAsk] },
+            "switchboard.cards.list": { cards: [card, legacyAsk], orchestrator },
             "switchboard.attachments.get": {
               attachment: file,
               contentBase64: Buffer.from("Both drafts were read.").toString("base64"),
@@ -201,22 +207,45 @@ suite.define(() => {
         expect(await drawer.locator("[data-placement]").textContent()).toBe("Needs my attention");
         await gateway.setMethodResponse("switchboard.cards.list", {
           cards: [{ ...card, column: "Working", updatedAt: 3 }, legacyAsk],
+          orchestrator,
         });
         await gateway.emitGatewayEvent("plugin.switchboard.changed", {});
         await expect.poll(() => drawer.locator("[data-placement]").textContent()).toBe("Working");
         await drawer.getByRole("button", { name: "Close card" }).click();
         await board.locator('[data-column="working"] [data-card-id="editorial"]').waitFor();
         await board.locator('[data-card-id="window"]').click();
-        const answer = drawer.getByRole("textbox", {
-          name: "Reply to What time should publishing start?",
-        });
-        await answer.fill("Publish tomorrow morning.");
-        await drawer.getByRole("button", { name: "Send reply", exact: true }).click();
+        const panel = page.locator(".assistant-panel");
+        const composer = panel.locator(".agent-chat__composer-combobox textarea");
+        const details = panel.locator(".assistant-panel-context details");
+        expect(await drawer.getByRole("textbox").count()).toBe(0);
+        await drawer.getByRole("button", { name: "Talk to orchestrator" }).click();
+        await drawer.waitFor({ state: "hidden" });
+        await panel.getByRole("button", { name: legacyAsk.title, exact: true }).waitFor();
+        await composer.waitFor();
+        await details.locator("summary").click();
+        expect(await details.locator("pre").textContent()).toContain('"cardId":"window"');
+        await panel.getByRole("button", { name: "Remove work context" }).click();
+        await details.waitFor({ state: "hidden" });
+
+        await board.locator('[data-card-id="window"]').click();
+        await drawer.getByRole("button", { name: "Write a reply" }).click();
+        await drawer.waitFor({ state: "hidden" });
+        await panel.getByRole("button", { name: "Include work context" }).click();
+        await composer.fill("Publish tomorrow morning.");
+        expect(await gateway.getRequests("chat.send")).toHaveLength(1);
+        await composer.press("Enter");
         const second = await gateway.waitForRequest("chat.send", { after: 1 });
         expect(second.params).toMatchObject({
-          ...offeredBy,
-          message: expect.stringContaining("Publish tomorrow morning."),
-          idempotencyKey: "switchboard:window:ask:window-question",
+          sessionKey: orchestrator.sessionKey,
+          message: "Publish tomorrow morning.",
+          workContext: {
+            page: "switchboard",
+            detail: {
+              cardId: "window",
+              questionId: "window-question",
+              excerpt: "What time should publishing start?",
+            },
+          },
         });
         expect(await board.locator("[draggable=true],select").count()).toBe(0);
       },
@@ -235,7 +264,7 @@ suite.define(() => {
         operatorScopes: ["operator.read"],
         sessions: [],
         methodResponses: {
-          "switchboard.cards.list": { cards: [readerCard] },
+          "switchboard.cards.list": { cards: [readerCard], orchestrator },
           "switchboard.attachments.get": {
             __mockError: { code: "UNAVAILABLE", message: "The attachment is unavailable." },
           },
@@ -249,7 +278,7 @@ suite.define(() => {
       expect(
         await drawer.getByRole("button", { name: "Use the shorter introduction" }).count(),
       ).toBe(0);
-      expect(await drawer.getByRole("textbox").count()).toBe(0);
+      expect(await drawer.getByRole("button", { name: "Write a reply" }).count()).toBe(0);
       const link = drawer.locator(".switchboard-linked-sessions a");
       expect(
         new URL((await link.getAttribute("href"))!, page.url()).searchParams.get("session"),

@@ -1,9 +1,12 @@
+import { tryResolveAmbientOwnerAgentId } from "openclaw/plugin-sdk/agent-scope-runtime";
 import { readStringParam } from "openclaw/plugin-sdk/core";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import {
   definePluginEntry,
   type OpenClawPluginGatewayEvents,
 } from "openclaw/plugin-sdk/plugin-entry";
+import { resolveMainSessionKeyFromConfig } from "openclaw/plugin-sdk/system-event-runtime";
+import type { SwitchboardCardList } from "./src/contract.js";
 import { createSwitchboardStore } from "./src/store.js";
 import { createSwitchboardTools, SWITCHBOARD_TOOLS } from "./src/tools.js";
 
@@ -46,9 +49,16 @@ export default definePluginEntry({
     });
     api.registerGatewayMethod(
       "switchboard.cards.list",
-      async ({ respond }) => {
+      async ({ context, respond }) => {
         try {
-          respond(true, { cards: await store.execute("list", {}) });
+          const agentId = tryResolveAmbientOwnerAgentId(context.getRuntimeConfig());
+          const orchestrator = agentId
+            ? { agentId, sessionKey: resolveMainSessionKeyFromConfig() }
+            : undefined;
+          respond(true, {
+            cards: await store.execute("list", {}),
+            orchestrator,
+          } satisfies SwitchboardCardList);
         } catch (error) {
           respond(false, undefined, {
             code: "switchboard_error",

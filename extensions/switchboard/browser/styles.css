@@ -274,29 +274,8 @@
 .switchboard-ask + .switchboard-ask {
   margin-top: 12px;
 }
-.switchboard-answer {
-  margin-block: 6px;
-}
-.switchboard-answer summary {
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 0.84rem;
-}
-.switchboard-answer form {
-  margin-block: 8px;
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-}
-.switchboard-answer textarea {
-  width: 100%;
-  resize: vertical;
-  font: inherit;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px;
+.switchboard-ask .btn {
+  margin-top: 6px;
 }
 
 .switchboard-activity {

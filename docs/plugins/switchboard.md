@@ -5,7 +5,7 @@ read_when:
 title: "Switchboard"
 ---
 
-Open **Switchboard** in the Control UI to see the orchestrator’s cards. Look in **Needs my attention** for a decision. Open a card to read the question, send a reply to the conversation that asked it, or open an offered link.
+Open **Switchboard** in the Control UI to see the orchestrator’s cards. Look in **Needs my attention** for a decision. Open a card and choose **Talk to orchestrator** to open the orchestrator’s main chat beside the board. The chat includes a removable reference to the card. Choose **Write a reply** under a question to include its ID and an excerpt too. Send your message when you’re ready.
 
 | Column             | What belongs there                               |
 | ------------------ | ------------------------------------------------ |
@@ -21,7 +21,7 @@ The orchestrator controls placement. A card can link several sessions and retain
 
 Run `openclaw plugins enable switchboard` and restart the Gateway. If the orchestrator has an explicit tool allowlist, include `switchboard` for the configured ambient owner agent.
 
-Use `switchboard_create` to start a card, `switchboard_move` to place it directly, and `switchboard_report` to save a column, summary, question, and reply choices together. A reply returns to the conversation that offered the choice. The orchestrator decides how to proceed on the same card.
+Use `switchboard_create` to start a card, `switchboard_move` to place it directly, and `switchboard_report` to save a column, summary, question, and reply choices together. Selecting a preset reply sends it to the chat that offered the choice. The orchestrator decides how to proceed on the same card.
 
 ### Deliver worker results in chat
 

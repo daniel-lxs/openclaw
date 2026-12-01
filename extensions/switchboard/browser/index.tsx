@@ -6,6 +6,7 @@ import {
   SWITCHBOARD_CHANGED_EVENT,
   SWITCHBOARD_COLUMNS,
   type SwitchboardCard,
+  type SwitchboardCardList,
   type SwitchboardColumn,
 } from "../src/contract.js";
 import { CardDrawer, Placement, type SessionRow } from "./card.js";
@@ -27,7 +28,8 @@ const mount: ControlUiView = (container, initial) => {
   let trailing = false;
   let opener: HTMLElement | undefined;
   let heading: HTMLElement | undefined;
-  const [cards, setCards] = createSignal<SwitchboardCard[]>();
+  const [board, setBoard] = createSignal<SwitchboardCardList>();
+  const cards = () => board()?.cards;
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal("");
   const [selected, setSelected] = createSignal(context.props.cardId);
@@ -48,13 +50,13 @@ const mount: ControlUiView = (container, initial) => {
     reading = token;
     setLoading(true);
     void host
-      .request<{ cards: SwitchboardCard[] }>("switchboard.cards.list", {})
+      .request<SwitchboardCardList>("switchboard.cards.list", {})
       .then(
         (result) => {
           if (reading !== token) {
             return;
           }
-          setCards(result.cards);
+          setBoard(result);
           setError("");
         },
         (cause: unknown) => {
@@ -90,7 +92,7 @@ const mount: ControlUiView = (container, initial) => {
       reading = undefined;
       trailing = false;
       setLoading(false);
-      setCards(undefined);
+      setBoard(undefined);
       setError(
         host.connection.connected
           ? "Read access is required to open Switchboard."
@@ -249,7 +251,7 @@ const mount: ControlUiView = (container, initial) => {
                     card={card()}
                     sessions={sessions()}
                     writable={writable()}
-                    home={home()}
+                    orchestrator={board()?.orchestrator}
                     opener={opener}
                     close={() => navigate()}
                   />
