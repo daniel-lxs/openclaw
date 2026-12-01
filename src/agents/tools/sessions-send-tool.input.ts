@@ -1,3 +1,4 @@
+import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { normalizeAgentIdStrict } from "../../routing/session-key.js";
 import { ToolInputError } from "../tool-input-error.js";
 import { readNonNegativeIntegerParam, readToolStringParam } from "./common.js";
@@ -21,6 +22,32 @@ export function readSessionsSendTarget(params: Record<string, unknown>) {
     labelAgentIdInput,
     explicitTargetAgentId: normalizedLabelAgentId?.value,
   };
+}
+
+export function readSessionsSendQuestion(params: Record<string, unknown>) {
+  if (params.question === undefined) {
+    return undefined;
+  }
+  if (
+    !isRecord(params.question) ||
+    (params.question.cancel !== undefined && params.question.cancel !== true)
+  ) {
+    throw new ToolInputError(
+      "question requires an id and accepts cancel:true to skip the question.",
+    );
+  }
+  const id = readToolStringParam(params.question, "id", { required: true });
+  const cancel = params.question.cancel === true;
+  if (
+    params.mode !== undefined ||
+    params.watch === true ||
+    (cancel && params.message !== undefined)
+  ) {
+    throw new ToolInputError(
+      "Resolve a question separately from other sends. Omit mode and watch, and omit message when cancelling.",
+    );
+  }
+  return { id, cancel };
 }
 
 export function readSessionsSendMessage(params: Record<string, unknown>): string {

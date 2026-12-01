@@ -7,7 +7,25 @@ export const SessionsSendToolSchema = Type.Object({
   sessionKey: Type.Optional(Type.String()),
   label: Type.Optional(Type.String({ minLength: 1, maxLength: SESSION_LABEL_MAX_LENGTH })),
   agentId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-  message: Type.String(),
+  message: Type.Optional(
+    Type.String({
+      description:
+        "The message to send, or the person's answer when question.id is present. Omit when cancelling a question.",
+    }),
+  ),
+  question: Type.Optional(
+    Type.Object(
+      {
+        id: Type.String({ minLength: 1 }),
+        cancel: Type.Optional(Type.Literal(true)),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Answer or cancel this exact pending worker question. Use the person's actual choice for a required manual step.",
+      },
+    ),
+  ),
   timeoutSeconds: Type.Optional(Type.Integer({ minimum: 0 })),
   watch: Type.Optional(Type.Boolean()),
   mode: Type.Optional(
@@ -28,6 +46,19 @@ const SessionsSendDeliverySchema = Type.Object(
 );
 
 export const SessionsSendOutputSchema = Type.Union([
+  Type.Object(
+    {
+      status: Type.Union([
+        Type.Literal("blocked"),
+        Type.Literal("answered"),
+        Type.Literal("cancelled"),
+      ]),
+      sessionKey: Type.String(),
+      questionId: Type.Optional(Type.String()),
+      message: Type.String(),
+    },
+    { additionalProperties: false },
+  ),
   Type.Object(
     {
       status: Type.Literal("started"),
@@ -65,6 +96,8 @@ export const SessionsSendOutputSchema = Type.Union([
       status: Type.Literal("queued"),
       sessionKey: Type.String(),
       notificationId: Type.String(),
+      waitingForAnswer: Type.Optional(Type.Literal(true)),
+      waitingForQuestionId: Type.Optional(Type.String()),
       durability: Type.Literal("process"),
       runStarted: Type.Literal(false),
     },
@@ -97,6 +130,8 @@ export const SessionsSendOutputSchema = Type.Union([
       runId: Type.String(),
       status: Type.Literal("accepted"),
       sessionKey: Type.String(),
+      waitingForAnswer: Type.Optional(Type.Literal(true)),
+      waitingForQuestionId: Type.Optional(Type.String()),
       targetDisposition: Type.Union([Type.Literal("queued"), Type.Literal("steered")]),
       delivery: SessionsSendDeliverySchema,
       watched: Type.Optional(Type.Boolean()),
@@ -107,6 +142,8 @@ export const SessionsSendOutputSchema = Type.Union([
     {
       runId: Type.String(),
       status: Type.Literal("timeout"),
+      waitingForAnswer: Type.Optional(Type.Literal(true)),
+      waitingForQuestionId: Type.Optional(Type.String()),
       error: Type.String(),
       sentBeforeError: Type.Literal(true),
       sessionKey: Type.String(),

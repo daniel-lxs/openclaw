@@ -10,6 +10,7 @@ import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import {
   claimAgentRunDelegatedAuthority,
   getAgentRunContext,
+  registerAgentRunContext,
   releaseAgentRunDelegatedAuthority,
   rotateAgentRunRegistryLifecycleGeneration,
   type AgentRunDelegatedAuthority,
@@ -123,6 +124,67 @@ async function sharingFixture(others: "none" | "suggest" | "invited" = "none") {
   } as GatewayClient;
   return { owner, guest, cfg, client, profile };
 }
+
+it("includes the assigning chat in peer questions only for viewers who can see both chats", async () => {
+  await withOpenClawTestState({ scenario: "minimal", prepareProfileCatalog: true }, async () => {
+    const { cfg, client, owner, guest, profile } = await sharingFixture();
+    using _ = { [Symbol.dispose]: (await prepareUserProfileCatalog()).release };
+    const workerViewer = { ...client, authenticatedUserProfile: profile(owner) };
+    const requesterSessionKey = "agent:main:private-assignment";
+    await upsertSessionEntryCore(
+      { agentId: "main", sessionKey: requesterSessionKey },
+      {
+        sessionId: "assigner",
+        updatedAt: 1,
+        visibility: "shared",
+        createdActor: { type: "human", source: "profile", id: guest.id },
+      },
+    );
+    registerAgentRunContext(requestParams.runId, {
+      peerRequest: {
+        sessionKey: requesterSessionKey,
+        instanceId: requesterAuthority.operationalRunInstance.instanceId,
+      },
+    });
+    const workerEvents: unknown[] = [];
+    const adminEvents: unknown[] = [];
+    broadcast.mockImplementation((event, payload, options) => {
+      if (event === "question.requested" && options?.questionRecipient?.(workerViewer)) {
+        workerEvents.push(payload);
+      }
+      if (event === "question.requested" && options?.questionRecipient?.(adminRequestClient)) {
+        adminEvents.push(payload);
+      }
+    });
+    const ask = (id: string) =>
+      call("question.request", { ...requestParams, id }, { client: adminRequestClient, cfg });
+    expect((await ask("assigned"))[0]).toBe(true);
+    const raw = manager.get("assigned");
+    expect(raw).not.toHaveProperty("requesterSessionKey");
+    const routed = { ...raw, requesterSessionKey };
+    const redacted = { ...raw, requesterSessionKey: null };
+    expect(workerEvents).toEqual([redacted]);
+    expect(adminEvents).toEqual([routed]);
+    for (const [viewer, expected] of [
+      [workerViewer, redacted],
+      [adminRequestClient, routed],
+    ] as const) {
+      expect((await call("question.get", { id: "assigned" }, { client: viewer, cfg }))[1]).toEqual({
+        question: expected,
+      });
+      expect((await call("question.list", {}, { client: viewer, cfg }))[1]).toEqual({
+        questions: [expected],
+      });
+    }
+    const secretQuestion = await requestSecretQuestion();
+    expect(manager.observe(secretQuestion)?.requesterSessionKey).toBeUndefined();
+    registerAgentRunContext(requestParams.runId, {
+      peerRequest: { sessionKey: requesterSessionKey, instanceId: "previous-instance" },
+    });
+    expect((await ask("reused"))[0]).toBe(true);
+    expect(manager.observe("reused")?.requesterSessionKey).toBeUndefined();
+  });
+});
 
 it("conceals foreign session questions for role-none readers while preserving global prompts", async () => {
   await withOpenClawTestState({ scenario: "minimal", prepareProfileCatalog: true }, async () => {

@@ -28,6 +28,7 @@ import {
   normalizeInputProvenance,
   type InputProvenance,
 } from "../../sessions/input-provenance.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { recordSessionParticipantBestEffort } from "../../sessions/session-participant-recording.js";
 import type { UserTurnInput } from "../../sessions/user-turn-input.types.js";
 import { readUserTurnRequesterOrigin } from "../../sessions/user-turn-transcript-admission.js";
@@ -107,6 +108,28 @@ export function reconcileAgentRunUserTurnCompletion(
       { runId: accepted.runId },
     );
   });
+}
+
+/** Ordinary peer dispatch is bound to its authenticated caller, never to a returned result. */
+export function resolveAdmittedPeerRequest(
+  params: {
+    client: AgentTurnPrincipal | null;
+    inputProvenance?: InputProvenance;
+    resolvedSessionKey?: string;
+  },
+  instanceId: string,
+) {
+  const caller = params.client?.internal?.agentToolCaller;
+  const source = params.inputProvenance;
+  return caller &&
+    parseAgentSessionKey(caller.sessionKey)?.agentId === caller.agentId &&
+    caller.sessionKey !== params.resolvedSessionKey &&
+    source?.kind === "inter_session" &&
+    source.sourceTool === "sessions_send" &&
+    source.sourceSessionKey === caller.sessionKey &&
+    !source.runId
+    ? { sessionKey: caller.sessionKey, instanceId }
+    : undefined;
 }
 
 /** Only a host-bound tool caller can identify the worker result its recipient is consuming. */

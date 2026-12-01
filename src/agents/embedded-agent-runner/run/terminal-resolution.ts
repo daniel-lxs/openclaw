@@ -588,8 +588,19 @@ async function completeEmbeddedRun(
   const sourceFinal = input.attempt.messagingToolSourceReplyPayloads?.findLast(
     (payload) => payload.sourceReplyFinal === true && payload.text?.trim(),
   );
-  const terminalReply = sourceFinal
-    ? sanitizeAgentRunTerminalReply(sourceFinal.text ?? "")
+  const provenance = input.runParams.inputProvenance;
+  // A peer receives the answer to its send. A separate message already posted
+  // in the target chat belongs to that chat, even when it ends the target turn.
+  const sourceFinalText =
+    sourceFinal?.transcriptOwner &&
+    provenance?.kind === "inter_session" &&
+    provenance.sourceTool === "sessions_send" &&
+    provenance.sourceSessionKey &&
+    provenance.sourceSessionKey !== input.runParams.sessionKey
+      ? undefined
+      : sourceFinal?.text;
+  const terminalReply = sourceFinalText
+    ? sanitizeAgentRunTerminalReply(sourceFinalText)
     : isMissingReplyNotice
       ? { disposition: "empty" as const }
       : (error && input.settledTurnFinalizationOutcome !== "answered") ||
@@ -613,7 +624,7 @@ async function completeEmbeddedRun(
         systemPromptReport: input.attempt.systemPromptReport,
         finalPromptText: input.attempt.finalPromptText,
         finalAssistantVisibleText:
-          sourceFinal?.text ??
+          sourceFinalText ??
           (isMissingReplyNotice ? undefined : input.prepared.finalAssistantVisibleText),
         finalAssistantRawText: isMissingReplyNotice
           ? undefined

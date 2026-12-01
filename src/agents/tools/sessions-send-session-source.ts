@@ -1,3 +1,4 @@
+import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import {
   captureSessionActorStorageOwner,
   readCapturedSessionActorEntry,
@@ -5,8 +6,16 @@ import {
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { resolveGatewaySessionStoreTargetInWorker } from "../../gateway/session-utils-store-worker.js";
 import type { GatewaySessionStoreTargetWithStore } from "../../gateway/session-utils-store.types.js";
+import {
+  logSessionOwnershipLookupFailure,
+  lookupFailedDenialMessage,
+  lookupFailedOperationMessage,
+  sessionOwnershipLookupFailure,
+} from "../../plugin-sdk/session-visibility-internal.js";
 import { isIncognitoSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { withSubagentSessionSource } from "../subagents/spawn/subagent-session-source.js";
+import type { AgentToolGatewayRequestCaller } from "./in-process-gateway.js";
+import { isExpectedSessionLookupMiss } from "./sessions-helpers.js";
 import type { SessionsSendToolOptions } from "./sessions-send-tool.types.js";
 
 export function withSessionsSendRequesterSource<T>(
@@ -59,4 +68,52 @@ export function createSessionsSendSessionReaders(cfg: OpenClawConfig) {
       };
     },
   };
+}
+
+/** Resolve a label inside the sender's already-admitted search scope. */
+export async function resolveSessionsSendLabel(params: {
+  label: string;
+  agentId?: string;
+  restrictToSpawned: boolean;
+  requesterSessionKey: string;
+  callGateway: AgentToolGatewayRequestCaller;
+}) {
+  const failureStatus: "forbidden" | "error" = params.restrictToSpawned ? "forbidden" : "error";
+  try {
+    const resolved = await params.callGateway<{ agentId?: string; key: string }>({
+      method: "sessions.resolve",
+      params: {
+        label: params.label,
+        ...(params.agentId ? { agentId: params.agentId } : {}),
+        ...(params.restrictToSpawned ? { spawnedBy: params.requesterSessionKey } : {}),
+      },
+      timeoutMs: 10_000,
+    });
+    const key = normalizeOptionalString(resolved?.key);
+    if (key) {
+      return { ok: true as const, key, agentId: normalizeOptionalString(resolved.agentId) };
+    }
+  } catch (error) {
+    if (!isExpectedSessionLookupMiss(error)) {
+      const failure = sessionOwnershipLookupFailure(error);
+      logSessionOwnershipLookupFailure({
+        requesterSessionKey: params.requesterSessionKey,
+        failure,
+      });
+      return {
+        ok: false,
+        status: failureStatus,
+        error: params.restrictToSpawned
+          ? lookupFailedDenialMessage("send", failure.kind)
+          : lookupFailedOperationMessage("send", failure.kind),
+      } as const;
+    }
+  }
+  return {
+    ok: false,
+    status: failureStatus,
+    error: params.restrictToSpawned
+      ? "Session not visible from this sandboxed agent session."
+      : `No session found with label: ${params.label}`,
+  } as const;
 }

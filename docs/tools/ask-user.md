@@ -42,6 +42,9 @@ You can answer from any supported conversation surface:
   composer stays available, including its draft and attachments. Collapsing the
   panel does not cancel the question. Answering in either session resolves the
   same question; its history stays in the child's transcript.
+  Ordinary questions and required manual steps from a peer worker also dock
+  in the chat that assigned its current run with `sessions_send` when you can
+  see both chats. A single answer resolves the worker’s question in both.
   Switching between pending questions preserves both selected choices and typed
   answers, even when typed text matches an option label.
   Use number keys to choose an option and Ctrl+Enter (Cmd+Enter on macOS) to

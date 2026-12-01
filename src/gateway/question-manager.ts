@@ -55,6 +55,7 @@ type QuestionManagerRequest = {
   questions: Question[];
   agentId?: string;
   sessionKey?: string;
+  requesterSessionKey?: string;
   runId?: string;
   timeoutMs: number;
   onResolved?:
@@ -86,6 +87,7 @@ type QuestionEntry = {
   isRequesterActive?: () => boolean;
   requesterLifetime?: QuestionManagerRequest["requesterLifetime"];
   requesterRun?: OperationalRunInstanceRef;
+  requesterSessionKey?: string;
   admissionContinuation: GatewayRootWorkAdmissionContinuationScope | null;
   releaseHumanInputWait?: (resolved: boolean) => void;
   releaseRequesterWatch?: () => void;
@@ -99,6 +101,8 @@ export type QuestionObservation = {
   readonly record: QuestionRecord;
   readonly ordinary: boolean;
   readonly requesterRun?: OperationalRunInstanceRef;
+  /** Worker controls use this host-held route; RPC disclosure is viewer-scoped. */
+  readonly requesterSessionKey?: string;
   readonly sessionAccess?: QuestionSessionAccess;
   readonly authorizeClient?: QuestionClientAuthorization;
   isCurrent: () => boolean;
@@ -209,6 +213,7 @@ export class QuestionManager {
       isRequesterActive: params.isRequesterActive,
       requesterLifetime: params.requesterLifetime,
       requesterRun: params.requesterRun,
+      requesterSessionKey: params.requesterSessionKey,
       admissionContinuation: retainGatewayRootWorkAdmissionContinuationScope(),
     };
     this.entries.set(record.id, entry);
@@ -262,6 +267,7 @@ export class QuestionManager {
       },
       ordinary: entry.ordinary,
       requesterRun: entry.requesterRun,
+      requesterSessionKey: entry.requesterSessionKey,
       sessionAccess: entry.sessionAccess,
       authorizeClient: entry.authorizeClient,
       isCurrent: () => this.entries.get(entry.record.id) === entry,

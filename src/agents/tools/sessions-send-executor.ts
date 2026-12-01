@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import { formatErrorMessage } from "@openclaw/normalization-core/error-coercion";
 import { finiteSecondsToTimerSafeMilliseconds } from "@openclaw/normalization-core/number-coercion";
-import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { readAcpSessionMetaForEntryAsync } from "../../acp/runtime/session-meta-readonly.js";
 import { resolveSessionThreadInfo } from "../../channels/plugins/session-conversation.js";
 import { tryResolveLegacyCompatibilityAgentId } from "../../config/legacy.default-agent-owner.js";
@@ -9,12 +8,6 @@ import { createRuntimeConfigReader } from "../../config/runtime-snapshot.js";
 import { resolvePersistedSessionStoreOwnerForKey } from "../../config/sessions/session-store-owner.js";
 import { resolveSessionStoreKey } from "../../gateway/session-store-key.js";
 import { shouldResumeParentSubagent } from "../../gateway/session-subagent-resume.js";
-import {
-  logSessionOwnershipLookupFailure,
-  lookupFailedDenialMessage,
-  lookupFailedOperationMessage,
-  sessionOwnershipLookupFailure,
-} from "../../plugin-sdk/session-visibility-internal.js";
 import {
   classifySessionKeyShape,
   isUnscopedSessionKeySentinel,
@@ -38,7 +31,6 @@ import {
 import {
   createSessionVisibilityRowChecker,
   formatSessionToolAccessDenial,
-  isExpectedSessionLookupMiss,
   resolveDisplaySessionKey,
   resolveSessionReference,
   resolveSessionToolAccess,
@@ -48,13 +40,17 @@ import {
 import { prepareSessionsSendCommunication } from "./sessions-send-communication.js";
 import { dispatchSessionsSendFollowup } from "./sessions-send-followup.js";
 import { sendFailure } from "./sessions-send-helpers.js";
+import { prepareSessionsSendQuestion } from "./sessions-send-question.js";
 import {
   finishSessionsSendReply,
   prepareSessionsSendReplyContext,
 } from "./sessions-send-reply-flow.js";
 import { captureSessionsSendResumeCaller, resumeSessionsSendTask } from "./sessions-send-resume.js";
 import type { createSelfHeldSendRetainer } from "./sessions-send-self-hold.js";
-import { createSessionsSendSessionReaders } from "./sessions-send-session-source.js";
+import {
+  createSessionsSendSessionReaders,
+  resolveSessionsSendLabel,
+} from "./sessions-send-session-source.js";
 import {
   buildSessionsSendAgentParams,
   callSessionsSendGateway,
@@ -66,6 +62,7 @@ import {
 } from "./sessions-send-tool.delivery.js";
 import {
   readSessionsSendMessage,
+  readSessionsSendQuestion,
   readSessionsSendMode,
   readSessionsSendTarget,
 } from "./sessions-send-tool.input.js";
@@ -94,7 +91,10 @@ export async function executeSessionsSend(
   const promptedAt = Date.now();
   const gatewayCall = opts?.callGateway ?? callAgentToolGatewayRequest;
   const sendGatewayCall = opts?.callGateway ?? callSessionsSendGateway;
-  const message = readSessionsSendMessage(params);
+  const question = readSessionsSendQuestion(params);
+  const message = question?.cancel
+    ? "Cancel the pending worker question."
+    : readSessionsSendMessage(params);
   const resumeCaller =
     mode === undefined || mode === "resume"
       ? captureSessionsSendResumeCaller(opts?.retainedReplay ? opts.assertSourceCurrent : undefined)
@@ -172,51 +172,26 @@ export async function executeSessionsSend(
       }
     }
 
-    let resolvedKey = "";
-    try {
-      const resolved = await gatewayCall<{ agentId?: string; key: string }>({
-        method: "sessions.resolve",
-        params: {
-          label: labelParam,
-          ...(explicitTargetAgentId ? { agentId: explicitTargetAgentId } : {}),
-          ...(restrictToSpawned ? { spawnedBy: effectiveRequesterKey } : {}),
-        },
-        timeoutMs: 10_000,
-      });
-      resolvedKey = normalizeOptionalString(resolved?.key) ?? "";
-      resolvedTargetAgentId = normalizeOptionalString(resolved?.agentId);
-    } catch (err) {
-      if (!isExpectedSessionLookupMiss(err)) {
-        const failure = sessionOwnershipLookupFailure(err);
-        logSessionOwnershipLookupFailure({
-          requesterSessionKey: effectiveRequesterKey,
-          failure,
-        });
-        return sendFailure(
-          restrictToSpawned ? "forbidden" : "error",
-          restrictToSpawned
-            ? lookupFailedDenialMessage("send", failure.kind)
-            : lookupFailedOperationMessage("send", failure.kind),
-        );
-      }
+    const resolved = await resolveSessionsSendLabel({
+      label: labelParam,
+      agentId: explicitTargetAgentId,
+      restrictToSpawned,
+      requesterSessionKey: effectiveRequesterKey,
+      callGateway: gatewayCall,
+    });
+    if (!resolved.ok) {
+      return sendFailure(resolved.status, resolved.error);
     }
-
-    if (!resolvedKey) {
-      return sendFailure(
-        restrictToSpawned ? "forbidden" : "error",
-        restrictToSpawned
-          ? "Session not visible from this sandboxed agent session."
-          : `No session found with label: ${labelParam}`,
-      );
-    }
-    sessionKey = resolvedKey;
-    resolvedLabelKey = resolvedKey;
+    sessionKey = resolved.key;
+    resolvedLabelKey = resolved.key;
+    resolvedTargetAgentId = resolved.agentId;
   }
 
   if (!sessionKey) {
     return sendFailure("error", "Either sessionKey or label is required");
   }
-  const allowMissingKey = isConfiguredAgentMainSessionKey({ cfg, sessionKey, mainKey });
+  const allowMissingKey =
+    !question && isConfiguredAgentMainSessionKey({ cfg, sessionKey, mainKey });
   const resolvedSession = resolvedLabelKey
     ? {
         ok: true as const,
@@ -543,6 +518,22 @@ export async function executeSessionsSend(
         return sendFailure("forbidden", formatErrorMessage(error), displayKey, runId);
       }
       try {
+        const pending = await prepareSessionsSendQuestion({
+          requesterSessionKey: requesterSession.canonicalKey,
+          sessionKey: targetSession.canonicalKey,
+          agentId: targetSession.agentId,
+          spawnedBy: targetSessionEntry?.spawnedBy,
+          source: { ...source, sessionId: requesterSessionEntry?.sessionId },
+          question,
+          message,
+          mode,
+          runId,
+          callGateway: communication.callGateway,
+          assertCurrent: communication.assertCurrent,
+        });
+        if (pending?.result) {
+          return pending.result;
+        }
         const targetIsSubagent = isSubagentSessionFromEntry(
           targetSession.canonicalKey,
           targetSessionEntry,
@@ -556,6 +547,7 @@ export async function executeSessionsSend(
             targetAgentId,
             runId,
             displayKey,
+            waiting: pending?.waiting,
             assertCurrent: communication.assertCurrent,
           });
         }
@@ -698,6 +690,7 @@ export async function executeSessionsSend(
           registryCompletion,
           requesterTurnRunId: opts?.requesterTurnRunId,
           watchField,
+          waiting: pending?.waiting,
           replyContext,
           targetSession,
           cfg,

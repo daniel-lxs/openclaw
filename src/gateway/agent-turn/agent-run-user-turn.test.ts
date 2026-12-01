@@ -7,8 +7,40 @@ import {
 import type { SessionEntry } from "../../config/sessions.js";
 import type { stageSessionPendingInput } from "../../config/sessions/session-accessor.pending-inputs.js";
 import { SqliteWorkerError } from "../../infra/sqlite-worker-contract.js";
-import { prepareAgentRunUserTurn } from "./agent-run-user-turn.js";
+import { gatewayConnect } from "../server/client-fixtures.test-support.js";
+import { prepareAgentRunUserTurn, resolveAdmittedPeerRequest } from "./agent-run-user-turn.js";
 import type { AgentTurnContext } from "./types.js";
+
+it("binds peer questions to the actual tool caller and excludes forwarded results", () => {
+  const sender = { agentId: "main", sessionKey: "agent:main:main" };
+  const client = {
+    connect: gatewayConnect(["operator.questions"]),
+    internal: { agentToolCaller: sender },
+  };
+  const inputProvenance = {
+    kind: "inter_session" as const,
+    sourceTool: "sessions_send",
+    sourceSessionKey: sender.sessionKey,
+  };
+  const request = { client, inputProvenance, resolvedSessionKey: "agent:worker:main" };
+  expect(resolveAdmittedPeerRequest(request, "instance")).toEqual({
+    sessionKey: sender.sessionKey,
+    instanceId: "instance",
+  });
+  expect(resolveAdmittedPeerRequest({ ...request, client: null }, "instance")).toBeUndefined();
+  expect(
+    resolveAdmittedPeerRequest(
+      { ...request, inputProvenance: { ...inputProvenance, sourceSessionKey: "agent:main:other" } },
+      "instance",
+    ),
+  ).toBeUndefined();
+  expect(
+    resolveAdmittedPeerRequest(
+      { ...request, inputProvenance: { ...inputProvenance, runId: "completed" } },
+      "instance",
+    ),
+  ).toBeUndefined();
+});
 
 const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn(),

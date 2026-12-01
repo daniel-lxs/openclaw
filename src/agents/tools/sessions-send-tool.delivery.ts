@@ -51,7 +51,7 @@ import {
 import { recordSessionToolActionFact } from "./sessions-access.js";
 import type { SessionSendReplyAdmission } from "./sessions-send-communication.js";
 import { queueSessionsSendSteeringWithCustody } from "./sessions-send-tool.steering.js";
-import type { AgentStepSession } from "./sessions-send-tool.types.js";
+import type { AgentStepSession, SessionsSendWaitingReceipt } from "./sessions-send-tool.types.js";
 
 // Bind at dispatch: child followup custody installs its context after tool construction.
 export const callSessionsSendGateway: AgentToolGatewayRequestCaller = async <T>(
@@ -90,6 +90,7 @@ export async function notifySessionsSendSession(params: {
   runId: string;
   displayKey: string;
   assertCurrent?: () => void;
+  waiting?: SessionsSendWaitingReceipt;
 }): Promise<ReturnType<typeof jsonResult>> {
   const selection = resolveGatewayToolOperatorSelection();
   let error = "Notification was not queued.";
@@ -137,6 +138,7 @@ export async function notifySessionsSendSession(params: {
     status: "queued",
     sessionKey: params.displayKey,
     notificationId: event.id,
+    ...params.waiting,
     durability: "process",
     runStarted: false,
   });

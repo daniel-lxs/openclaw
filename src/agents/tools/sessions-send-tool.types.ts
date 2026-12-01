@@ -2,6 +2,8 @@ import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import type { DeliveryContext } from "../../utils/delivery-context.types.js";
 import type { AgentToolGatewayRequestCaller } from "./in-process-gateway.js";
 
+export type SessionsSendWaitingReceipt = { waitingForAnswer: true; waitingForQuestionId?: string };
+
 export type AgentStepSession = {
   sessionId: string;
   lifecycleRevision?: string;

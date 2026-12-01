@@ -5,6 +5,7 @@ import {
   readSessionMessageSequence,
 } from "@openclaw/gateway-client/browser";
 import { asNonArrayRecord } from "@openclaw/normalization-core/record-coerce";
+import { isOpenClawDeliveryMirrorAssistantMessage } from "../../../../src/shared/transcript-only-openclaw-assistant.js";
 import { extractText } from "../../lib/chat/message-extract.ts";
 import { normalizeRoleForGrouping } from "../../lib/chat/message-normalizer.ts";
 import { resolveChatAgentId } from "./chat-agent-id.ts";
@@ -101,13 +102,18 @@ export function applySessionMessagePayload(
       assistantOwnerRunId = isAssistant ? ownerRunId : null;
       if (!ownerRunId) {
         const deliveryMirror = asNonArrayRecord(sourceRecord.openclawDeliveryMirror);
-        // Unadopted setup replies own display, never an unrelated assistant stream.
+        // A current-chat send may arrive while this pane has no run to adopt.
+        // Showing its persisted row does not settle or replace an assistant stream.
+        const setupReply =
+          deliveryMirror.kind === "message-tool-source-reply" && deliveryMirror.final === false;
+        const deliveredReply =
+          isOpenClawDeliveryMirrorAssistantMessage(sourceRecord) &&
+          incoming.idempotencyKey?.startsWith(`${producerRunId}:message-tool:`);
         if (
           !isAssistant ||
           source.activeRunId ||
           !ownedProducer ||
-          deliveryMirror.kind !== "message-tool-source-reply" ||
-          deliveryMirror.final !== false
+          !(setupReply || deliveredReply)
         ) {
           return;
         }

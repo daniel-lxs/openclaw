@@ -73,6 +73,27 @@ it("leaves the active run assistant message on the terminal stream path", () => 
   expect(state.chatStream).toBe("Current partial reply");
 });
 
+it("shows a delivered worker update once in an idle chat without adopting its run", () => {
+  const { state } = createSessionEventState({ chatRunId: null });
+  const runId = "worker-result-turn";
+  const message = {
+    role: "assistant",
+    api: "openclaw-transcript",
+    provider: "openclaw",
+    model: "delivery-mirror",
+    content: [{ type: "text", text: "Both research jobs timed out." }],
+    idempotencyKey: `${runId}:message-tool:delivery:send-result`,
+    __openclaw: { id: "delivered-update", seq: 2, runId },
+  };
+  const event = { sessionKey: state.sessionKey, hasActiveRun: true, runId, message };
+  emitGatewayEvent(state, "session.message", event);
+  emitGatewayEvent(state, "session.message", event);
+
+  expect(state.chatMessages).toHaveLength(1);
+  expect(state.chatMessages[0]).toMatchObject({ content: message.content });
+  expect(state.chatRunId).toBeNull();
+});
+
 it.each(
   ["commentary", "tool image"].flatMap((kind) =>
     ["metadata", "conflicting envelope", "client correlation"].map((authority) => ({

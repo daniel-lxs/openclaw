@@ -29,6 +29,8 @@ export type AgentRunContext = {
   sessionKey?: string;
   /** The producing peer run behind this admitted native terminal handback. Descriptive only. */
   peerResultSource?: Readonly<{ sessionKey: string; runId: string }>;
+  /** Chat that dispatched this peer run; scopes the presentation of its human questions. */
+  peerRequest?: Readonly<{ sessionKey: string; instanceId: string }>;
   /** Resolved agent owner, including for unscoped session keys. */
   agentId?: string;
   /** Owning run's sessionId; stamped onto lifecycle events. */

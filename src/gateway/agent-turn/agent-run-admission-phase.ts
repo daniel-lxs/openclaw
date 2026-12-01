@@ -67,6 +67,7 @@ import {
   reconcileAgentRunUserTurnCompletion,
   releasePreparedAgentRunUserTurnAfterFailure,
   resolveAdmittedPeerResultSource,
+  resolveAdmittedPeerRequest,
   type PreparedAgentRunUserTurn,
 } from "./agent-run-user-turn.js";
 import {
@@ -255,6 +256,7 @@ export async function prepareAgentRunDispatch(
       const returnedPeer = resolveAdmittedPeerResultSource(params);
       claimAgentRunContext(params.runId, {
         ...(returnedPeer ? { peerResultSource: returnedPeer } : {}),
+        peerRequest: resolveAdmittedPeerRequest(params, operationalRunInstance.instanceId),
         ...(params.suppressVisibleSessionEffects ? {} : { sessionKey: params.resolvedSessionKey }),
         agentId: getRpcSourceIdentity(activeRunAbort.entry).agentId,
         isControlUiVisible: controlUiVisible,

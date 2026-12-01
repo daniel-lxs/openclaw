@@ -27,7 +27,13 @@ import { QUESTION_COMPOSER_REPLACEMENT } from "../../shared/question-composer-re
 import { OperatorRefusalError } from "../operator-refusal.js";
 import { isNamedOperatorRoleEnforcementEnabled } from "../operator-role-enforcement.js";
 import { authorizeGatewaySessionCreation, hasOperatorBoundary } from "../operator-role-policy.js";
-import { canSelectQuestion, usesOwnRunQuestionAccess } from "../question-access.js";
+import {
+  canSelectQuestion,
+  projectQuestionRequester,
+  broadcastAssignedQuestion,
+  readQuestionRequesterSessionKey,
+  usesOwnRunQuestionAccess,
+} from "../question-access.js";
 import { QuestionManager, type QuestionObservation } from "../question-manager.js";
 import {
   prepareQuestionProducer,
@@ -116,17 +122,22 @@ export function createQuestionHandlers(
       question,
       observation,
       authorize,
-      withCurrent<T>(consume: () => T) {
+      withCurrent<T>(
+        consume: (requester?: PreparedQuestionSession) => T,
+        includeRequester = false,
+      ) {
         return withPreparedQuestionSessions(
           options,
-          [authorize.target],
-          ([prepared]) => {
+          includeRequester && observation?.requesterSessionKey && !isGatewayAdmin(options.client)
+            ? [authorize.target, { sessionKey: observation.requesterSessionKey }]
+            : [authorize.target],
+          ([prepared, requester]) => {
             const error = authorize.authorize(prepared);
             if (error) {
               options.respond(false, undefined, error);
               return undefined;
             }
-            return consume();
+            return consume(requester);
           },
           {
             assertCurrent: authorize.assertCurrent,
@@ -253,7 +264,14 @@ export function createQuestionHandlers(
                 sessionKey: request.sessionKey,
               })
             : undefined;
-        const create = (prepared?: PreparedQuestionSession) => {
+        const requesterSessionKey = readQuestionRequesterSessionKey(
+          requester?.operationalRunInstance,
+          questions,
+        );
+        const create = (
+          prepared?: PreparedQuestionSession,
+          requesterSession?: PreparedQuestionSession,
+        ) => {
           if (sessionKey && requiresSharing()) {
             const authorizationError = prepared?.authorizeMutation(client);
             if (!prepared?.target || authorizationError) {
@@ -299,7 +317,15 @@ export function createQuestionHandlers(
               isPublishing: () => publishing,
             });
             try {
-              if (scoped || retained) {
+              if (expectedRecord && requesterSessionKey && retained?.questionRecipient) {
+                broadcastAssignedQuestion(
+                  context.broadcast,
+                  expectedRecord,
+                  requesterSessionKey,
+                  requesterSession,
+                  { ...scoped, ...retained },
+                );
+              } else if (scoped || retained) {
                 context.broadcast(event, payload, { ...scoped, ...retained });
               } else {
                 context.broadcast(event, payload);
@@ -320,6 +346,7 @@ export function createQuestionHandlers(
                 ? { agentId: request.agentId }
                 : {}),
             ...(sessionKey ? { sessionKey } : {}),
+            requesterSessionKey,
             ...(request.runId ? { runId: request.runId } : {}),
             timeoutMs: request.timeoutMs ?? DEFAULT_QUESTION_TIMEOUT_MS,
             isRequesterActive,
@@ -390,7 +417,7 @@ export function createQuestionHandlers(
               options,
               sessionKey,
               requestedSession.agentId,
-              (access, prepared) => {
+              (access, prepared, requesterSession) => {
                 consumed = true;
                 sessionAccess = request.questions.some(
                   (question) => question.isSecret || question.secretStore,
@@ -398,7 +425,7 @@ export function createQuestionHandlers(
                   ? undefined
                   : access;
                 try {
-                  return create(prepared);
+                  return create(prepared, requesterSession);
                 } finally {
                   if (!sessionAccess) {
                     access?.release();
@@ -408,6 +435,7 @@ export function createQuestionHandlers(
               {
                 assertCurrent: authority.assertCurrent,
                 operatorAuthority: producer?.authority,
+                requesterSessionKey,
               },
             );
           } catch (error) {
@@ -625,9 +653,16 @@ export function createQuestionHandlers(
         return;
       }
       await selected
-        .withCurrent(() => {
-          respond(true, { question: selected.observation!.record }, undefined);
-        })
+        .withCurrent((requester) => {
+          const { record, requesterSessionKey } = selected.observation!;
+          const question = projectQuestionRequester(
+            record,
+            requesterSessionKey,
+            requester,
+            options.client,
+          );
+          respond(true, { question }, undefined);
+        }, true)
         .catch((error: unknown) => {
           if (!managerError(error, respond)) {
             throw error;
@@ -656,13 +691,25 @@ export function createQuestionHandlers(
         });
       await withPreparedQuestionSessions(
         options,
-        records.map(({ authorize }) => authorize.target),
+        [
+          ...records.map(({ authorize }) => authorize.target),
+          ...(isGatewayAdmin(options.client)
+            ? []
+            : records.map(({ observation }) => ({ sessionKey: observation?.requesterSessionKey }))),
+        ],
         (prepared) => {
           const questions = records.flatMap(({ question, observation, authorize }, index) =>
             observation?.record === question &&
             question.status === "pending" &&
             !authorize.authorize(prepared[index])
-              ? [question]
+              ? [
+                  projectQuestionRequester(
+                    question,
+                    observation.requesterSessionKey,
+                    prepared[records.length + index],
+                    options.client,
+                  ),
+                ]
               : [],
           );
           respond(true, { questions }, undefined);

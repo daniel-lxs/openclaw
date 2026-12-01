@@ -50,11 +50,8 @@ export function reuseQuestionProjection(
 }
 
 /**
- * Pending questions asked by the conversation's direct child sessions. A visible
- * spawned session is an ordinary session that can call `ask_user`; without this
- * its question docks only in the child while the parent waits for it to finish.
- * Answered questions stay in the child's own transcript, so only pending ones
- * dock here, and answers still resolve through the child question's id.
+ * Answers resolve the original worker question. A shared peer's run-specific
+ * requester takes precedence over sticky session lineage.
  */
 export function projectChildSessionQuestions(
   host: UiSessionDefaultsHost,
@@ -67,26 +64,28 @@ export function projectChildSessionQuestions(
   if (!parentKey) {
     return { prompts, sources };
   }
-  // The roster can hold seeded rows and the parent itself. Lineage, not sidebar
-  // placement, decides: a promoted child still asks for its parent, while the
-  // implicit Home link of operator-created roots is not ancestry.
-  const children = (roster ?? []).filter(
-    (row) =>
-      !row.archived &&
-      !areUiSessionKeysEquivalent(row.key, parentKey) &&
-      areUiSessionKeysEquivalent(resolveUiSessionNavigationParentKey(row), parentKey) &&
-      !isImplicitHomeLinkedRoot(row),
-  );
   for (const prompt of questions) {
-    if (prompt.status !== "pending") {
+    if (
+      prompt.status !== "pending" ||
+      !prompt.sessionKey ||
+      areUiSessionKeysEquivalent(prompt.sessionKey, parentKey)
+    ) {
       continue;
     }
-    const child = children.find((row) =>
+    const worker = roster?.find((row) =>
       uiConversationMatches(host, row.key, prompt.sessionKey, prompt.agentId),
     );
-    if (child) {
+    // Shared peers need not appear on the child roster. Their admitted question
+    // names its assigning chat; ordinary children keep their actual lineage.
+    const requestedHere =
+      prompt.requesterSessionKey !== undefined
+        ? areUiSessionKeysEquivalent(prompt.requesterSessionKey, parentKey)
+        : worker &&
+          areUiSessionKeysEquivalent(resolveUiSessionNavigationParentKey(worker), parentKey) &&
+          !isImplicitHomeLinkedRoot(worker);
+    if (requestedHere && !worker?.archived) {
       prompts.push(prompt);
-      sources.set(prompt.id, resolveSessionDisplayName(child.key, child));
+      sources.set(prompt.id, resolveSessionDisplayName(prompt.sessionKey, worker));
     }
   }
   return { prompts, sources };

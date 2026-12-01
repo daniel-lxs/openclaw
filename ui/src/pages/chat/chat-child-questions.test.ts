@@ -54,6 +54,29 @@ describe("projectChildSessionQuestions", () => {
     expect([...result.sources]).toEqual([["child", "Release checks"]]);
   });
 
+  it("docks the shared worker's pending question only in the chat that assigned its run", () => {
+    const worker = row("agent:worker:main", { label: "Pilot worker" });
+    const asked = {
+      ...prompt("sign-in", worker.key, { agentId: "worker" }),
+      requesterSessionKey: parentKey,
+    };
+    const questions = [
+      asked,
+      { ...asked, id: "other-assignment", requesterSessionKey: "agent:main:other" },
+      { ...asked, id: "private-assignment", requesterSessionKey: null },
+    ];
+    const result = projectChildSessionQuestions(
+      host,
+      parentKey,
+      [{ ...worker, parentSessionKey: parentKey, spawnDepth: 1 }],
+      questions,
+    );
+    expect(result.prompts).toEqual([asked]);
+    expect([...result.sources]).toEqual([["sign-in", "Pilot worker"]]);
+    expect(projectChildSessionQuestions(host, worker.key, [worker], questions).prompts).toEqual([]);
+    expect(projectChildSessionQuestions(host, parentKey, [], questions).prompts).toEqual([asked]);
+  });
+
   it("leaves answered, unrelated, archived, and grandchild questions out", () => {
     const grandchild = row("agent:main:dashboard:grandchild", {
       parentSessionKey: visibleChild.key,

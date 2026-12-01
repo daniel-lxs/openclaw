@@ -527,6 +527,15 @@ These reply deliveries apply to newly started turns. Messages accepted by an act
 
 An operator with `operator.sessions.write` can use `mode: "steer"` or `mode: "notify"` for an authorized session they created, including an owned child. Shared visibility and membership do not grant this creator-bound access. Both modes retain the requester's current authority and target-session checks before queueing. Notifications remain in memory and do not start a run.
 
+When an assigned worker is waiting on an ordinary `ask_user` question, a default or steering send returns `status: "blocked"` without adding another message. The assigning chat can show the original question. A caller with question access also gets its ID and choices.
+
+- To relay the person's answer, call `sessions_send` with the worker's `sessionKey`, `question: { id }`, and the answer in `message`.
+- To skip the question, send `question: { id, cancel: true }` and omit `message`. Skipping a required manual step leaves dependent work blocked. Choose the worker's **Stop this task** option to decline that task.
+- For a required manual step, the person can use the question panel or send its exact option label in the assigning chat. The orchestrator can relay that choice during the answering turn. **Ready to recheck** asks the worker to verify the prerequisite.
+- Use `mode: "followup"` to deliberately queue work for a later turn, or `mode: "notify"` for a passive notification. The receipt includes `waitingForAnswer: true` when the worker was waiting at admission.
+
+An answer or cancellation resolves the selected question through the Gateway and resumes its existing waiter. It creates no worker turn. Secret inputs, approval requests, and MCP forms keep their original controls.
+
 Child coordination stays in agent context and raw transcripts. The receiving chat hides child reports and automatic coordination replies, while normal task-completion summaries and direct human answers remain visible. Historical messages without source provenance cannot be classified as child traffic.
 
 Pass `watch: true` to also register the sender as a state-change watcher of the target. Watching additionally requires normal status visibility; a send-only rule does not authorize a subscription to otherwise hidden session state. Once registered, when another actor later sends the target a direct human message or changes its goal, the sender receives a system notice pointing at `session_status` `changesSince`. Registration happens after successful dispatch, targets the session that actually received the message, and starts at its current state version, so only later changes produce notices. The result reports `watched: true` when registration succeeded. See [Session state awareness](/concepts/session-state).

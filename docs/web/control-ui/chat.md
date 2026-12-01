@@ -157,8 +157,10 @@ this chat's composer, marked **Asked by** with a link to the child's session.
 The composer remains available without interrupting typing or removing
 attachments. Collapsing the panel does not cancel the question. Answering from
 either session resolves the same question; the child continues and the answered
-question stays in its transcript. Only the immediate parent receives this panel;
-Home's implicit links to other sessions do not count as delegation.
+question stays in its transcript. A peer worker started with `sessions_send`
+also shows its ordinary questions and required manual steps in the assigning
+chat when you can see both chats. A later run can have a different requester. Home's
+implicit links to other sessions do not count as delegation.
 
 When a turn hands off with `sessions_yield`, an acknowledgment it recorded is
 the agent speaking: it appears as ordinary assistant text at the end of that

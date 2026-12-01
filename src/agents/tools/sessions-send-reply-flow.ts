@@ -32,7 +32,7 @@ import { recordSessionToolActionFact } from "./sessions-access.js";
 import { resolveSessionsSendReply, sendReplyResult } from "./sessions-send-helpers.js";
 import { runSessionsSendA2AFlow } from "./sessions-send-tool.a2a.js";
 import type { SessionsSendStart } from "./sessions-send-tool.delivery.js";
-import type { AgentStepSession } from "./sessions-send-tool.types.js";
+import type { AgentStepSession, SessionsSendWaitingReceipt } from "./sessions-send-tool.types.js";
 import { jsonResult } from "./tool-results.js";
 const log = createSubsystemLogger("agents/sessions-send");
 
@@ -303,6 +303,7 @@ export async function finishSessionsSendReply(params: {
   registryCompletion: boolean;
   requesterTurnRunId?: string;
   watchField: { watched?: boolean };
+  waiting?: SessionsSendWaitingReceipt;
   replyContext: SessionsSendReplyContext;
   targetSession: GatewaySessionStoreTargetWithStore;
   cfg: OpenClawConfig;
@@ -375,6 +376,7 @@ export async function finishSessionsSendReply(params: {
       status: "accepted",
       sessionKey: replyContext.displayKey,
       targetDisposition: start.targetDisposition,
+      ...params.waiting,
       delivery: delayedDelivery,
       ...watchField,
     });
@@ -434,6 +436,7 @@ export async function finishSessionsSendReply(params: {
         sentBeforeError: true,
         sessionKey: replyContext.displayKey,
         delivery: delayedDelivery,
+        ...params.waiting,
         ...watchField,
       });
     }

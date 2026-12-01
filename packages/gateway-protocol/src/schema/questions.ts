@@ -117,6 +117,10 @@ export const QuestionRecordSchema = closedObject({
   questions: Type.Array(QuestionSchema, { minItems: 1, maxItems: 3 }),
   agentId: Type.Optional(NonEmptyString),
   sessionKey: Type.Optional(NonEmptyString),
+  /** A peer assignment supersedes session ancestry. Null conceals an unreadable requester. */
+  requesterSessionKey: Type.Optional(
+    withSince("2026.11", Type.Union([NonEmptyString, Type.Null()])),
+  ),
   runId: Type.Optional(NonEmptyString),
   createdAtMs: Type.Integer({ minimum: 0 }),
   expiresAtMs: Type.Integer({ minimum: 0 }),

@@ -358,8 +358,13 @@ export async function withQuestionSessionAccess<T>(
   consume: (
     access: QuestionSessionAccess | undefined,
     prepared: PreparedQuestionSession | undefined,
+    requester: PreparedQuestionSession | undefined,
   ) => T,
-  operation: { assertCurrent: () => void; operatorAuthority?: AdmittedRunOperatorAuthority },
+  operation: {
+    assertCurrent: () => void;
+    operatorAuthority?: AdmittedRunOperatorAuthority;
+    requesterSessionKey?: string;
+  },
 ): Promise<T> {
   operation.assertCurrent();
   const producer = resolveGatewayOperatorRoleActor(options.client);
@@ -370,8 +375,10 @@ export async function withQuestionSessionAccess<T>(
       : undefined;
   return await withPreparedQuestionSessions(
     options,
-    [{ sessionKey, agentId }],
-    ([prepared]) => {
+    operation.requesterSessionKey
+      ? [{ sessionKey, agentId }, { sessionKey: operation.requesterSessionKey }]
+      : [{ sessionKey, agentId }],
+    ([prepared, requester]) => {
       const selected = prepared?.target;
       if (
         !prepared ||
@@ -380,7 +387,7 @@ export async function withQuestionSessionAccess<T>(
         selected.entry.incognito ||
         isIncognitoSessionKey(selected.canonicalKey)
       ) {
-        return consume(undefined, prepared);
+        return consume(undefined, prepared, requester);
       }
       const retained = retainSessionHistoryWorkerDatabase(prepared.read.database);
       const identity = prepared.read.result.databaseIdentity;
@@ -453,7 +460,7 @@ export async function withQuestionSessionAccess<T>(
         },
       };
       try {
-        const value = consume(access, prepared);
+        const value = consume(access, prepared, requester);
         if (isPromiseLike(value)) {
           void Promise.resolve(value).catch(() => {});
           throw new Error("Question session consumers must remain synchronous");

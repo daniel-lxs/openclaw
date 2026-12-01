@@ -34,6 +34,7 @@ export type QuestionPrompt = Pick<
 > & {
   agentId?: string;
   sessionKey?: string;
+  requesterSessionKey?: string | null;
   runId?: string;
   status: QuestionRecord["status"] | "unavailable";
   answers?: QuestionAnswers;

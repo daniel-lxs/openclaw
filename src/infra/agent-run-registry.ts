@@ -142,6 +142,9 @@ export function registerAgentRunContext(
   }
   existing.completionSource ??= context.completionSource;
   existing.peerResultSource ??= context.peerResultSource;
+  if (context.peerRequest) {
+    existing.peerRequest = context.peerRequest;
+  }
   existing.onRestartResumeSaved ??= context.onRestartResumeSaved;
   if (context.sessionEventDelivery === false) {
     existing.sessionEventDelivery = false;
