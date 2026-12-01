@@ -11,6 +11,14 @@ import {
 import { CardDrawer, Placement, type SessionRow } from "./card.js";
 import "./styles.css";
 
+const columnAccent: Record<SwitchboardColumn, string> = {
+  Parked: "var(--muted)",
+  "Needs my attention": "var(--warn)",
+  Working: "var(--info)",
+  Stalled: "var(--danger)",
+  Done: "var(--ok)",
+};
+
 const mount: ControlUiView = (container, initial) => {
   const host = initial.host;
   let context = initial;
@@ -167,6 +175,11 @@ const mount: ControlUiView = (container, initial) => {
                     aria-label={column}
                   >
                     <header class="switchboard-column-heading">
+                      <span
+                        class="statusDot"
+                        aria-hidden="true"
+                        style={{ background: columnAccent[column] }}
+                      />
                       <h2>{column}</h2>
                       <span aria-label={`${entries().length} cards`}>{entries().length}</span>
                     </header>

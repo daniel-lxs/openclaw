@@ -131,6 +131,25 @@ suite.define(() => {
           "Stalled",
           "Done",
         ]);
+        const dots = await board
+          .locator(".switchboard-column-heading [aria-hidden=true]")
+          .evaluateAll(
+            (markers, tokens) =>
+              markers.map((marker, index) => {
+                const probe = document.createElement("span");
+                probe.style.color = `var(${tokens[index]})`;
+                marker.after(probe);
+                const expected = getComputedStyle(probe).color;
+                probe.remove();
+                const { width, height } = marker.getBoundingClientRect();
+                return { color: getComputedStyle(marker).backgroundColor, expected, width, height };
+              }),
+            ["--muted", "--warn", "--info", "--danger", "--ok"],
+          );
+        expect(dots).toHaveLength(5);
+        for (const dot of dots) {
+          expect(dot).toMatchObject({ color: dot.expected, width: 8, height: 8 });
+        }
         expect(await tile.locator("[data-placement]").textContent()).toBe("Needs my attention");
         const proofRoot =
           process.env.OPENCLAW_CAPTURE_UI_PROOF === "1"
