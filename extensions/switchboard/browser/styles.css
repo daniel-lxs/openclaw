@@ -42,8 +42,9 @@
   text-decoration: none;
 }
 .switchboard-columns {
+  --switchboard-expanded-track: minmax(195px, 1fr);
+  --switchboard-collapsed-track: minmax(128px, 152px);
   display: grid;
-  grid-template-columns: repeat(5, minmax(195px, 1fr));
   align-items: start;
   gap: 12px;
   overflow-x: auto;
@@ -73,9 +74,50 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.switchboard-column--collapsed {
+  min-height: 0;
+}
+.switchboard-column--collapsed .switchboard-column-heading {
+  margin-bottom: 1px;
+}
+.switchboard-column-toggle {
+  display: grid;
+  flex: 0 0 26px;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.switchboard-column-toggle:hover {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.switchboard-column-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.switchboard-column-toggle::before {
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  content: "";
+  transform: translateY(-1px) rotate(45deg);
+}
+.switchboard-column-toggle[aria-expanded="false"]::before {
+  transform: translateX(-1px) rotate(-45deg);
+}
 .switchboard-stack {
   display: grid;
   gap: 9px;
+}
+.switchboard-stack[hidden] {
+  display: none;
 }
 .switchboard-card {
   display: flex;
@@ -263,7 +305,7 @@
     gap: 12px;
   }
   .switchboard-columns {
-    grid-template-columns: repeat(5, minmax(230px, 76vw));
+    --switchboard-expanded-track: minmax(230px, 76vw);
   }
   .switchboard-detail-body,
   .switchboard-detail-header {
