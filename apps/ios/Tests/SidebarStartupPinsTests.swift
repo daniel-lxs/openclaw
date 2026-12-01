@@ -346,11 +346,24 @@ final class SidebarStartupPinsTests: XCTestCase {
         XCTAssertEqual(app.displayedSidebarPins, pins)
 
         let fresh = OpenClawChatSessionEntry(key: "agent:main:travel", kind: "direct", label: "Travel")
-        let partial = ChatSessionRosterSnapshot(sessions: [fresh], isCached: false, isComplete: false)
-        model.testRosterLoad = { partial }
+        model.testRosterLoad = {
+            try await ChatSessionRosterSnapshot.collect { offset in
+                guard offset == 0 else {
+                    throw GatewayResponseError(method: "sessions.list", code: "UNAVAILABLE", message: nil, details: nil)
+                }
+                return .init(
+                    ts: nil, path: nil, count: 1, totalCount: 2, nextOffset: 1, hasMore: true,
+                    defaults: nil, sessions: [fresh])
+            }
+        }
         await model.refreshSessions(appModel: app)
         XCTAssertEqual(model.sessions.map(\.key), [row.key], "A partial event refresh cannot displace a confirmed pin")
         XCTAssertNil(model.sessionErrorText, "A partial refresh keeps the confirmed rows without an alert")
+
+        let changedPins = IOSSidebarPins(entries: ["session:\(fresh.key)"])
+        await model.refresh(appModel: app) { _ in changedPins }
+        XCTAssertEqual(model.sessions.map(\.key), [row.key], "Keep the confirmed roster after a page fails")
+        XCTAssertEqual(app.displayedSidebarPins, changedPins, "Apply the confirmed unpin even when page two fails")
 
         model.testRosterLoad = { .init(sessions: [fresh, row], isCached: false) }
         await model.refresh(appModel: app)
