@@ -23,4 +23,18 @@ Run `openclaw plugins enable switchboard` and restart the Gateway. If the orches
 
 Use `switchboard_create` to start a card, `switchboard_move` to place it directly, and `switchboard_report` to save a column, summary, question, and reply choices together. A reply returns to the conversation that offered the choice. The orchestrator decides how to proceed on the same card.
 
+### Deliver worker results in chat
+
+A card update appears on Switchboard. To also deliver an important result in the original Control UI chat, the orchestrator needs the `message` tool. If it has an explicit `tools.allow` list, add `message` to that list. To limit sends to the current chat, set the following fields under the orchestrator's `tools.message` configuration.
+
+```json
+{
+  "actions": { "allow": ["send"] },
+  "crossContext": { "allowWithinProvider": false, "allowAcrossProviders": false },
+  "broadcast": { "enabled": false }
+}
+```
+
+Tell the orchestrator to send new answers, failures, and decisions from its workers with `message(action="send", message=...)` and omit the target. A successful send receipt confirms delivery to the chat. The person can return to the same chat to read the update. Repeated notifications can stay silent.
+
 Switchboard keeps its cards and attachment contents in its own Gateway database. [Workboard](/plugins/workboard) manages worker assignments, claims, and dispatch separately. A session update, a finished assignment, or a merged pull request leaves a Switchboard card where the orchestrator placed it.
