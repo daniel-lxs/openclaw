@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { setup, MINUTE, coordinator, workerKey } from "./test/follow-ups.js";
 
 it("recovers a waited report only when its receiver's silence is unconfirmed", async () => {
@@ -101,6 +101,7 @@ it("remembers the delivered card result across a silent worker echo and a restar
 
 it("reports sibling closures once as an explicit batch and leaves a revised result unheard", async () => {
   const { store, sessions, tool, followUps, system, wakes } = await setup();
+  onTestFinished(() => followUps.service.stop());
   const now = Date.now() + 100_000;
   const cards = await Promise.all(
     ["Venues", "Programme", "Tickets", "Styling"].map((title) => store.create({ title })),
@@ -186,23 +187,28 @@ it("reports sibling closures once as an explicit batch and leaves a revised resu
   );
   await store.delete(removed!.id);
   await store.addComment(cards[2]!.id, { body: "A new Tickets result arrived." });
-  done.resolve({
-    status: "completed",
-    executionStarted: true,
-    delivered: true,
-    summary: "Delivered the remaining results.",
-  });
-  await vi.waitFor(async () =>
-    expect((await store.get(survivor!.id))?.metadata?.automation?.follow?.result?.reported).toBe(
-      true,
-    ),
+  {
+    // The host receipt starts one SQLite operation that acknowledges the entire batch.
+    using operations = vi.spyOn(store, "runOperation");
+    done.resolve({
+      status: "completed",
+      executionStarted: true,
+      delivered: true,
+      summary: "Delivered the remaining results.",
+    });
+    await done.promise;
+    expect(operations).toHaveBeenCalled();
+    await operations.mock.results[0]!.value;
+  }
+  expect((await store.get(survivor!.id))?.metadata?.automation?.follow?.result?.reported).toBe(
+    true,
   );
   await followUps.sweep(now + 2 * MINUTE);
   expect(wakes()).toHaveLength(3);
   expect(wakes()[2]?.[0]).toContain(cards[2]!.id);
   expect(wakes()[2]?.[0]).not.toContain(cards[0]!.id);
   expect(wakes()[2]?.[0]).not.toContain(cards[1]!.id);
-  followUps.service.stop();
+  expect(wakes()[2]?.[0]).not.toContain(cards[3]!.id);
 });
 
 it("recovers an undelivered final only alongside a separately due result across restarts", async () => {
