@@ -1,3 +1,4 @@
+import type { JSX } from "@solidjs/web";
 import type { ChatWorkContext } from "../../../../packages/gateway-protocol/src/chat-work-context.js";
 import type {
   SessionCatalogHost,
@@ -233,6 +234,7 @@ export abstract class ChatPaneStateOwner {
   compact = false;
   onBackToSubagents?: () => void = undefined;
   workContext?: ChatWorkContext = undefined;
+  workContextContent?: JSX.Element = undefined;
   // Route ownership settles after retained-pane preview; dashboard activity follows
   // the pane the user can already see so its warmed runtime paints immediately.
   private conversationVisible = false;

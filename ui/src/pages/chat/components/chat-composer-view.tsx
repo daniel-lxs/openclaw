@@ -471,6 +471,7 @@ export function renderChatComposerView(
               {props.sessionAdmitted === false ? undefined : (
                 <McpAppContextStrip sessionKey={props.sessionKey} agentId={props.currentAgentId} />
               )}
+              {props.workContextContent}
               <AttachmentPreview {...props} readRevision={context().attachmentReadRevision} />
               <AttachmentReadStatus
                 videoStatus={context().runControlsProps.videoPreparationStatus?.message}
