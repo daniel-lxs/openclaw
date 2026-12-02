@@ -176,6 +176,11 @@ creating its own claim. The rendered exchange has the same 16 KiB limit.
 With a literal `excerpt`, only the selected `items` become claims. Their evidence
 retains the complete excerpt, prefixed with the supplied `sourceDate` when present.
 
+A new item that mostly restates an active claim (at least 60% of their keywords
+shared) supersedes it, so a correction replaces what it corrects. The older claim
+keeps its history, the receipt message names it, and `knowledge_supersede` with
+`undo: true` restores it. Dialogue `turns` never supersede.
+
 For ordered `turns`, repeating the same speaker passage, date, and attribution
 in the same excerpt returns the saved claim ID and keeps its headline. Adding
 surrounding turns changes the cited excerpt and can create a separate claim. Use `knowledge_lookup` with that ID to see the

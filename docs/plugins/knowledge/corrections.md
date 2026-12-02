@@ -66,7 +66,8 @@ written:
   claim, listed once, other than `by`, and share at least one linked page
   (`entities` or source page, merge redirects followed) with `by`, as a check
   that both are about the same subject. Link them first with
-  `knowledge_annotate`.
+  `knowledge_annotate`. When neither claim is linked to any page, there is no
+  subject to compare and the check is skipped.
 - Each earlier claim keeps its text, evidence, attribution, and history and gets
   a new revision with `lifecycle: superseded`, `superseded_by`, and
   `lifecycle_change`, exactly like a corrected original. `by` is not

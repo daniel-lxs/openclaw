@@ -29,7 +29,7 @@ export const buildKnowledgeMemoryPrompt: Prompt = (params) => {
   // #208209: a workspace note can leave a fresh Knowledge reader without the claim.
   if (tools.has("knowledge_remember")) {
     lines.push(
-      "When the user tells you a durable fact without specifying where to save it, call knowledge_remember before replying, even without a save request. Put their supporting words in excerpt and attribute the claim to the speaker. A published receipt completes the save. Use Knowledge alone for automatic saves. Honor explicit requests to write to a workspace file such as MEMORY.md. Follow the privacy and retention rules below.",
+      "When the user tells you a durable fact without specifying where to save it, call knowledge_remember before replying, even without a save request. Put their supporting words in excerpt and attribute the claim to the speaker. A published receipt completes the save. Use Knowledge alone for automatic saves, except when the user corrects something MEMORY.md in your context says: edit that line in MEMORY.md too, since it loads into every chat. Honor explicit requests to write to a workspace file such as MEMORY.md. Follow the privacy and retention rules below.",
     );
   }
   if (grep) {

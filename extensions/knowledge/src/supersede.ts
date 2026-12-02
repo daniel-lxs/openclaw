@@ -82,7 +82,8 @@ export function planSupersede(
         `${r.title} (${r.id}) is ${r.lifecycle}, not active. A superseded claim keeps its first replacement; undo that supersession first. No publication accepted.`,
       );
     }
-    if (!subjects(r).some((id) => shared.has(id))) {
+    // Two claims filed on no page have no subject to compare; the caller's match decides.
+    if ((subjects(r).length > 0 || shared.size > 0) && !subjects(r).some((id) => shared.has(id))) {
       throw new Error(
         `${r.title} (${r.id}) shares no linked page with ${by.title} (${by.id}), so they may not be about the same subject. Link both to the page they are about with knowledge_annotate entities first. No publication accepted.`,
       );

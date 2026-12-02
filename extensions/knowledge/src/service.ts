@@ -29,6 +29,7 @@ import { createKnowledgeMemoryRuntime } from "./memory-provider.js";
 import { locatePluginFiles } from "./plugin-files.js";
 import { queryFreshness } from "./query-freshness.js";
 import { registerRecallGateHook } from "./recall-gate-hook.js";
+import { keywordTokens } from "./recall-keyword.js";
 import { resolveRememberInput } from "./remember-contract.js";
 import type { StorageOperations } from "./storage-host.js";
 import { canonical, scopeKey } from "./storage-types.js";
@@ -71,6 +72,9 @@ const WRITE_TOOLS = new Set([
   "knowledge_unmerge",
   "knowledge_recall",
 ]);
+// Share of keywords at which a new statement counts as restating an older claim; 0.6 is
+// the value the Letta update experiment used (2026-12-01).
+const SUPERSEDE_OVERLAP = 0.6;
 const chatOnly = () =>
   new Error("Knowledge changes must be requested through chat and agent tools.");
 const operatorOnly = () =>
@@ -368,20 +372,78 @@ export function createKnowledgeService(
             ),
           );
         }
-        return agentChange("remember")(
-          {
-            ...input,
-            requestId:
-              input.requestId ??
-              deriveMemoryFlushRequestId(
-                flushId!,
-                source.turns !== undefined || source.sourceDate !== undefined
-                  ? createHash("sha256").update(canonical(input)).digest("hex")
-                  : input.items.map((i) => i.text).join("\n"),
-              ),
-          },
-          context,
-        );
+        const requestId =
+          input.requestId ??
+          deriveMemoryFlushRequestId(
+            flushId!,
+            source.turns !== undefined || source.sourceDate !== undefined
+              ? createHash("sha256").update(canonical(input)).digest("hex")
+              : input.items.map((i) => i.text).join("\n"),
+          );
+        return agentChange("remember")({ ...input, requestId }, context).then(async (saved) => {
+          // A new statement retires the active claim it mostly restates, so a correction
+          // replaces what it corrects. Dialogue saves keep every turn. Best effort: the save
+          // stands either way, and a refused retirement leaves both claims active.
+          if (source.turns !== undefined) {
+            return saved;
+          }
+          const retired: string[] = [];
+          const thisCall = new Set(saved.items.map((entry) => entry.id));
+          for (const [index, item] of input.items.entries()) {
+            const fresh = saved.items[index];
+            if (fresh?.status !== "inserted") {
+              continue;
+            }
+            const words = new Set(keywordTokens(item.text));
+            const overlap = (title: string) => {
+              const theirs = new Set(keywordTokens(title));
+              const shared = [...words].filter((word) => theirs.has(word)).length;
+              return shared / (words.size + theirs.size - shared || 1);
+            };
+            try {
+              const { hits } = await call("search")(
+                { query: item.text.slice(0, 500), mode: "any", kind: "claim", limit: 5 },
+                context,
+              );
+              // The same words with other dates or origins are a separate assertion, not a
+              // correction; claims saved together never replace each other.
+              const old = hits
+                .filter((hit) => !thisCall.has(hit.citation.id))
+                .filter((hit) => {
+                  const share = overlap(hit.record.title);
+                  return share >= SUPERSEDE_OVERLAP && share < 1;
+                })
+                .toSorted((a, b) => overlap(b.record.title) - overlap(a.record.title))[0];
+              const by = old && (await call("lookup")({ query: fresh.id }, context)).hits[0];
+              if (!old || !by) {
+                continue;
+              }
+              const fence = ({ citation }: typeof old) => ({
+                id: citation.id,
+                expectedRevision: citation.revision,
+                expectedHash: citation.hash,
+              });
+              await agentChange("supersede")(
+                {
+                  requestId: deriveMemoryFlushRequestId(requestId, `supersede\0${old.citation.id}`),
+                  reason: "Replaced by a newer statement saved with knowledge_remember.",
+                  by: fence(by),
+                  superseded: [fence(old)],
+                },
+                context,
+              );
+              retired.push(old.record.title);
+            } catch {
+              // Both claims stay active; the new one is already saved.
+            }
+          }
+          return retired.length
+            ? {
+                ...saved,
+                message: `${saved.message} Superseded: ${retired.join("; ")}`.slice(0, 500),
+              }
+            : saved;
+        });
       },
       plan_conversations: (input, context) => {
         if (context.source !== "tool") {

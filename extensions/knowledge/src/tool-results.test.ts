@@ -120,6 +120,26 @@ it("searches the workspace's text files with the paragraph after each match", as
   ]);
 });
 
+it("a corrected statement retires the claim it replaces and keeps unrelated ones", async () => {
+  const { tool } = await registered();
+  const save = (text: string) =>
+    tool("knowledge_remember", {
+      requestId: randomUUID(),
+      attribution: "the user",
+      excerpt: text,
+      items: [{ kind: "fact", text }],
+    });
+  await save("Dana Reyes earned her PhD at the University of Cambridge.");
+  await save("Dana Reyes plays the cello in a community orchestra.");
+  await save("Dana Reyes earned her PhD at Stanford University.");
+  const texts = (await tool("knowledge_grep", { query: "Dana Reyes" })).hits.map(
+    (hit: { snippet: string }) => hit.snippet,
+  );
+  expect(texts.join("\n")).toContain("Stanford");
+  expect(texts.join("\n")).not.toContain("Cambridge");
+  expect(texts.join("\n")).toContain("cello");
+});
+
 it("finds the assistant's original words independently of the authored claim", async () => {
   const { f, tool, ui } = await registered();
   const words = "The film screened in Tartu. <!-- [[@example]] -->";
