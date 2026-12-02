@@ -379,8 +379,11 @@ describe("applyAgentToolSurfaceCatalog", () => {
     expect(config.tools).toBeUndefined();
   });
 
-  it("keeps the selected memory provider's recall tools out of the catalog", () => {
-    registerMemoryCapability("knowledge", { recallToolNames: ["knowledge_grep"] });
+  it("keeps the selected memory provider's save and search tools out of the catalog", () => {
+    registerMemoryCapability("knowledge", {
+      recallToolNames: ["knowledge_grep", "knowledge_lookup"],
+      directToolNames: ["knowledge_grep", "knowledge_remember"],
+    });
     try {
       const config: OpenClawConfig = {};
       const plan = resolveAgentToolSurfacePlan({
@@ -393,6 +396,7 @@ describe("applyAgentToolSurfaceCatalog", () => {
         tools: [
           ...createToolSearchTools({ config, catalogRef, executeTool }),
           createStubTool("knowledge_grep"),
+          createStubTool("knowledge_lookup"),
           createStubTool("knowledge_remember"),
         ],
         config,
@@ -405,6 +409,7 @@ describe("applyAgentToolSurfaceCatalog", () => {
         "tool_describe",
         "dispatch_action",
         "knowledge_grep",
+        "knowledge_remember",
       ]);
     } finally {
       clearMemoryPluginState();

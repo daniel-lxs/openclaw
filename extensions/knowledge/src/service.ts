@@ -118,6 +118,7 @@ export function createKnowledgeService(
     api.registerMemoryCapability({
       providerRuntime: createKnowledgeMemoryRuntime(stores),
       recallToolNames: ["knowledge_grep", "knowledge_lookup", "knowledge_record"],
+      directToolNames: ["knowledge_grep", "knowledge_remember"],
       // Every agent has an effective store, so every agent gets the guidance.
       // A read-only owner grant keeps save guidance out of that conversation's
       // prompt; its write tools still refuse. The session key only selects

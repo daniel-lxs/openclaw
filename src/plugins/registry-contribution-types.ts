@@ -338,6 +338,11 @@ export type MemoryPluginCapability = {
   publicArtifacts?: MemoryPluginPublicArtifactsProvider;
   /** Agent-facing tools Active Memory may use for provider-owned deep recall. */
   recallToolNames?: readonly string[];
+  /**
+   * Everyday save and search tools Tool Search keeps visible. Name the save tool with the
+   * search tool: a visible search beside a deferred save reads as the whole capability.
+   */
+  directToolNames?: readonly string[];
   /** Local deterministic recall tool required by provider-owned direct lookup. */
   deterministicRecallToolName?: string;
   /** Whether recall may read protected same-agent private session transcripts. */

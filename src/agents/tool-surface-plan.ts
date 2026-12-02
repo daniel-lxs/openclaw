@@ -140,10 +140,10 @@ export function applyAgentToolSurfaceCatalog({
       ? applyToolSchemaDirectoryCatalog
       : applyToolSearchCatalog;
   const directToolNames = ["message", "progress_card"];
-  // The selected memory provider's recall tools stay visible: deferred, small models send
-  // content questions to tool_search, which only searches tool names.
+  // The selected memory provider's save and search tools stay visible: deferred, small models
+  // send content questions to tool_search, which only searches tool names.
   if (!codeModeControlsEnabled) {
-    directToolNames.push(...(getMemoryCapabilityRegistration()?.capability.recallToolNames ?? []));
+    directToolNames.push(...(getMemoryCapabilityRegistration()?.capability.directToolNames ?? []));
   }
   if (
     !codeModeControlsEnabled &&
