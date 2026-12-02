@@ -1826,40 +1826,41 @@ describe("chat slash menu accessibility", () => {
 
   it("rejects submitted draft replay after switching sessions and entering a new draft", () => {
     const nextDraft = "new draft";
-    const drafts: Record<string, string> = { "replay-a": "", "replay-b": "" };
-    const onDraftChange = vi.fn((sessionKey: string, next: string) => {
-      drafts[sessionKey] = next;
-    });
+    const drafts = new Map<string, string>();
+    const onDraftChange = vi.fn((key: string, text: string) => drafts.set(key, text));
     const container = createComposerContainer();
-    const renderSession = (sessionKey: string) => {
+    const renderSession = (sessionKey: string) =>
       renderChatInto(container, {
         currentAgentId: "replay-agent",
-        draft: expectDefined(drafts[sessionKey], "session draft"),
-        getDraft: () => expectDefined(drafts[sessionKey], "session draft"),
+        draft: drafts.get(sessionKey) ?? "",
+        getDraft: () => drafts.get(sessionKey) ?? "",
         onDraftChange: (next) => onDraftChange(sessionKey, next),
         onSend: () => {
-          drafts[sessionKey] = "";
+          drafts.set(sessionKey, "");
         },
         sessionKey,
       });
-    };
     renderSession("replay-a");
     inputDraft(container, "submitted message");
-    container.querySelector<HTMLButtonElement>(".chat-send-btn")!.click();
+    // Delete at the end of the field fires beforeinput without changing the draft.
+    getComposerTextarea(container).dispatchEvent(
+      new InputEvent("beforeinput", { bubbles: true, inputType: "deleteContentForward" }),
+    );
+    keydownComposer(container, "Enter");
     expect(getComposerTextarea(container).value).toBe("");
     const submittedTextarea = getComposerTextarea(container);
     replayInput(submittedTextarea, "submitted message");
     expect(submittedTextarea.value).toBe("");
-    expect(drafts["replay-a"]).toBe("");
+    expect(drafts.get("replay-a")).toBe("");
 
     replayInput(submittedTextarea, "submitted message", "beforeinput");
     replayInput(submittedTextarea, "submitted message");
     expect(submittedTextarea.value).toBe("submitted message");
-    expect(drafts["replay-a"]).toBe("submitted message");
+    expect(drafts.get("replay-a")).toBe("submitted message");
     // Re-arm the submitted-value marker before checking replay across sessions.
     container.querySelector<HTMLButtonElement>(".chat-send-btn")!.click();
     expect(getComposerTextarea(container).value).toBe("");
-    expect(drafts["replay-a"]).toBe("");
+    expect(drafts.get("replay-a")).toBe("");
     const sessionKey = "replay-b";
     renderSession(sessionKey);
     const textarea = getComposerTextarea(container);
@@ -1869,7 +1870,7 @@ describe("chat slash menu accessibility", () => {
     expect(textarea.value).toBe(nextDraft);
     replayInput(textarea, "submitted message");
     expect(textarea.value).toBe(nextDraft);
-    expect(drafts[sessionKey]).toBe(nextDraft);
+    expect(drafts.get(sessionKey)).toBe(nextDraft);
     expect(onDraftChange).toHaveBeenCalledTimes(3);
   });
 
