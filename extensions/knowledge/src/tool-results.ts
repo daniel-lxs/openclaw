@@ -39,6 +39,7 @@ import {
   type PageRow as PageRowValue,
   type Ref,
 } from "./tool-rows.js";
+import { searchWorkspaceFiles } from "./workspace-search.js";
 
 // Agent tools return what an agent needs and nothing more; their inputs select
 // data, never response shape. Complete receipts stay behind targeted tools
@@ -587,7 +588,18 @@ export function leanToolResults(
     },
     records: async (input, context) =>
       leanRecords(await h.records_detail({ ...input, includeCards: true }, context)),
-    grep: agentLimit(project(h.grep, leanSearch)),
+    grep: agentLimit(async (input, context) => {
+      const output = await project(h.grep, leanSearch)(input, context);
+      if (context.source !== "tool" || input.offset) {
+        return output;
+      }
+      const files = await searchWorkspaceFiles(input.query, context);
+      if (!files.length) {
+        return output;
+      }
+      // With no saved hit, the passages lead so an empty hits list does not read as "nothing found".
+      return output.hits.length ? { ...output, files } : { files, ...output };
+    }),
     lookup: agentLimit(project(h.lookup, leanLookup)),
     timeline: project(h.timeline, leanChronicle),
     chronicle_day: project(h.chronicle_day, leanChronicle),

@@ -61,6 +61,8 @@ The capability declares `knowledge_grep`, `knowledge_lookup`, and
 `knowledge_record` as recall tools. [Active Memory](/concepts/active-memory)
 uses them for deep recall and passes the parent turn's audience to the child
 run.
+When Tool Search is on, the selected memory provider's recall tools stay
+directly visible instead of moving behind the catalog.
 
 ## Memory prompt
 

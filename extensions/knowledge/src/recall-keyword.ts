@@ -69,7 +69,7 @@ function stem(token: string): string {
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 
 /** Lowercased, NFKC-normalized word tokens in any script, without stopwords. */
-function keywordTokens(text: string): string[] {
+export function keywordTokens(text: string): string[] {
   const tokens: string[] = [];
   for (const [word] of text.normalize("NFKC").matchAll(WORD)) {
     const token = keywordToken(word);

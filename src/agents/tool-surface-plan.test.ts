@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { clearMemoryPluginState, registerMemoryCapability } from "../plugins/memory-state.js";
 import { runWithAgentRingZeroTools } from "./agent-tools.ring-zero-context.js";
 import { createAgentHarnessToolSurfaceRuntimeCore } from "./harness/tool-surface-bridge.js";
 import { createStubTool } from "./test-helpers/agent-tool-stubs.js";
@@ -376,6 +377,38 @@ describe("applyAgentToolSurfaceCatalog", () => {
     );
     expect(result.catalogToolCount).toBe(2);
     expect(config.tools).toBeUndefined();
+  });
+
+  it("keeps the selected memory provider's recall tools out of the catalog", () => {
+    registerMemoryCapability("knowledge", { recallToolNames: ["knowledge_grep"] });
+    try {
+      const config: OpenClawConfig = {};
+      const plan = resolveAgentToolSurfacePlan({
+        ...basePlanParams,
+        config,
+        codeModeOverride: false,
+      });
+      const catalogRef = createToolSearchCatalogRef();
+      const result = applyAgentToolSurfaceCatalog({
+        tools: [
+          ...createToolSearchTools({ config, catalogRef, executeTool }),
+          createStubTool("knowledge_grep"),
+          createStubTool("knowledge_remember"),
+        ],
+        config,
+        ...plan,
+        catalogRef,
+      });
+
+      expect(result.tools.map((tool) => tool.name)).toEqual([
+        "tool_search",
+        "tool_describe",
+        "dispatch_action",
+        "knowledge_grep",
+      ]);
+    } finally {
+      clearMemoryPluginState();
+    }
   });
 
   it("uses the schema-directory catalog in directory mode", () => {

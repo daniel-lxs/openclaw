@@ -1,6 +1,7 @@
 import type { AgentToolSurfacePresentation } from "../../packages/gateway-protocol/src/schema/worker-gateway-tool.js";
 import { selectLiveRuntimeConfig } from "../config/runtime-snapshot.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { getMemoryCapabilityRegistration } from "../plugins/memory-state.js";
 import { getActiveAgentRingZeroTools } from "./agent-tools.ring-zero-context.js";
 import {
   applyCodeModeCatalog,
@@ -139,6 +140,11 @@ export function applyAgentToolSurfaceCatalog({
       ? applyToolSchemaDirectoryCatalog
       : applyToolSearchCatalog;
   const directToolNames = ["message", "progress_card"];
+  // The selected memory provider's recall tools stay visible: deferred, small models send
+  // content questions to tool_search, which only searches tool names.
+  if (!codeModeControlsEnabled) {
+    directToolNames.push(...(getMemoryCapabilityRegistration()?.capability.recallToolNames ?? []));
+  }
   if (
     !codeModeControlsEnabled &&
     catalogParams.config?.tools?.toolSearch === undefined &&

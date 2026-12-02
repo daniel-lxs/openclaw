@@ -11,7 +11,7 @@ const dirs = useTestTempDirs();
 
 // Drive the registered agent tools and session actions: the real feature entry,
 // its schema validation and the model-visible JSON text.
-async function registered() {
+async function registered(workspaceDir?: string) {
   const factories = new Map<string, OpenClawPluginToolFactory>();
   const actions = new Map<string, any>();
   const f = await storeFixture(dirs.make("knowledge-lean-"), {
@@ -24,7 +24,7 @@ async function registered() {
     },
   });
   plugin.register(f.api);
-  const context = toolContext(f.api).tool;
+  const context = { ...toolContext(f.api).tool, workspaceDir };
   const call = async (name: string, input: Record<string, unknown> = {}) => {
     const tool = factories.get(name)?.(context);
     if (!tool || Array.isArray(tool)) {
@@ -97,6 +97,28 @@ async function seeded() {
   });
   return { ...t, status, upload, evidence, person, project, meeting, claim, edge };
 }
+
+it("searches the workspace's text files with the paragraph after each match", async () => {
+  const workspace = dirs.make("knowledge-workspace-");
+  await writeFile(
+    path.join(workspace, "session_1.md"),
+    "# Session 1\n\nDate: 8 May 2023\n\nDana: How did you come to have Pip?\n\nRiley: I adopted her two years ago when I was lonely.\n",
+  );
+  await writeFile(
+    path.join(workspace, "session_2.md"),
+    "# Session 2\n\nDana: The garden is growing.\n",
+  );
+  const { tool } = await registered(workspace);
+  const result = await tool("knowledge_grep", { query: "Pip" });
+  expect(Object.keys(result)[0]).toBe("files");
+  expect(result.files).toEqual([
+    {
+      path: "session_1.md",
+      opening: expect.stringContaining("8 May 2023"),
+      text: expect.stringContaining("I adopted her two years ago"),
+    },
+  ]);
+});
 
 it("finds the assistant's original words independently of the authored claim", async () => {
   const { f, tool, ui } = await registered();

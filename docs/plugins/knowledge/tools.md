@@ -152,6 +152,13 @@ naming the earlier record. See
 For bodies over 64 KiB, search snippets are opening excerpts rather than
 located matches. Open the record to inspect content.
 
+An agent's first-page `knowledge_grep` also searches the Markdown and text
+files in its own host workspace (not sandboxed runs) and returns them in
+`files`: each matching paragraph with the one after it, grouped by path with the
+file's opening line. When the best paragraph holds under three quarters of the
+query's word weight, the best-matching file under 8,000 characters comes back
+whole. Without a saved hit, `files` comes first.
+
 ## Remembering claims
 
 `knowledge_remember` is the cheap path for discrete claims from a conversation.

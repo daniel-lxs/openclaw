@@ -190,6 +190,15 @@ export const LeanSearchOutput = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    files: Type.Optional(
+      Type.Array(
+        Type.Object(
+          { path: text(500), opening: text(200), text: text(8000) },
+          { additionalProperties: false },
+        ),
+        { maxItems: 10 },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

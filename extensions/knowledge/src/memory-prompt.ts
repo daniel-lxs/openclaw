@@ -34,7 +34,7 @@ export const buildKnowledgeMemoryPrompt: Prompt = (params) => {
   }
   if (grep) {
     lines.push(
-      "For a question about a previously shared fact, start with knowledge_grep using the distinctive name or a few keywords from the question. Read the matching claim and answer from its evidence.",
+      "For a question about a previously shared fact or about files in the workspace, start with knowledge_grep using the distinctive name or a few keywords from the question; it searches saved records and the workspace's Markdown and text files together. Answer from the matching claim's evidence or file passage, and read the file around a passage when it needs more context.",
     );
   }
   if (reads) {
