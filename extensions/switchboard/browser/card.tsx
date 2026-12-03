@@ -9,7 +9,7 @@ import type {
   SwitchboardEvent,
 } from "../src/contract.js";
 import { CardEvidence } from "./evidence.js";
-import { dockCard, Questions, type Answers } from "./questions.js";
+import { dockCard, Questions, repliesAnswerQuestion, type Answers } from "./questions.js";
 
 export type SessionRow = ControlUiHost["sessions"]["rows"][number];
 
@@ -127,7 +127,10 @@ function CardDetail(
       props.close();
     }
   }
-  const actions = () => report()?.actions ?? [];
+  const actions = () =>
+    (report()?.actions ?? []).filter(
+      (action) => !("reply" in action && repliesAnswerQuestion(props.card)),
+    );
   const nextUrl = () => {
     const next = report()?.next;
     return next?.kind === "try" ? webUrl(next.url) : undefined;
@@ -185,6 +188,7 @@ function CardDetail(
             card={props.card}
             answers={props.answers}
             writable={props.writable}
+            onSomethingElse={props.orchestrator && props.host.dock ? openComposer : undefined}
           />
         </Show>
         <Show when={actions().length || nextUrl() || report()?.next?.kind === "merge_branch"}>
@@ -259,7 +263,7 @@ function CardDetail(
             </Show>
           </section>
         </Show>
-        <Show when={props.orchestrator && props.host.dock}>
+        <Show when={!ask().length && props.orchestrator && props.host.dock}>
           <button class="btn" type="button" onClick={openComposer}>
             Talk to orchestrator
           </button>

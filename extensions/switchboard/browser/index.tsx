@@ -10,7 +10,7 @@ import {
   type SwitchboardColumn,
 } from "../src/contract.js";
 import { CardPane, CardSheet, Placement, type SessionRow } from "./card.js";
-import { createAnswers, followDocked, Questions } from "./questions.js";
+import { createAnswers, dockCard, followDocked, Questions } from "./questions.js";
 import "./styles.css";
 
 const columnAccent: Record<SwitchboardColumn, string> = {
@@ -434,6 +434,13 @@ const mount: ControlUiView = (container, initial) => {
                                   card={card()}
                                   answers={answers}
                                   writable={writable()}
+                                  compact
+                                  onSomethingElse={
+                                    board()?.orchestrator && host.dock
+                                      ? () =>
+                                          dockCard(host, board()!.orchestrator!, card(), answers)
+                                      : undefined
+                                  }
                                 />
                               </Show>
                               <Placement column={card().column} />

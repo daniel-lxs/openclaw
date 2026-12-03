@@ -7,9 +7,9 @@ title: "Switchboard"
 
 Open **Switchboard** in the Control UI. On a phone, the board opens on **Needs my attention** when something is waiting. Swipe between columns or tap a column name at the top to jump to it. Tap a card title to open it. On a wider screen the card opens beside the board, so the chat with your orchestrator stays in view.
 
-A card that asks you something shows its questions on the board and at the top of the open card. Tap an answer, or choose **Something else…** and type your own, then choose **Send answer**. Your answer stays on the card until the orchestrator takes the question off. With several questions, one button sends every answer you picked; the others stay on the card.
+A card that asks you something shows its questions on the board and at the top of the open card. Tap an answer to send it. Your answer stays on the card until the orchestrator takes the question off.
 
-Choose **Talk to orchestrator** to discuss a card instead. The card title and its open questions appear above the message box, and the card stays open while you type. They go with your next message. Choose **×** to remove them before sending, or **Attach card** to add them again later.
+To answer in your own words or talk it over, choose **Something else** (or **Answer** when a question has no choices). The chat with your orchestrator opens with the card and its open questions above the message box, and the card stays open while you type. They go with your next message. Choose **×** to remove them before sending, or **Attach card** to add them again later. On a card without questions, **Talk to orchestrator** does the same.
 
 | Column             | What belongs there                               |
 | ------------------ | ------------------------------------------------ |
