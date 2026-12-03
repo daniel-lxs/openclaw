@@ -1,4 +1,5 @@
 import { createMemo, onSettled } from "solid-js";
+import { pageTitleForRoute } from "../app-navigation.ts";
 import type { RouteId } from "../app-route-paths.ts";
 import type { ApplicationContext } from "../app/context.ts";
 import { projectSource } from "../lib/reactive/projection.ts";
@@ -23,6 +24,7 @@ type Props = {
   sessionKey: string;
   agentId: string;
   sessionContext?: ChatWorkContext;
+  sessionLabel?: string;
   context?: ApplicationContext;
   pageRouteId: RouteId;
   pageSessionKey: string;
@@ -79,6 +81,15 @@ export const AssistantPanelContent = defineSolidBridge<Props>(
           buildHomeWorkContext(current, props.pageRouteId, props.pageSessionKey, props.pageAgentId))
       );
     });
+    const contextLabel = () => {
+      const context = workContext();
+      if (props.sessionContext && props.sessionLabel) {
+        return props.sessionLabel;
+      }
+      return context?.title && context.title !== context.sessionKey
+        ? context.title
+        : pageTitleForRoute(props.pageRouteId);
+    };
     return (
       <>
         {props.active &&
@@ -88,6 +99,7 @@ export const AssistantPanelContent = defineSolidBridge<Props>(
               agentId={props.agentId}
               homeDock={props.destination === "home"}
               workContext={workContext()}
+              contextLabel={contextLabel()}
             />
           ) : (
             <ActiveCustodian store={store()} variant={variant()} />
@@ -102,6 +114,7 @@ export const AssistantPanelContent = defineSolidBridge<Props>(
       sessionKey: { default: "" },
       agentId: { default: "" },
       sessionContext: { default: undefined, attribute: false },
+      sessionLabel: { default: undefined },
       context: { default: undefined, attribute: false },
       pageRouteId: { default: "chat" },
       pageSessionKey: { default: "" },

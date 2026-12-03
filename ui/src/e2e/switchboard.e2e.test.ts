@@ -216,21 +216,22 @@ suite.define(() => {
         await board.locator('[data-card-id="window"]').click();
         const panel = page.locator(".assistant-panel");
         const composer = panel.locator(".agent-chat__composer-combobox textarea");
-        const details = panel.locator(".assistant-panel-context details");
+        const pill = panel
+          .locator(".agent-chat__input--chat")
+          .getByText(legacyAsk.title, { exact: true });
         expect(await drawer.getByRole("textbox").count()).toBe(0);
         await drawer.getByRole("button", { name: "Talk to orchestrator" }).click();
         await drawer.waitFor({ state: "hidden" });
         await panel.getByRole("button", { name: legacyAsk.title, exact: true }).waitFor();
         await composer.waitFor();
-        await details.locator("summary").click();
-        expect(await details.locator("pre").textContent()).toContain('"cardId":"window"');
+        await pill.waitFor();
         await panel.getByRole("button", { name: "Remove work context" }).click();
-        await details.waitFor({ state: "hidden" });
+        await pill.waitFor({ state: "hidden" });
 
         await board.locator('[data-card-id="window"]').click();
         await drawer.getByRole("button", { name: "Write a reply" }).click();
         await drawer.waitFor({ state: "hidden" });
-        await panel.getByRole("button", { name: "Include work context" }).click();
+        await pill.waitFor();
         await composer.fill("Publish tomorrow morning.");
         expect(await gateway.getRequests("chat.send")).toHaveLength(1);
         await composer.press("Enter");

@@ -1,6 +1,5 @@
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { createMemo, createSignal, Loading, onSettled, Show } from "solid-js";
-import { formatChatWorkContext } from "../../../src/chat/work-context.js";
 import { chatInputOwnerForContext } from "../app/chat-input-owner.ts";
 import { registerAssistantContextEnglish } from "../i18n/locales/en-assistant-context.ts";
 import { projectGateway } from "../lib/reactive/application.ts";
@@ -15,6 +14,7 @@ import { resolveUiConfiguredMainKey } from "../lib/sessions/session-key.ts";
 import type { ChatPaneElement } from "../pages/chat/chat-pane.tsx";
 import type { ChatWorkContext } from "../pages/chat/chat-work-context.ts";
 import { HomeSessionUnavailable } from "./home-session-unavailable.tsx";
+import { IconButton } from "./solid/icon-button.tsx";
 import { Icon } from "./solid/icon.tsx";
 import "../pages/chat/chat-pane.tsx";
 import "../styles/chat.ts";
@@ -28,6 +28,7 @@ type Props = {
   sessionKey: string;
   agentId: string;
   homeDock?: boolean;
+  contextLabel: string;
   workContext: ChatWorkContext;
 };
 
@@ -72,7 +73,13 @@ export function HomeSession(input: Partial<Props>) {
         })
       : true;
   });
-  const [includeContext, setIncludeContext] = createSignal(true);
+  const [includeContext, setIncludeContext] = createSignal(() => {
+    // Each explicit dock link attaches its reference. Home keeps the choice as the page changes.
+    if (!input.homeDock) {
+      workContext();
+    }
+    return true;
+  });
   const [selectionAvailable, setSelectionAvailable] = createSignal(false);
   const scope = createMemo(() =>
     JSON.stringify([
@@ -129,58 +136,56 @@ export function HomeSession(input: Partial<Props>) {
     }
     attachSelectionText(selected.toString());
   };
-  return (
-    <openclaw-home-session ref={(element) => (host = element)}>
-      <div class="assistant-panel-context">
-        <Show
-          when={includeContext()}
-          fallback={
-            <button type="button" class="btn btn--sm" onClick={() => setIncludeContext(true)}>
-              {t("assistantPanel.includeContext")}
-            </button>
-          }
-        >
-          <details>
-            <summary>
-              {t("assistantPanel.context", { context: context().title || context().page })}
-            </summary>
-            <pre>{formatChatWorkContext(context())}</pre>
-          </details>
-          <button
-            type="button"
-            class="oc-icon-button oc-icon-button--28 rail-header__action"
-            aria-label={t("assistantPanel.removeContext")}
-            onClick={() => setIncludeContext(false)}
-          >
-            <Icon name="x" />
+  const contextControls = (
+    <div class="assistant-panel-context">
+      <Show
+        when={includeContext()}
+        fallback={
+          <button type="button" class="btn btn--sm" onClick={() => setIncludeContext(true)}>
+            {t("assistantPanel.includeContext")}
           </button>
-        </Show>
-        <button
-          type="button"
-          class="oc-icon-button oc-icon-button--28 rail-header__action"
-          aria-label={t("assistantPanel.attachSelection")}
-          disabled={!selectionAvailable()}
-          title={t("assistantPanel.attachSelectionTooltip")}
+        }
+      >
+        <div class="chat-context-attachment__summary">
+          <Icon name="layers" />
+          <span class="composer-context-strip__label-text">{input.contextLabel}</span>
+          <IconButton
+            size={28}
+            class="composer-context-strip__dismiss"
+            label={t("assistantPanel.removeContext")}
+            icon="x"
+            onClick={() => setIncludeContext(false)}
+          />
+        </div>
+      </Show>
+      <Show when={selectionAvailable()}>
+        <IconButton
+          size={28}
+          icon="messageSquare"
+          label={t("assistantPanel.attachSelection")}
+          tooltip={t("assistantPanel.attachSelectionTooltip")}
           onMouseDown={attachSelection}
           onClick={(event) => {
             if (event.detail === 0) {
               attachSelection(event);
             }
           }}
+        />
+      </Show>
+      <Show when={includeContext() && selection()}>
+        <button
+          type="button"
+          class="btn btn--sm"
+          aria-label={t("assistantPanel.removeSelection")}
+          onClick={() => setSelection("")}
         >
-          <Icon name="messageSquare" />
+          {t("assistantPanel.selection")} <Icon name="x" />
         </button>
-        <Show when={selection()}>
-          <button
-            type="button"
-            class="btn btn--sm"
-            aria-label={t("assistantPanel.removeSelection")}
-            onClick={() => setSelection("")}
-          >
-            {t("assistantPanel.selection")} <Icon name="x" />
-          </button>
-        </Show>
-      </div>
+      </Show>
+    </div>
+  );
+  return (
+    <openclaw-home-session ref={(element) => (host = element)}>
       <Loading fallback={<LoadingState />}>
         <Show when={available()} fallback={<HomeSessionUnavailable agentId={agentId()} />}>
           <Show when={input.homeDock}>
@@ -204,6 +209,7 @@ export function HomeSession(input: Partial<Props>) {
                 prop:active={true}
                 prop:compact={true}
                 prop:viewport={{ narrow: true }}
+                prop:workContextContent={contextControls}
                 prop:workContext={includeContext() ? context() : undefined}
               />
             )}

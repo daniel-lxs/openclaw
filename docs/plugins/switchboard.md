@@ -5,7 +5,7 @@ read_when:
 title: "Switchboard"
 ---
 
-Open **Switchboard** in the Control UI to see the orchestrator’s cards. Look in **Needs my attention** for a decision. Open a card and choose **Talk to orchestrator** to open the orchestrator’s main chat beside the board. The chat includes a removable reference to the card. Choose **Write a reply** under a question to include its ID and an excerpt too. Send your message when you’re ready.
+Open **Switchboard** in the Control UI to see the orchestrator’s cards. Look in **Needs my attention** for a decision. Open a card and choose **Talk to orchestrator** to open the orchestrator’s main chat beside the board. The card title appears above the message box. Choose **Write a reply** under a question to include that question too. Select **×** beside the card title to remove it from your message. Send your message when you’re ready.
 
 | Column             | What belongs there                               |
 | ------------------ | ------------------------------------------------ |

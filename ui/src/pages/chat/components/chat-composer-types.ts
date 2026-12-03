@@ -218,6 +218,7 @@ export type ChatComposerProps = ChatAttachmentControlsProps & {
   composerControls?: Parameters<typeof ChatPaneModelControl>[0] & {
     component: typeof ChatPaneModelControl;
   };
+  workContextContent?: JSX.Element;
   footerContent?: JSX.Element;
   /** False while the pane is retained but hidden; plugin composer actions retire then. */
   pluginActionsPresented?: boolean;

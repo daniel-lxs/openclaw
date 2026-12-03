@@ -80,11 +80,12 @@ suite.define(() => {
         await gateway.waitForRequest("sessions.messages.subscribe", { match: { key: homeKey } });
         const composer = panel.locator(".agent-chat__composer-combobox textarea");
         await expect.poll(() => composer.isVisible()).toBe(true);
+        await panel.getByRole("button", { name: "Remove work context" }).click();
         await composer.fill("Help with the current work");
         await composer.press("Enter");
-        expect((await gateway.waitForRequest("chat.send")).params).toMatchObject({
-          sessionKey: homeKey,
-        });
+        const { params } = await gateway.waitForRequest("chat.send");
+        expect(params).toMatchObject({ sessionKey: homeKey });
+        expect(params).not.toHaveProperty("workContext");
         const settings = await page.evaluate(
           (key) => JSON.parse(localStorage.getItem(key) ?? "{}"),
           settingsKey,
@@ -115,10 +116,8 @@ suite.define(() => {
       await page.goto(controlUiSessionUrl(suite.server.baseUrl, work.key));
       await page.locator(".sidebar-footer-bar__home").click();
       const panel = page.locator("openclaw-assistant-panel");
-      const details = panel.locator(".assistant-panel-context details");
-      await details.locator("summary").click();
-      const reference = details.locator("pre");
-      await expect.poll(() => reference.textContent()).toContain('"title":"Parser work"');
+      const reference = panel.locator(".agent-chat__input--chat .chat-context-attachment__summary");
+      await expect.poll(() => reference.textContent()).toBe("Parser work");
 
       await panel.evaluate(async (element) => {
         const parent = element.parentElement!;
@@ -143,7 +142,7 @@ suite.define(() => {
       });
       const row = page.locator(`.sidebar-recent-session[data-session-key="${work.key}"]`);
       await expect.poll(() => row.textContent()).toContain(renamed.label);
-      await expect.poll(() => reference.textContent()).toContain('"title":"Renamed workspace"');
+      await expect.poll(() => reference.textContent()).toBe("Renamed workspace");
 
       const composer = panel.locator(".agent-chat__composer-combobox textarea");
       await composer.fill("Review the current work");

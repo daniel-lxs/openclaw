@@ -193,6 +193,7 @@ export function AssistantPanelView(props: {
                   sessionKey={target().sessionKey}
                   agentId={target().agentId}
                   sessionContext={session()?.context}
+                  sessionLabel={session()?.label}
                   context={state().context()}
                   pageRouteId={state().props.pageRouteId}
                   pageSessionKey={state().props.pageSessionKey}

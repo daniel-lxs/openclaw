@@ -51,28 +51,13 @@ openclaw-assistant-panel-content[destination="home"] .chat-context-attachment {
 
 .assistant-panel-context {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 4px;
-  padding: 0 12px 8px;
+  padding: 8px var(--chat-composer-editor-inset-inline, 14px) 0;
   color: var(--muted);
   font-size: 12px;
 }
 
-.assistant-panel-context details {
+.assistant-panel-context .chat-context-attachment__summary {
   min-width: 0;
-  flex: 1;
-}
-
-.assistant-panel-context summary {
-  overflow: hidden;
-  padding-block: 6px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.assistant-panel-context pre {
-  max-height: 160px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }

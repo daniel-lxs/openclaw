@@ -23,6 +23,9 @@ vi.mock("../pages/chat/chat-pane.tsx", () => {
   customElements.define(
     "openclaw-chat-pane",
     class extends HTMLElement {
+      set workContextContent(content: HTMLElement) {
+        this.replaceChildren(content);
+      }
       get composerElement() {
         return { disabled: mockComposerDisabled } as HTMLTextAreaElement;
       }
@@ -63,7 +66,7 @@ it("captures external text, clears it on context changes, and retains the conver
   await waitForSolid(() =>
     expect(view.container.querySelector("openclaw-chat-pane")).not.toBeNull(),
   );
-  const pane = view.container.querySelector("openclaw-chat-pane");
+  const pane = view.container.querySelector("openclaw-chat-pane")!;
   const range = document.createRange();
   range.selectNodeContents(source);
   const selection = window.getSelection()!;
@@ -71,27 +74,22 @@ it("captures external text, clears it on context changes, and retains the conver
   selection.addRange(range);
   expect(selection.toString()).toBe("Selected source text");
   document.dispatchEvent(new Event("selectionchange"));
-  const attach = view.getByRole("button", { name: "Attach selected text" });
-  await waitForSolid(() => expect(attach.hasAttribute("disabled")).toBe(false));
-  attach.click();
-  await waitForSolid(() =>
-    expect(view.container.querySelector("pre")?.textContent).toContain("Selected source text"),
-  );
+  (await view.findByRole("button", { name: "Attach selected text" })).click();
+  await waitForSolid(() => expect(pane.workContext?.selection).toBe("Selected source text"));
 
   setWork({ page: "chat", file: "first.ts", title: "Updated title" });
-  await waitForSolid(() => {
-    expect(view.container.querySelector("pre")?.textContent).toContain("Updated title");
-    expect(view.container.querySelector("pre")?.textContent).toContain("Selected source text");
-  });
-  setWork({ page: "chat", file: "second.ts" });
   await waitForSolid(() =>
-    expect(view.container.querySelector("pre")?.textContent).not.toContain("Selected source text"),
+    expect(pane.workContext).toMatchObject({
+      title: "Updated title",
+      selection: "Selected source text",
+    }),
   );
+  setWork({ page: "chat", file: "second.ts" });
+  await waitForSolid(() => expect(pane.workContext?.file).toBe("second.ts"));
+  expect(pane.workContext?.selection).toBeUndefined();
   setWork({ page: "chat", file: "first.ts" });
-  await waitForSolid(() => {
-    expect(view.container.querySelector("pre")?.textContent).toContain("first.ts");
-    expect(view.container.querySelector("pre")?.textContent).not.toContain("Selected source text");
-  });
+  await waitForSolid(() => expect(pane.workContext?.file).toBe("first.ts"));
+  expect(pane.workContext?.selection).toBeUndefined();
   expect(view.container.querySelector("openclaw-chat-pane")).toBe(pane);
 });
 
@@ -133,13 +131,12 @@ it("registers as the Home dock selection target only while active as Home and wr
   expect(dock.canAttachHomeSelection(homeHost)).toBe(false);
 
   // Removing context first proves external selection re-enables it and focuses the dock composer.
+  const pane = view.container.querySelector("openclaw-chat-pane")!;
   view.getByRole("button", { name: "Remove work context" }).click();
-  await waitForSolid(() => expect(view.container.querySelector("pre")).toBeNull());
+  await waitForSolid(() => expect(pane.workContext).toBeUndefined());
   chatInputOwnerForContext(context).claim("page");
   expect(dock.attachHomeSelection("Quoted from work chat")).toBe(true);
-  await waitForSolid(() =>
-    expect(view.container.querySelector("pre")?.textContent).toContain("Quoted from work chat"),
-  );
+  await waitForSolid(() => expect(pane.workContext?.selection).toBe("Quoted from work chat"));
   expect(chatInputOwnerForContext(context).current).toBe("dock");
   expect(focusComposerInput).toHaveBeenCalledOnce();
 
