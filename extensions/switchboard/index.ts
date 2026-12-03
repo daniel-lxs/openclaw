@@ -35,7 +35,7 @@ export default definePluginEntry({
           sessionKey,
         );
         const receipt = api.runtime.system.enqueueSessionEvent(
-          `The worker on the Switchboard card “${card.title}” (ID ${card.id}) changed its result after reporting it. Read the card for its newest note and proof, and tell the person only if this changes what you told them.`,
+          `The worker on the Switchboard card “${card.title}” changed its result after reporting it. Read the card for its newest note and proof, and tell the person only if this changes what you told them.`,
           { agentId, sessionKey, contextKey, expectedTarget },
         );
         const accepted = await receipt.accepted;

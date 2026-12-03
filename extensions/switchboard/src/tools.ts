@@ -262,6 +262,9 @@ export function createSwitchboardTools(
       sessionKeys: card.sessionKeys,
       archivedAt: card.archivedAt,
       line: card.report?.line,
+      ...(card.followUp && card.followUp.heard < card.followUp.revision
+        ? { newWorkerResult: true }
+        : {}),
     };
   }
   const createWorker = gateway.createWorkerSession;
@@ -311,7 +314,7 @@ export function createSwitchboardTools(
     make(
       "list",
       "List Switchboard cards",
-      "List the orchestrator’s cards by their saved column.",
+      "List the orchestrator’s cards by their saved column. A card whose worker changed its result since you last heard about it has newWorkerResult.",
       schemas.list,
       async (input) => jsonResult({ cards: (await store.execute("list", input)).map(summary) }),
     ),
