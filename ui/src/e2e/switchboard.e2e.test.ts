@@ -281,6 +281,17 @@ suite.define(() => {
       expect(await board.getByText("Collapse empty").count()).toBe(0);
       await tile.click();
       await page.getByRole("button", { name: "Talk to orchestrator" }).last().waitFor();
+      const header = page.locator(".switchboard-detail-header");
+      await page
+        .getByRole("dialog", { name: card.title })
+        .evaluate((sheet) => Promise.all(sheet.getAnimations().map((motion) => motion.finished)));
+      const grip = (await header.boundingBox())!;
+      await page.mouse.move(grip.x + 40, grip.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + 40, grip.y + 400, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForTimeout(500);
+      await expect.poll(() => page.getByRole("dialog", { name: card.title }).count()).toBe(0);
     });
   });
 

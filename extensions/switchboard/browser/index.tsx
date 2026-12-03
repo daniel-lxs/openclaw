@@ -426,6 +426,7 @@ const mount: ControlUiView = (container, initial) => {
                 {(card) => (
                   <CardDrawer
                     host={host}
+                    phone={phone()}
                     card={card()}
                     sessions={sessions()}
                     writable={writable()}

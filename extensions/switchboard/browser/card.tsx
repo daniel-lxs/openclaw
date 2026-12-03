@@ -75,6 +75,7 @@ export function CardDrawer(props: {
   writable: boolean;
   orchestrator?: SwitchboardConversation;
   opener?: HTMLElement;
+  phone: boolean;
   close: () => void;
 }) {
   const content = document.createElement("div");
@@ -86,9 +87,10 @@ export function CardDrawer(props: {
     (): ControlUiDialogProps => ({
       label: title(),
       content,
-      className: "drawer drawer--floating",
-      style:
-        "--openclaw-modal-width: 580px; --openclaw-modal-backdrop-filter: none; --openclaw-modal-backdrop-color: rgba(0,0,0,.24);",
+      className: props.phone ? "switchboard-sheet" : "drawer drawer--floating",
+      style: props.phone
+        ? "--openclaw-modal-backdrop-filter: none;"
+        : "--openclaw-modal-width: 580px; --openclaw-modal-backdrop-filter: none; --openclaw-modal-backdrop-color: rgba(0,0,0,.24);",
       returnFocusTarget: props.opener,
       onCancel: props.close,
     }),
@@ -104,6 +106,43 @@ export function CardDrawer(props: {
     },
   );
   onCleanup(() => dialog?.dispose());
+  let drag: { pointer: number; y: number; at: number } | undefined;
+  const sheet = () => content.closest("dialog");
+  const pull = (offset: number, settle = false) => {
+    const surface = sheet();
+    if (surface) {
+      surface.style.transition = settle ? "translate 240ms ease-out" : "none";
+      surface.style.translate = offset ? `0 ${offset}px` : "";
+    }
+  };
+  function grab(event: PointerEvent) {
+    if (!props.phone || (event.target as Element).closest("button")) {
+      return;
+    }
+    drag = { pointer: event.pointerId, y: event.clientY, at: event.timeStamp };
+    (event.currentTarget as Element).setPointerCapture(event.pointerId);
+  }
+  function move(event: PointerEvent) {
+    if (drag?.pointer !== event.pointerId) {
+      return;
+    }
+    pull(Math.max(0, event.clientY - drag.y));
+  }
+  function release(event: PointerEvent) {
+    if (drag?.pointer !== event.pointerId) {
+      return;
+    }
+    const offset = Math.max(0, event.clientY - drag.y);
+    const flick = offset / Math.max(1, event.timeStamp - drag.at) > 0.5;
+    const height = sheet()?.getBoundingClientRect().height ?? Infinity;
+    drag = undefined;
+    if (event.type === "pointerup" && (offset > height / 4 || (offset > 24 && flick))) {
+      pull(height, true);
+      setTimeout(props.close, 200);
+    } else {
+      pull(0, true);
+    }
+  }
   const [sending, setSending] = createSignal<string>();
   const [sent, setSent] = createSignal<ReadonlySet<string>>(new Set());
   const [failure, setFailure] = createSignal("");
@@ -185,7 +224,13 @@ export function CardDrawer(props: {
     <>
       <Portal mount={content}>
         <article class="switchboard-detail" id="switchboard-card-detail">
-          <header class="switchboard-detail-header">
+          <header
+            class="switchboard-detail-header"
+            onPointerDown={grab}
+            onPointerMove={move}
+            onPointerUp={release}
+            onPointerCancel={release}
+          >
             <h2>{title()}</h2>
             <button
               class="btn btn--icon"

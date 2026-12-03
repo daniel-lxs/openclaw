@@ -429,9 +429,49 @@
     box-shadow: var(--shadow-lg);
     font-weight: 600;
   }
-  .switchboard-detail-body,
-  .switchboard-detail-header {
-    padding-inline: 14px;
+  openclaw-modal-dialog.switchboard-sheet > .oc-modal-dialog {
+    inset: auto 0 0;
+    width: 100vw;
+    max-width: none;
+    max-height: calc(100dvh - var(--safe-area-top, 0px) - 24px);
+    margin: 0;
+    border-radius: var(--mobile-sheet-radius, 26px) var(--mobile-sheet-radius, 26px) 0 0;
+    background: var(--mobile-panel-surface, var(--popover));
+    scale: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    openclaw-modal-dialog.switchboard-sheet > .oc-modal-dialog[open] {
+      transition: translate var(--motion-sheet, 300ms ease-out);
+      @starting-style {
+        translate: 0 100%;
+        scale: none;
+        opacity: 1;
+      }
+    }
+  }
+  .switchboard-sheet .switchboard-detail {
+    max-height: calc(100dvh - var(--safe-area-top, 0px) - 24px);
+  }
+  .switchboard-sheet .switchboard-detail-header {
+    position: relative;
+    padding: 22px 14px 10px;
+    border-bottom: 0;
+    touch-action: none;
+  }
+  .switchboard-sheet .switchboard-detail-header::before {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 36px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--border-strong, var(--border));
+    content: "";
+    translate: -50% 0;
+  }
+  .switchboard-sheet .switchboard-detail-body {
+    gap: 14px;
+    padding: 4px 14px calc(18px + var(--shell-safe-area-bottom, env(safe-area-inset-bottom, 0px)));
   }
 }
 
