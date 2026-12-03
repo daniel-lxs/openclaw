@@ -44,7 +44,7 @@ const fields = {
   position: Type.Optional(Type.Number()),
 };
 const reportSchema = obj({
-  id: cardIdField,
+  cardId: cardIdField,
   column: Type.Optional(columnField),
   sessionKeys,
   line: Type.Optional(Type.String({ maxLength: 240 })),
@@ -110,30 +110,30 @@ const proofFields = {
     text("A screenshot or proof file in this session’s workspace to copy onto the card."),
   ),
 };
-const proofSchema = obj({ id: cardIdField, ...proofFields });
+const proofSchema = obj({ cardId: cardIdField, ...proofFields });
 const resultProofSchema = obj(proofFields);
 const schemas = {
   assign: obj({
-    id: cardIdField,
+    cardId: cardIdField,
     agentId: text("Worker agent ID."),
     label: Type.Optional(text("A distinct name for another assignment to this agent.")),
   }),
   list: obj({ column: Type.Optional(columnField), includeArchived: Type.Optional(Type.Boolean()) }),
-  read: obj({ id: cardIdField }),
+  read: obj({ cardId: cardIdField }),
   create: obj({ title: text(), ...fields }),
-  update: obj({ id: cardIdField, title: Type.Optional(text()), ...fields }),
-  move: obj({ id: cardIdField, column: columnField }),
+  update: obj({ cardId: cardIdField, title: Type.Optional(text()), ...fields }),
+  move: obj({ cardId: cardIdField, column: columnField }),
   report: reportSchema,
   archive: obj({
-    id: cardIdField,
+    cardId: cardIdField,
     archived: Type.Boolean({ description: "True to archive the card, false to restore it." }),
   }),
-  delete: obj({ id: cardIdField }),
-  comment: obj({ id: cardIdField, body: text() }),
+  delete: obj({ cardId: cardIdField }),
+  comment: obj({ cardId: cardIdField, body: text() }),
   proof: proofSchema,
-  attachment_read: obj({ id: text("Switchboard attachment ID.") }),
+  attachment_read: obj({ attachmentId: text("Switchboard attachment ID.") }),
   result: obj({
-    id: Type.Optional(text("Switchboard card ID, needed only when you work on several cards.")),
+    cardId: Type.Optional(text("Switchboard card ID, needed only when you work on several cards.")),
     note: text("What changed in your result, in one or two plain sentences."),
     proof: Type.Optional(resultProofSchema),
   }),
@@ -202,11 +202,12 @@ export function createSwitchboardTools(
         "Update your Switchboard result",
         "After you returned your result, use this to correct it or add proof. It records the change on the card you work on and tells the orchestrator, so you do not also need to message it.",
         schemas.result,
-        async ({ proof, ...input }) => {
+        async ({ proof, cardId, note }) => {
           const card = await store.execute("mutate", {
             kind: "result",
             sessionKey,
-            ...input,
+            id: cardId,
+            note,
             ...(proof && (await readProof(proof))),
           });
           changed();
@@ -276,7 +277,7 @@ export function createSwitchboardTools(
             "Assign a Switchboard worker",
             "Create or recover an idle worker with the agent’s configured tools. Use worker.sessionKey to send its brief. In chat, refer to the card by title and to its worker as “the worker on this card”. Keep technical identifiers in tool calls unless the person asks for them.",
             schemas.assign,
-            async ({ id, agentId, label }) => {
+            async ({ cardId: id, agentId, label }) => {
               const card = await store.execute("read", { id });
               if (card.archivedAt) {
                 throw new Error("Restore the card before assigning a worker.");
@@ -323,7 +324,7 @@ export function createSwitchboardTools(
       "Read Switchboard card",
       "Read the card, its current column, linked sessions, open decisions, and proof. In replies, use the card title and describe the work in ordinary language.",
       schemas.read,
-      async (input) => jsonResult({ card: await store.execute("read", input) }),
+      async ({ cardId: id }) => jsonResult({ card: await store.execute("read", { id }) }),
     ),
     make(
       "create",
@@ -343,7 +344,7 @@ export function createSwitchboardTools(
       "Edit Switchboard card",
       "Edit a card’s title, notes, links, or placement. Linked sessions are informational.",
       schemas.update,
-      async ({ id, ...input }) => {
+      async ({ cardId: id, ...input }) => {
         await checkLinks(input.sessionKeys);
         if (input.sourceUrl) {
           webLink(input.sourceUrl);
@@ -356,14 +357,14 @@ export function createSwitchboardTools(
       "Move Switchboard card",
       "Put this card in the chosen column immediately. Only the orchestrator places cards.",
       schemas.move,
-      async ({ id, column }) => mutate({ kind: "update", id, fields: { column }, by }),
+      async ({ cardId: id, column }) => mutate({ kind: "update", id, fields: { column }, by }),
     ),
     make(
       "report",
       "Report on Switchboard",
       "In one update, place the card and tell the person what happened. Ask questions with their answers to pick, and offer link buttons for next steps. When the person answers, withdraw the questions they answered and continue the same card.",
       schemas.report,
-      async ({ id, ...input }) => {
+      async ({ cardId: id, ...input }) => {
         await checkLinks(input.sessionKeys);
         for (const action of input.actions ?? []) {
           if ("url" in action) {
@@ -381,14 +382,15 @@ export function createSwitchboardTools(
       "Comment on Switchboard",
       "Append a note to the card’s history.",
       schemas.comment,
-      async (input) => mutate({ kind: "comment", ...input }),
+      async ({ cardId: id, body }) => mutate({ kind: "comment", id, body }),
     ),
     make(
       "proof",
       "Add Switchboard proof",
       "Record a check, a result, or a proof file on this card. Use switchboard_attachment_read to inspect a copied file.",
       schemas.proof,
-      async ({ id, ...proof }) => mutate({ kind: "proof", id, ...(await readProof(proof)) }),
+      async ({ cardId: id, ...proof }) =>
+        mutate({ kind: "proof", id, ...(await readProof(proof)) }),
     ),
     make(
       "attachment_read",
@@ -396,7 +398,7 @@ export function createSwitchboardTools(
       "Open an attachment by its ID to check the evidence.",
       schemas.attachment_read,
       async (input) => {
-        const item = await store.execute("attachment", input);
+        const item = await store.execute("attachment", { id: input.attachmentId });
         const mimeType = item.attachment.mimeType;
         if (mimeType && /^image\/(?:gif|jpeg|png|webp)$/.test(mimeType)) {
           return {
@@ -419,7 +421,7 @@ export function createSwitchboardTools(
       "Archive or restore Switchboard card",
       "Archive a card or return it to its saved column.",
       schemas.archive,
-      async (input) => mutate({ kind: "archive", ...input }),
+      async ({ cardId: id, archived }) => mutate({ kind: "archive", id, archived }),
     ),
     make(
       "delete",
@@ -427,7 +429,7 @@ export function createSwitchboardTools(
       "Permanently delete a card and its attachments.",
       schemas.delete,
       async (input) => {
-        const result = await store.execute("delete", input);
+        const result = await store.execute("delete", { id: input.cardId });
         if (result.deleted) {
           changed();
         }
