@@ -91,8 +91,16 @@ export type SwitchboardWorker = {
   worktree?: { id: string; branch: string; path: string; baseCommit?: string };
 };
 
+export type SwitchboardFollowUp = {
+  revision: number;
+  heard: number;
+  to: SwitchboardConversation;
+};
+
 export type SwitchboardCard = {
   workers?: SwitchboardWorker[];
+  linkedBy?: Record<string, SwitchboardConversation>;
+  followUp?: SwitchboardFollowUp;
   id: string;
   title: string;
   notes?: string;

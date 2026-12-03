@@ -37,7 +37,8 @@
       "switchboard_delete",
       "switchboard_comment",
       "switchboard_proof",
-      "switchboard_attachment_read"
+      "switchboard_attachment_read",
+      "switchboard_result"
     ]
   },
   "toolMetadata": {
@@ -76,6 +77,9 @@
       "optional": true
     },
     "switchboard_attachment_read": {
+      "optional": true
+    },
+    "switchboard_result": {
       "optional": true
     }
   },

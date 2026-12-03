@@ -98,8 +98,7 @@ const reportSchema = obj({
     ]),
   ),
 });
-const proofSchema = obj({
-  id: cardIdField,
+const proofFields = {
   label: Type.Optional(text()),
   status: Type.Union(
     (["passed", "failed", "skipped", "unknown"] as const).map((x) => Type.Literal(x)),
@@ -110,7 +109,9 @@ const proofSchema = obj({
   artifactPath: Type.Optional(
     text("A screenshot or proof file in this session’s workspace to copy onto the card."),
   ),
-});
+};
+const proofSchema = obj({ id: cardIdField, ...proofFields });
+const resultProofSchema = obj(proofFields);
 const schemas = {
   assign: obj({
     id: cardIdField,
@@ -131,6 +132,11 @@ const schemas = {
   comment: obj({ id: cardIdField, body: text() }),
   proof: proofSchema,
   attachment_read: obj({ id: text("Switchboard attachment ID.") }),
+  result: obj({
+    id: Type.Optional(text("Switchboard card ID, needed only when you work on several cards.")),
+    note: text("What changed in your result, in one or two plain sentences."),
+    proof: Type.Optional(resultProofSchema),
+  }),
 };
 export const SWITCHBOARD_TOOLS = Object.keys(schemas).map((key) => "switchboard_" + key);
 
@@ -148,21 +154,14 @@ export function createSwitchboardTools(
     "withSessionFacts" | "createWorkerSession"
   >,
   changed: () => void,
+  followUp: (card: SwitchboardCard) => void,
 ): AnyAgentTool[] {
   const config = context.runtimeConfig ?? context.config;
   const agentId = context.agentId,
     sessionKey = context.sessionKey;
-  if (
-    !config ||
-    !sessionKey ||
-    !agentId ||
-    agentId !== tryResolveAmbientOwnerAgentId(config) ||
-    context.backgroundRun ||
-    isSubagentSessionKey(sessionKey)
-  ) {
+  if (!config || !sessionKey || !agentId) {
     return [];
   }
-  const by = { agentId, sessionKey };
   const make = <S extends TSchema>(
     name: keyof typeof schemas,
     label: string,
@@ -181,6 +180,46 @@ export function createSwitchboardTools(
       return execute(input);
     },
   });
+  async function readProof({ artifactPath, ...proof }: Static<typeof resultProofSchema>) {
+    if (proof.url) {
+      webLink(proof.url);
+    }
+    if (!artifactPath) {
+      return { proof };
+    }
+    const workspace = context.fsPolicy?.root ?? context.workspaceDir;
+    if (context.sandboxed || !workspace) {
+      throw new Error("Copy proof from a conversation with access to its local workspace.");
+    }
+    const file = await readSwitchboardProof(workspace, artifactPath);
+    context.assertInputCommitAllowed?.();
+    return { proof, file };
+  }
+  if (agentId !== tryResolveAmbientOwnerAgentId(config)) {
+    return [
+      make(
+        "result",
+        "Update your Switchboard result",
+        "After you returned your result, use this to correct it or add proof. It records the change on the card you work on and tells the orchestrator, so you do not also need to message it.",
+        schemas.result,
+        async ({ proof, ...input }) => {
+          const card = await store.execute("mutate", {
+            kind: "result",
+            sessionKey,
+            ...input,
+            ...(proof && (await readProof(proof))),
+          });
+          changed();
+          followUp(card);
+          return jsonResult({ card: { id: card.id, title: card.title } });
+        },
+      ),
+    ];
+  }
+  if (context.backgroundRun || isSubagentSessionKey(sessionKey)) {
+    return [];
+  }
+  const by = { agentId, sessionKey };
   async function checkLinks(keys: string[] | undefined) {
     if (!keys?.length) {
       return;
@@ -223,6 +262,9 @@ export function createSwitchboardTools(
       sessionKeys: card.sessionKeys,
       archivedAt: card.archivedAt,
       line: card.report?.line,
+      ...(card.followUp && card.followUp.heard < card.followUp.revision
+        ? { newWorkerResult: true }
+        : {}),
     };
   }
   const createWorker = gateway.createWorkerSession;
@@ -256,7 +298,7 @@ export function createSwitchboardTools(
               };
               let updated: SwitchboardCard;
               try {
-                updated = await store.execute("mutate", { kind: "assign", id, worker });
+                updated = await store.execute("mutate", { kind: "assign", id, worker, by });
               } catch (error) {
                 throw new Error(
                   `Could not link worker ${worker.sessionKey} to the card: ${formatErrorMessage(error)}`,
@@ -272,7 +314,7 @@ export function createSwitchboardTools(
     make(
       "list",
       "List Switchboard cards",
-      "List the orchestrator’s cards by their saved column.",
+      "List the orchestrator’s cards by their saved column. A card whose worker changed its result since you last heard about it has newWorkerResult.",
       schemas.list,
       async (input) => jsonResult({ cards: (await store.execute("list", input)).map(summary) }),
     ),
@@ -293,7 +335,7 @@ export function createSwitchboardTools(
         if (input.sourceUrl) {
           webLink(input.sourceUrl);
         }
-        return mutate({ kind: "create", fields: input });
+        return mutate({ kind: "create", fields: input, by });
       },
     ),
     make(
@@ -306,7 +348,7 @@ export function createSwitchboardTools(
         if (input.sourceUrl) {
           webLink(input.sourceUrl);
         }
-        return mutate({ kind: "update", id, fields: input });
+        return mutate({ kind: "update", id, fields: input, by });
       },
     ),
     make(
@@ -314,7 +356,7 @@ export function createSwitchboardTools(
       "Move Switchboard card",
       "Put this card in the chosen column immediately. Only the orchestrator places cards.",
       schemas.move,
-      async ({ id, column }) => mutate({ kind: "update", id, fields: { column } }),
+      async ({ id, column }) => mutate({ kind: "update", id, fields: { column }, by }),
     ),
     make(
       "report",
@@ -346,21 +388,7 @@ export function createSwitchboardTools(
       "Add Switchboard proof",
       "Record a check, a result, or a proof file on this card. Use switchboard_attachment_read to inspect a copied file.",
       schemas.proof,
-      async ({ id, artifactPath, ...proof }) => {
-        if (proof.url) {
-          webLink(proof.url);
-        }
-        if (!artifactPath) {
-          return mutate({ kind: "proof", id, proof });
-        }
-        const workspace = context.fsPolicy?.root ?? context.workspaceDir;
-        if (context.sandboxed || !workspace) {
-          throw new Error("Copy proof from a conversation with access to its local workspace.");
-        }
-        const file = await readSwitchboardProof(workspace, artifactPath);
-        context.assertInputCommitAllowed?.();
-        return mutate({ kind: "proof", id, proof, file });
-      },
+      async ({ id, ...proof }) => mutate({ kind: "proof", id, ...(await readProof(proof)) }),
     ),
     make(
       "attachment_read",

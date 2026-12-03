@@ -42,8 +42,9 @@ it("only the orchestrator gets card tools in a multi-agent fleet", () => {
       store,
       gateway,
       () => {},
+      () => {},
     ).map((tool) => tool.name);
-  expect(tools("worker", "agent:worker:a")).toEqual([]);
+  expect(tools("worker", "agent:worker:a")).toEqual(["switchboard_result"]);
   expect(tools("coordinate", "agent:coordinate:subagent:one")).toEqual([]);
   expect(tools("coordinate", "agent:coordinate:home", true)).toEqual([]);
   expect(tools("coordinate", "agent:coordinate:other")).toContain("switchboard_move");
@@ -109,6 +110,34 @@ it("supports direct placement with multiple sessions and keeps each outstanding 
     });
   } finally {
     reopened.close();
+  }
+});
+
+it("a linked worker's later result stays on a Done card and stays pending until the orchestrator chat hears it", () => {
+  const db = openSwitchboardDatabase(path.join(directory(), "switchboard.sqlite"));
+  const chat = { agentId: "main", sessionKey: "agent:main:main" };
+  try {
+    const { id } = db.mutate({ kind: "create", by: chat, fields: { title: "Fix login" } });
+    db.mutate({
+      kind: "report",
+      id,
+      by: chat,
+      fields: { column: "Done", sessionKeys: [chat.sessionKey, "agent:worker:a"] },
+    });
+    const result = { kind: "result" as const, sessionKey: "agent:worker:a", note: "Wrong port." };
+    expect(() => db.mutate({ ...result, sessionKey: "agent:worker:b" })).toThrow("not linked");
+    db.mutate(result);
+    db.mutate(result);
+    const card = db.mutate({ ...result, note: "Proof", proof: { status: "passed" } });
+    expect(card).toMatchObject({
+      column: "Done",
+      linkedBy: { "agent:worker:a": chat },
+      followUp: { revision: 2, heard: 0, to: chat },
+      proof: [{ status: "passed" }],
+    });
+    expect(db.mutate({ kind: "heard", id, revision: 2 }).followUp?.heard).toBe(2);
+  } finally {
+    db.close();
   }
 });
 

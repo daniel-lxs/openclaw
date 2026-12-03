@@ -6,7 +6,7 @@ import {
   type OpenClawPluginGatewayEvents,
 } from "openclaw/plugin-sdk/plugin-entry";
 import { resolveMainSessionKeyFromConfig } from "openclaw/plugin-sdk/system-event-runtime";
-import type { SwitchboardCardList } from "./src/contract.js";
+import type { SwitchboardCard, SwitchboardCardList } from "./src/contract.js";
 import { createSwitchboardStore } from "./src/store.js";
 import { createSwitchboardTools, SWITCHBOARD_TOOLS } from "./src/tools.js";
 
@@ -20,10 +20,49 @@ export default definePluginEntry({
     }
     const store = createSwitchboardStore(api.runtimeSource);
     let events: OpenClawPluginGatewayEvents | undefined;
+    const sending = new Set<string>();
+    async function followUp(card: SwitchboardCard) {
+      const pending = card.followUp;
+      const contextKey = `switchboard:result:${card.id}:${pending?.revision}`;
+      if (!pending || pending.heard >= pending.revision || sending.has(contextKey)) {
+        return;
+      }
+      sending.add(contextKey);
+      try {
+        const { agentId, sessionKey } = pending.to;
+        const expectedTarget = await api.runtime.system.captureSessionEventTarget(
+          agentId,
+          sessionKey,
+        );
+        const receipt = api.runtime.system.enqueueSessionEvent(
+          `The worker on the Switchboard card “${card.title}” changed its result after reporting it. Read the card for its newest note and proof, and tell the person only if this changes what you told them.`,
+          { agentId, sessionKey, contextKey, expectedTarget },
+        );
+        const accepted = await receipt.accepted;
+        if (!accepted.ok) {
+          throw new Error(accepted.error);
+        }
+        const outcome = await receipt.settled;
+        if (outcome.status !== "completed" || !outcome.executionStarted) {
+          throw new Error(outcome.error ?? outcome.status);
+        }
+        await store.execute("mutate", { kind: "heard", id: card.id, revision: pending.revision });
+      } catch (error) {
+        api.logger.warn(
+          `Switchboard could not tell the orchestrator about card ${card.id}: ${formatErrorMessage(error)}`,
+        );
+      } finally {
+        sending.delete(contextKey);
+      }
+    }
     api.registerService({
       id: "switchboard-events",
       start(ctx) {
         events = ctx.gatewayEvents;
+        void store.execute("list", {}).then(
+          (cards) => cards.forEach((card) => void followUp(card)),
+          (error: unknown) => api.logger.warn(formatErrorMessage(error)),
+        );
       },
       stop() {
         events = undefined;
@@ -127,8 +166,12 @@ export default definePluginEntry({
     );
     api.registerTool(
       (context) =>
-        createSwitchboardTools(context, store, api.runtime.gateway, () =>
-          events?.emit("changed", {}, { scope: "operator.read" }),
+        createSwitchboardTools(
+          context,
+          store,
+          api.runtime.gateway,
+          () => events?.emit("changed", {}, { scope: "operator.read" }),
+          (card) => void followUp(card),
         ),
       { names: SWITCHBOARD_TOOLS, optional: true },
     );

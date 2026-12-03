@@ -15,7 +15,7 @@ import {
   runSqliteImmediateTransactionSync,
 } from "openclaw/plugin-sdk/sqlite-worker-runtime";
 import type { SwitchboardAttachment, SwitchboardCard } from "./contract.js";
-import type { CardMutation, SwitchboardOperations } from "./operations.js";
+import type { CardMutation, ProofInput, SwitchboardOperations } from "./operations.js";
 import { editReport } from "./report.js";
 
 const schemaReady: SqliteDatabaseAdmissionKey<true> = {
@@ -97,6 +97,48 @@ export function openSwitchboardDatabase(databasePath: string) {
     );
   }
 
+  function addProof(card: SwitchboardCard, { proof, file }: ProofInput, now: number) {
+    (card.proof ??= []).push({ id: randomUUID(), createdAt: now, ...proof });
+    if (file) {
+      const attachment: SwitchboardAttachment = {
+        id: randomUUID(),
+        cardId: card.id,
+        createdAt: now,
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        byteSize: file.bytes.byteLength,
+        note: [proof.label, file.copyNote].filter(Boolean).join(" ") || undefined,
+      };
+      storeBytes(attachment, file.bytes);
+      (card.attachments ??= []).push(attachment);
+    }
+  }
+
+  function linkedCard(sessionKey: string) {
+    const linked = list({}).filter((card) => card.linkedBy?.[sessionKey]);
+    if (linked.length !== 1) {
+      throw new Error(
+        linked.length
+          ? `This conversation works on several cards. Give the card ID: ${linked.map((card) => `${card.id} (${card.title})`).join(", ")}.`
+          : "This conversation is not linked to a Switchboard card.",
+      );
+    }
+    return linked[0]!;
+  }
+
+  function list({ includeArchived, column }: SwitchboardOperations["list"]["input"]) {
+    const rows = executeSqliteQuerySync(db, cards.select("document")).rows;
+    // Keep archived records for restore; placement and links are persisted card data.
+    return rows
+      .map((row) => JSON.parse(row.document) as SwitchboardCard)
+      .filter(
+        (card) => (includeArchived || !card.archivedAt) && (!column || column === card.column),
+      )
+      .toSorted(
+        (a, b) => a.position - b.position || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      );
+  }
+
   function mutate(input: CardMutation): SwitchboardCard {
     return runSqliteImmediateTransactionSync(db, () => {
       const now = Date.now();
@@ -121,7 +163,8 @@ export function openSwitchboardDatabase(databasePath: string) {
         );
         return card;
       }
-      const card = read(input.id);
+      const card =
+        input.kind === "result" && !input.id ? linkedCard(input.sessionKey) : read(input.id ?? "");
       const oldColumn = card.column;
       switch (input.kind) {
         case "update":
@@ -173,25 +216,46 @@ export function openSwitchboardDatabase(databasePath: string) {
         case "comment":
           (card.comments ??= []).push({ id: randomUUID(), createdAt: now, body: input.body });
           break;
-        case "proof": {
-          (card.proof ??= []).push({ id: randomUUID(), createdAt: now, ...input.proof });
-          if (input.file) {
-            const attachment: SwitchboardAttachment = {
-              id: randomUUID(),
-              cardId: card.id,
-              createdAt: now,
-              fileName: input.file.fileName,
-              mimeType: input.file.mimeType,
-              byteSize: input.file.bytes.byteLength,
-              note: [input.proof.label, input.file.copyNote].filter(Boolean).join(" ") || undefined,
-            };
-            storeBytes(attachment, input.file.bytes);
-            (card.attachments ??= []).push(attachment);
+        case "proof":
+          addProof(card, input, now);
+          break;
+        case "result": {
+          const to = card.linkedBy?.[input.sessionKey];
+          if (!to) {
+            throw new Error("Only a worker linked to this card can add to its result.");
           }
+          if (!input.proof && card.comments?.at(-1)?.body === input.note) {
+            return card;
+          }
+          (card.comments ??= []).push({ id: randomUUID(), createdAt: now, body: input.note });
+          if (input.proof) {
+            addProof(card, { proof: input.proof, file: input.file }, now);
+          }
+          card.followUp = {
+            revision: (card.followUp?.revision ?? 0) + 1,
+            heard: card.followUp?.heard ?? 0,
+            to,
+          };
           break;
         }
+        case "heard":
+          if (card.followUp) {
+            card.followUp.heard = Math.max(
+              card.followUp.heard,
+              Math.min(input.revision, card.followUp.revision),
+            );
+          }
+          break;
       }
       card.sessionKeys = [...new Set(card.sessionKeys)];
+      const by = "by" in input ? input.by : undefined;
+      const linkedBy = Object.fromEntries(
+        card.sessionKeys.flatMap((key) => {
+          const to = card.linkedBy?.[key] ?? (key !== by?.sessionKey ? by : undefined);
+          return to ? [[key, to]] : [];
+        }),
+      );
+      card.linkedBy = Object.keys(linkedBy).length ? linkedBy : undefined;
       if (card.column !== oldColumn) {
         (card.events ??= []).push({
           id: randomUUID(),
@@ -219,19 +283,7 @@ export function openSwitchboardDatabase(databasePath: string) {
     storeBytes,
     read,
     mutate,
-    list({ includeArchived, column }: SwitchboardOperations["list"]["input"]) {
-      const rows = executeSqliteQuerySync(db, cards.select("document")).rows;
-      // Keep archived records for restore; placement and links are persisted card data.
-      return rows
-        .map((row) => JSON.parse(row.document) as SwitchboardCard)
-        .filter(
-          (card) => (includeArchived || !card.archivedAt) && (!column || column === card.column),
-        )
-        .toSorted(
-          (a, b) =>
-            a.position - b.position || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-        );
-    },
+    list,
     delete(id: string) {
       const result = executeSqliteQuerySync(
         db,

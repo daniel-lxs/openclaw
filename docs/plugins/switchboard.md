@@ -43,4 +43,8 @@ Tell the orchestrator to send new answers, failures, and decisions from its work
 
 Use `switchboard_assign` with a card ID and agent ID to create an idle worker with that agent’s configured tools. Send the brief to the returned `worker.sessionKey`. For a writing worker in Git, the receipt includes the separate checkout path, branch, and selected base commit. Repeating an assignment on the same card returns its saved worker. Supply a distinct label to assign the same agent a second time.
 
+### Hear about later worker results
+
+When the orchestrator links a worker's session to a card, Switchboard remembers which orchestrator chat linked it. The worker can then correct its result or add proof with `switchboard_result`, even after the card is in **Done**. The change goes on the card as a note and proof, the card stays where it is, and the orchestrator chat that linked the worker is woken with a short notice naming the card. The notice waits on the card until that chat has run a turn with it, so a Gateway restart or a reset of the chat does not lose it. Add `switchboard_result` to the worker agent's tool allowlist.
+
 Switchboard keeps its cards, worker links, and attachments in its own Gateway database. A session update, a finished assignment, or a merged pull request leaves a Switchboard card where the orchestrator placed it.

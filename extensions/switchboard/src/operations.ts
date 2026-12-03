@@ -26,19 +26,20 @@ export type ReportEdit = {
   sessionKeys?: string[];
 };
 export type CardMutation =
-  | { kind: "create"; fields: CardEdit & { title: string } }
-  | { kind: "update"; id: string; fields: CardEdit }
+  | { kind: "create"; fields: CardEdit & { title: string }; by?: SwitchboardConversation }
+  | { kind: "update"; id: string; fields: CardEdit; by?: SwitchboardConversation }
   | { kind: "report"; id: string; fields: ReportEdit; by: SwitchboardConversation }
-  | { kind: "assign"; id: string; worker: SwitchboardWorker }
+  | { kind: "assign"; id: string; worker: SwitchboardWorker; by?: SwitchboardConversation }
+  | { kind: "heard"; id: string; revision: number }
   | { kind: "answer"; id: string; answers: { id: string; answer: string }[] }
   | { kind: "archive"; id: string; archived: boolean }
   | { kind: "comment"; id: string; body: string }
-  | {
-      kind: "proof";
-      id: string;
-      proof: Omit<SwitchboardProof, "id" | "createdAt">;
-      file?: { fileName: string; mimeType: string; bytes: Uint8Array; copyNote?: string };
-    };
+  | ({ kind: "proof"; id: string } & ProofInput)
+  | ({ kind: "result"; id?: string; sessionKey: string; note: string } & Partial<ProofInput>);
+export type ProofInput = {
+  proof: Omit<SwitchboardProof, "id" | "createdAt">;
+  file?: { fileName: string; mimeType: string; bytes: Uint8Array; copyNote?: string };
+};
 export type SwitchboardOperations = {
   list: {
     input: { includeArchived?: boolean; column?: SwitchboardColumn };
