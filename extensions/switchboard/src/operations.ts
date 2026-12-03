@@ -6,6 +6,7 @@ import type {
   SwitchboardConversation,
   SwitchboardProof,
   SwitchboardReport,
+  SwitchboardWorker,
 } from "./contract.js";
 
 export type CardEdit = Partial<
@@ -28,6 +29,7 @@ export type CardMutation =
   | { kind: "create"; fields: CardEdit & { title: string } }
   | { kind: "update"; id: string; fields: CardEdit }
   | { kind: "report"; id: string; fields: ReportEdit; by: SwitchboardConversation }
+  | { kind: "assign"; id: string; worker: SwitchboardWorker }
   | { kind: "archive"; id: string; archived: boolean }
   | { kind: "comment"; id: string; body: string }
   | {

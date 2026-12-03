@@ -107,6 +107,7 @@ type GatewayToolCallerIdentity = {
     | "inheritedToolAllowlist"
     | "inheritedToolDenylist"
   >;
+  workerCreationTool?: { pluginId: string; name: string };
   workerAssignmentCaller?: "operator" | "event" | "restricted";
   /** Exact Gateway-owned worker claim; never sourced from model or RPC arguments. */
   workerTurnClaim?: WorkerSessionTurnClaim;
@@ -572,6 +573,7 @@ export async function withGatewayToolCallerIdentity<T>(
       receiptAdmissions: receiptAdmissions.length ? receiptAdmissions : undefined,
       assertToolAllowed,
       workerSpawnContext: identity.workerSpawnContext ?? inheritedOwner?.workerSpawnContext,
+      workerCreationTool: inheritedValue("workerCreationTool"),
       workerAssignmentCaller:
         inheritedOwner?.workerAssignmentCaller === "restricted" ||
         identity.workerAssignmentCaller === "restricted"

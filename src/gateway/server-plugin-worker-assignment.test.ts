@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, it, vi } from "vitest";
+import { createOpenAiResponsesModelConfig } from "../../test/helpers/openai-responses-model-fixture.js";
 import { createOperationalRunInstanceRef } from "../agents/admitted-run-context.js";
 import { withGatewayToolCallerIdentity } from "../agents/tools/gateway-caller-context.js";
 import { git, initializeGitFixture } from "../agents/worktrees/git-fixture.test-support.js";
@@ -20,6 +21,7 @@ import {
   invalidateGatewayDeviceRevocation,
 } from "./device-revocation.js";
 import { prepareGatewayOperatorRunAuthority } from "./operator-run-authority.js";
+import type { GatewayRequestHandlerOptions } from "./server-methods/types.js";
 import {
   createContext,
   createOperatorClient,
@@ -28,7 +30,7 @@ import { createWorkboardWorkerAssignment } from "./server-plugin-worker-assignme
 
 it.each(["operator.admin", "operator.write"])(
   "a %s issuer keeps scoped stop and replacement on a later coordinator turn",
-  exerciseIssuer,
+  (scope) => exerciseIssuer(scope),
 );
 
 it("branches a standard operator's managed project at the coordinator checkout commit", () =>
@@ -137,7 +139,10 @@ it("can dispatch from a plain configured workspace project to the worker's Git c
     expect(checkout?.cwd).toBe(repo);
   }));
 
-function exerciseIssuer(scopeName: string) {
+it("isolates identical retry keys across plugin owners and reuses them across turns", () =>
+  exerciseIssuer("operator.admin", true));
+
+function exerciseIssuer(scopeName: string, checkPluginRetries = false) {
   return withOpenClawTestState(
     { scenario: "minimal", prepareProfileCatalog: true },
     async (state) => {
@@ -172,13 +177,20 @@ function exerciseIssuer(scopeName: string) {
       let revokeAtStop = false;
       let independentProcess = false;
       let omitWorktree = false;
+      const modelConfig = createOpenAiResponsesModelConfig({
+        baseUrl: "http://127.0.0.1:1",
+        providerId: "test-provider",
+        modelId: "scope-model",
+        reasoning: false,
+        toolProfile: "full",
+      });
       const context = createContext(
         [
           [
             "sessions.create",
             "dynamic",
             "sessions",
-            async ({ params, respond, client: creatingClient }) => {
+            async ({ params, respond, client: creatingClient }: GatewayRequestHandlerOptions) => {
               const next = created.mock.calls.length === 0 ? worker : successor;
               created(params);
               creatingClient?.internal?.agentToolCaller?.assertCurrent?.();
@@ -209,7 +221,7 @@ function exerciseIssuer(scopeName: string) {
             "sessions.processes.list",
             "operator.sessions.read",
             "sessions",
-            ({ params, respond }) => {
+            ({ params, respond }: GatewayRequestHandlerOptions) => {
               respond(true, {
                 sessionId: params.key === worker.key ? worker.sessionId : successor.sessionId,
                 truncated: false,
@@ -221,7 +233,7 @@ function exerciseIssuer(scopeName: string) {
             "sessions.abort",
             "operator.write",
             "sessions",
-            ({ params, sessionMutationCommitGuard, respond }) => {
+            ({ params, sessionMutationCommitGuard, respond }: GatewayRequestHandlerOptions) => {
               if (revokeAtStop) {
                 invalidateGatewayDeviceRevocation(context, deviceId, "operator");
               }
@@ -231,7 +243,15 @@ function exerciseIssuer(scopeName: string) {
             },
           ],
         ],
-        () => ({ agents: { defaults: { workspace } } }),
+        () => ({
+          ...(checkPluginRetries ? modelConfig : {}),
+          agents: {
+            defaults: {
+              ...(checkPluginRetries ? modelConfig.agents?.defaults : undefined),
+              workspace,
+            },
+          },
+        }),
       );
       const resolveGatewayContext = () => context;
       context.resolveGatewayContext = resolveGatewayContext;
@@ -284,7 +304,9 @@ function exerciseIssuer(scopeName: string) {
         operator: boolean,
         task: () => Promise<T>,
         ownedWake = true,
+        pluginId = "workboard",
       ) => {
+        const toolName = pluginId === "workboard" ? "workboard_assign" : "allocate";
         const runId = "assignment-run-" + ++count;
         const instance = createOperationalRunInstanceRef(runId);
         if (!operator && ownedWake) {
@@ -302,6 +324,7 @@ function exerciseIssuer(scopeName: string) {
           return await withPluginRuntimeGatewayRequestScope(
             {
               ...scope,
+              pluginId,
               ...(operator ? { client, hasCurrentClientAuthority: device.isCurrent } : {}),
             },
             () =>
@@ -311,9 +334,10 @@ function exerciseIssuer(scopeName: string) {
                   sessionKey,
                   operationalRunInstance: instance,
                   ...(operator ? { operatorAuthority: issued.authority } : {}),
+                  workerCreationTool: { pluginId, name: toolName },
                   workerAssignmentCaller: operator ? "operator" : "event",
                   receiptAuthority: () => true,
-                  sessionEventToolsAllow: ["workboard_assign", "sessions_create"],
+                  sessionEventToolsAllow: [toolName, "sessions_create"],
                   assertToolAllowed: () => {},
                 },
                 task,
@@ -324,6 +348,29 @@ function exerciseIssuer(scopeName: string) {
         }
       };
       try {
+        if (checkPluginRetries) {
+          for (const pluginId of ["first", "first", "second"]) {
+            const grant = await turn(
+              ownKey,
+              true,
+              () =>
+                createWorkboardWorkerAssignment({
+                  agentId: "main",
+                  toolCallId: "same-operation",
+                }),
+              true,
+              pluginId,
+            );
+            grant.release();
+          }
+          const [first, replay, second] = created.mock.calls.map(
+            ([params]) => params.idempotencyKey,
+          );
+          expect(first).toEqual(expect.any(String));
+          expect(replay).toBe(first);
+          expect(second).not.toBe(first);
+          return;
+        }
         const held = await turn(ownKey, true, () =>
           createWorkboardWorkerAssignment({
             agentId: "main",

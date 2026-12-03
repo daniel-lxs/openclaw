@@ -1,5 +1,6 @@
 import type { PluginRecord } from "./registry-types.js";
 import type { PluginRuntime } from "./runtime/types.js";
+import { workerCreationTools } from "./tool-contracts.js";
 
 /** One namespace projection belongs to its runtime source, not the invocation reading it. */
 function createRuntimeFacade<T extends { [K in keyof T]: (...args: never[]) => unknown }>(
@@ -111,7 +112,9 @@ export function createPluginRuntimeGatewayFacade(
 ): PluginRuntime["gateway"] {
   const withIdentity = gateway.withUserProfileIdentity;
   const resolveGitHubAccount = gateway.resolveGitHubAccount;
-  const createAssignment = gateway.createWorkerAssignment;
+  const createAssignment = workerCreationTools(record).length
+    ? gateway.createWorkerAssignment
+    : undefined;
   return {
     isAvailable: () => runWithPluginScope(() => gateway.isAvailable(), false),
     request: async (method, params, options) => {
@@ -125,10 +128,19 @@ export function createPluginRuntimeGatewayFacade(
     readSessionFacts: (params) => runWithCurrentPluginScope(() => gateway.readSessionFacts(params)),
     appendAgentMessage: (params) =>
       runWithCurrentPluginScope(() => gateway.appendAgentMessage(params)),
+    createWorkerSession: createAssignment
+      ? (params) =>
+          invokeSelectedRuntime(async () => {
+            const assignment = await createAssignment(params);
+            try {
+              return assignment.worker;
+            } finally {
+              assignment.release();
+            }
+          })
+      : undefined,
     createWorkerAssignment:
-      record.id === "workboard" &&
-      (record.origin === "bundled" || record.trustedOfficialInstall) &&
-      createAssignment
+      record.id === "workboard" && createAssignment
         ? (params) => invokeSelectedRuntime(() => createAssignment(params))
         : undefined,
     withSessionFacts: (select, run) =>

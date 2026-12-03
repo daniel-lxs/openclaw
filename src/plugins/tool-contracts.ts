@@ -1,4 +1,17 @@
 import type { PluginManifestContracts } from "./manifest.js";
+import type { PluginRecord } from "./registry-types.js";
+
+/** Only trusted installs receive worker creation. Workboard predates the declaration. */
+export function workerCreationTools(
+  plugin?: Pick<PluginRecord, "id" | "origin" | "trustedOfficialInstall" | "contracts">,
+): readonly string[] {
+  if (!plugin || (plugin.origin !== "bundled" && !plugin.trustedOfficialInstall)) {
+    return [];
+  }
+  return (
+    plugin.contracts?.workerCreationTools ?? (plugin.id === "workboard" ? ["workboard_assign"] : [])
+  );
+}
 
 export function normalizePluginToolContractNames(
   contracts: Pick<PluginManifestContracts, "tools"> | undefined,

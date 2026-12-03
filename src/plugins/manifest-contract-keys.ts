@@ -34,6 +34,8 @@ export const PLUGIN_MANIFEST_CONTRACT_KEYS = [
   "sessionScheduledTurns",
   /** Plugin-local native subagent profile ids, reviewed before runtime registration. */
   "subagentProfiles",
+  /** Plugin tool names that create independent worker sessions through the Gateway. */
+  "workerCreationTools",
   /** Required repository policy supplied by this plugin. */
   "repositoryIntegrations",
   /** `["read"]` requests raw conversation reads; approving the plugin's capabilities grants it. */

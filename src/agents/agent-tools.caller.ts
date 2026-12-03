@@ -23,7 +23,7 @@ import {
   wrapToolWithGatewayCallerIdentity,
 } from "./tools/gateway-caller-context.js";
 
-/** Only the actual Workboard tool receives the independent-assignment capability. */
+/** Preserve requester restrictions when delegating worker creation to a plugin tool. */
 function assignmentCaller(
   options: InternalCodingToolsOptions | undefined,
   policy: ResolvedConversationCapabilityProfile["policy"],
@@ -144,12 +144,12 @@ export function createCodingToolsGatewayCaller(params: {
         }
       : undefined;
   return (tool: Parameters<typeof wrapToolWithGatewayCallerIdentity>[0]) => {
+    const meta = getPluginToolMeta(tool);
     const caller =
-      identity &&
-      tool.name === "workboard_assign" &&
-      getPluginToolMeta(tool)?.pluginId === "workboard"
+      identity && meta?.createsWorker
         ? {
             ...identity,
+            workerCreationTool: { pluginId: meta.pluginId, name: tool.name },
             workerAssignmentCaller: assignmentCaller(options, capabilityProfile.policy),
             workerSpawnContext: {
               senderIsOwner:

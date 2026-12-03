@@ -138,6 +138,23 @@ export function openSwitchboardDatabase(databasePath: string) {
           card.report = editReport(card.report, input.fields, input.by, now);
           break;
         }
+        case "assign": {
+          if (card.archivedAt) {
+            throw new Error("Restore the card before assigning a worker.");
+          }
+          const { worker } = input;
+          const existing = card.workers?.find(
+            (item) => item.agentId === worker.agentId && item.label === worker.label,
+          );
+          if (existing && existing.sessionId !== worker.sessionId) {
+            throw new Error("This assignment already has a different worker.");
+          }
+          if (!existing) {
+            (card.workers ??= []).push(worker);
+          }
+          card.sessionKeys.push(worker.sessionKey);
+          break;
+        }
         case "archive":
           if (input.archived) {
             card.archivedAt = card.archivedAt ?? now;

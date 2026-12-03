@@ -38,6 +38,7 @@ import {
   type PluginRuntimeLoadContext,
 } from "./runtime/load-context.js";
 import { resolvePluginRuntimeLoadContext } from "./runtime/load-context.resolve.js";
+import { workerCreationTools } from "./tool-contracts.js";
 import { createPluginToolFactoryContext } from "./tool-factory-context.js";
 import {
   bindPluginToolCallbacks,
@@ -502,6 +503,9 @@ function* resolvePluginToolsFromRegistry(
     }
     owners.delete(pluginId);
     const { registry, tools: registrations } = owner;
+    const workerTools = workerCreationTools(
+      preparePluginToolRegistry(registry, snapshot).findOwner(pluginId),
+    );
     let trustedLocalMediaNames: Set<string> | undefined;
     const reportError = (entry: PluginToolRegistration, message: string) => {
       context.logger.error(message);
@@ -726,6 +730,7 @@ function* resolvePluginToolsFromRegistry(
           workspaceAccess: entry.workspaceAccess ?? true,
           replaySafe: metadata?.replaySafe === true,
           sideEffecting: metadata?.sideEffecting === true,
+          createsWorker: workerTools.includes(name),
           trustedLocalMedia:
             manifestPlugin?.origin === "bundled" &&
             (trustedLocalMediaNames ??= new Set(manifestPlugin.contracts?.tools)).has(name),

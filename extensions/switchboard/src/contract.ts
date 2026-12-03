@@ -80,7 +80,16 @@ export type SwitchboardLink = {
   title?: string;
   url?: string;
 };
+export type SwitchboardWorker = {
+  agentId: string;
+  label?: string;
+  sessionKey: string;
+  sessionId: string;
+  worktree?: { id: string; branch: string; path: string; baseCommit?: string };
+};
+
 export type SwitchboardCard = {
+  workers?: SwitchboardWorker[];
   id: string;
   title: string;
   notes?: string;

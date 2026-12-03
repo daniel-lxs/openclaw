@@ -225,6 +225,13 @@ type AssignmentWorker = Readonly<{
   worktree?: { id: string; branch: string; path: string; baseCommit?: string };
 }>;
 
+type WorkerAssignmentParams = {
+  agentId: string;
+  label?: string;
+  permissionMode?: "read-only";
+  toolCallId: string;
+};
+
 /** In-process custody of the independent sessions created for one Workboard assignment. */
 export type RuntimeWorkerAssignment = {
   readonly worker: AssignmentWorker;
@@ -265,13 +272,10 @@ export type PluginRuntime = PluginRuntimeCore & {
      * caller may write, without a model run. The caller is named as the Inbox sender.
      */
     appendAgentMessage: (params: RuntimeAgentMessage) => Promise<RuntimeAgentMessageResult>;
+    /** Create an idle independent session from a trusted tool declared in contracts.workerCreationTools. */
+    createWorkerSession?: (params: WorkerAssignmentParams) => Promise<AssignmentWorker>;
     /** Workboard only. Enroll an idle worker under its creating coordinator and live operator. */
-    createWorkerAssignment?: (params: {
-      agentId: string;
-      label?: string;
-      permissionMode?: "read-only";
-      toolCallId: string;
-    }) => Promise<RuntimeWorkerAssignment>;
+    createWorkerAssignment?: (params: WorkerAssignmentParams) => Promise<RuntimeWorkerAssignment>;
     /** Keyed fact invalidations; callers own unsubscribe. Broad store changes are excluded. */
     subscribeSessionChanges: (
       listener: (event: { agentId: string; sessionKey: string; factsInvalidated?: string }) => void,

@@ -1,5 +1,6 @@
 import { tryResolveAmbientOwnerAgentId } from "openclaw/plugin-sdk/agent-scope-runtime";
 import { jsonResult } from "openclaw/plugin-sdk/core";
+import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import type {
   AnyAgentTool,
   OpenClawPluginApi,
@@ -85,6 +86,11 @@ const proofSchema = obj({
   ),
 });
 const schemas = {
+  assign: obj({
+    id: cardIdField,
+    agentId: text("Worker agent ID."),
+    label: Type.Optional(text("A distinct name for another assignment to this agent.")),
+  }),
   list: obj({ column: Type.Optional(columnField), includeArchived: Type.Optional(Type.Boolean()) }),
   read: obj({ id: cardIdField }),
   create: obj({ title: text(), ...fields }),
@@ -111,7 +117,10 @@ function webLink(url: string) {
 export function createSwitchboardTools(
   context: OpenClawPluginToolContext,
   store: SwitchboardStore,
-  gateway: Pick<OpenClawPluginApi["runtime"]["gateway"], "withSessionFacts">,
+  gateway: Pick<
+    OpenClawPluginApi["runtime"]["gateway"],
+    "withSessionFacts" | "createWorkerSession"
+  >,
   changed: () => void,
 ): AnyAgentTool[] {
   const config = context.runtimeConfig ?? context.config;
@@ -190,7 +199,50 @@ export function createSwitchboardTools(
       line: card.report?.line,
     };
   }
+  const createWorker = gateway.createWorkerSession;
   return [
+    ...(createWorker
+      ? [
+          make(
+            "assign",
+            "Assign a Switchboard worker",
+            "Create or recover an idle worker with the agent’s configured tools. Send the brief to worker.sessionKey.",
+            schemas.assign,
+            async ({ id, agentId, label }) => {
+              const card = await store.execute("read", { id });
+              if (card.archivedAt) {
+                throw new Error("Restore the card before assigning a worker.");
+              }
+              const saved = card.workers?.find(
+                (item) => item.agentId === agentId && item.label === label,
+              );
+              if (saved && card.sessionKeys.includes(saved.sessionKey)) {
+                return jsonResult({ status: "assigned", worker: saved, card });
+              }
+              const worker = saved ?? {
+                ...(await createWorker({
+                  agentId,
+                  label,
+                  toolCallId: JSON.stringify([id, agentId, label]),
+                })),
+                agentId,
+                label,
+              };
+              let updated: SwitchboardCard;
+              try {
+                updated = await store.execute("mutate", { kind: "assign", id, worker });
+              } catch (error) {
+                throw new Error(
+                  `Could not link worker ${worker.sessionKey} to the card: ${formatErrorMessage(error)}`,
+                  { cause: error },
+                );
+              }
+              changed();
+              return jsonResult({ status: saved ? "assigned" : "idle", worker, card: updated });
+            },
+          ),
+        ]
+      : []),
     make(
       "list",
       "List Switchboard cards",

@@ -92,12 +92,13 @@ function assertIndependentSession(key: string, entry: SessionEntry | undefined, 
   }
 }
 
-function currentCoordinator() {
+function currentCoordinator(pluginId: string) {
   const caller = getGatewayToolCallerIdentity();
   const assertCurrent = caller?.receiptAuthority;
   const instance = caller?.operationalRunInstance;
   if (
     !caller?.assertToolAllowed ||
+    caller.workerCreationTool?.pluginId !== pluginId ||
     !instance ||
     !assertCurrent ||
     !caller.workerAssignmentCaller ||
@@ -108,7 +109,7 @@ function currentCoordinator() {
     );
   }
   assertCurrent();
-  caller.assertToolAllowed("workboard_assign");
+  caller.assertToolAllowed(caller.workerCreationTool.name);
   const run = getAgentRunContext(instance.runId);
   if (!run?.sessionId || run.sessionKey !== caller.sessionKey || run.agentId !== caller.agentId) {
     throw new Error("The coordinator run has no current session identity.");
@@ -188,12 +189,13 @@ export async function createWorkboardWorkerAssignment({
   const gateway = getInProcessGatewayToolContext();
   if (
     !gateway ||
-    scope?.pluginId !== "workboard" ||
+    !scope?.pluginId ||
     (scope.pluginOrigin !== "bundled" && !scope.pluginTrustedOfficialInstall)
   ) {
-    throw new Error("Worker assignment custody requires the trusted Workboard Gateway runtime.");
+    throw new Error("Worker creation requires a trusted plugin runtime.");
   }
-  const initial = currentCoordinator();
+  const pluginId = scope.pluginId;
+  const initial = currentCoordinator(pluginId);
   initial.caller.assertToolAllowed?.("sessions_create");
   if (!initial.caller.sessionEventToolsAllow?.includes("sessions_create")) {
     throw new Error("Independent session creation is unavailable in this coordinator turn.");
@@ -331,7 +333,8 @@ export async function createWorkboardWorkerAssignment({
         permissionMode: settings.permissionMode,
         // The native scope owner reserves explicit tool overrides for admins.
         ...(settings.toolOverrides !== undefined ? { toolOverrides: settings.toolOverrides } : {}),
-        idempotencyKey: "workboard-assignment:" + createHash("sha256").update(callId).digest("hex"),
+        idempotencyKey:
+          pluginId + "-assignment:" + createHash("sha256").update(callId).digest("hex"),
       };
       const access = authorizeOperatorScopesForMethod("sessions.create", authority.scopes, request);
       if (!access.allowed) {
@@ -438,7 +441,10 @@ export async function createWorkboardWorkerAssignment({
     ]);
     // Fresh destination settings start at the agent defaults. Retain only requester ceilings.
     const first = await prepareCreate(
-      JSON.stringify([initial.instance.instanceId, toolCallId]),
+      JSON.stringify([
+        pluginId === "workboard" ? initial.instance.instanceId : coordinatorId,
+        toolCallId,
+      ]),
       { label, ...narrowSessionEventSettings(coordinator.entry, { permissionMode }) },
       initialGuard,
     );
@@ -451,7 +457,7 @@ export async function createWorkboardWorkerAssignment({
         ...(worker.worktree ? { worktree: worker.worktree } : {}),
       });
     const control = async (replace: boolean) => {
-      const user = currentCoordinator();
+      const user = currentCoordinator(pluginId);
       const requester = resolveGatewayToolOperatorSelection({ requireRequesterOrigin: true });
       const isEvent = user.caller.workerAssignmentCaller === "event";
       const wake = isEvent ? readWorkboardEventAuthority(user.instance) : undefined;

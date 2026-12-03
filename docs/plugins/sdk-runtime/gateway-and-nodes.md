@@ -326,6 +326,13 @@ applicable policy also requires fresh publication admission.
     Omitting it preserves the existing request behavior. Cancellation does not undo effects
     that already committed.
 
+    A bundled or trusted official plugin can list its own assignment tools in
+    `contracts.workerCreationTools` and `contracts.tools`. During an operator turn
+    admitted for `sessions_create`, those tools can call
+    `api.runtime.gateway.createWorkerSession({ agentId, toolCallId })`.
+    Use a stable operation ID for retries. The receipt contains the idle
+    worker’s session key, ID, and optional checkout.
+
     `await api.runtime.gateway.openPluginPanel({ panelId, sessionKey, agentId })`
     opens this plugin's registered native session panel in the requesting
     Control UI. Unlike arbitrary `request`, this narrow capability is also

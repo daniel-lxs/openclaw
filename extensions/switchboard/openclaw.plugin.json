@@ -24,7 +24,9 @@
     }
   ],
   "contracts": {
+    "workerCreationTools": ["switchboard_assign"],
     "tools": [
+      "switchboard_assign",
       "switchboard_create",
       "switchboard_read",
       "switchboard_list",
@@ -39,6 +41,10 @@
     ]
   },
   "toolMetadata": {
+    "switchboard_assign": {
+      "optional": true,
+      "sideEffecting": true
+    },
     "switchboard_create": {
       "optional": true
     },

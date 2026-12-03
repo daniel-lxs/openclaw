@@ -37,4 +37,6 @@ A card update appears on Switchboard. To also deliver an important result in the
 
 Tell the orchestrator to send new answers, failures, and decisions from its workers with `message(action="send", message=...)` and omit the target. A successful send receipt confirms delivery to the chat. The person can return to the same chat to read the update. Repeated notifications can stay silent.
 
-Switchboard keeps its cards and attachment contents in its own Gateway database. [Workboard](/plugins/workboard) manages worker assignments, claims, and dispatch separately. A session update, a finished assignment, or a merged pull request leaves a Switchboard card where the orchestrator placed it.
+Use `switchboard_assign` with a card ID and agent ID to create an idle worker with that agent’s configured tools. Send the brief to the returned `worker.sessionKey`. For a writing worker in Git, the receipt includes the separate checkout path, branch, and selected base commit. Repeating an assignment on the same card returns its saved worker. Supply a distinct label to assign the same agent a second time.
+
+Switchboard keeps its cards, worker links, and attachments in its own Gateway database. A session update, a finished assignment, or a merged pull request leaves a Switchboard card where the orchestrator placed it.
