@@ -87,6 +87,44 @@ export default definePluginEntry({
       },
       { scope: "operator.read" },
     );
+    api.registerGatewayMethod(
+      "switchboard.asks.answer",
+      async ({ params, respond }) => {
+        try {
+          const answers: unknown = params.answers;
+          if (
+            !Array.isArray(answers) ||
+            !answers.length ||
+            !answers.every(
+              (item: unknown): item is { id: string; answer: string } =>
+                typeof item === "object" &&
+                item !== null &&
+                "id" in item &&
+                typeof item.id === "string" &&
+                "answer" in item &&
+                typeof item.answer === "string" &&
+                Boolean(item.answer.trim()),
+            )
+          ) {
+            throw new Error("Give each answer a question ID and some words.");
+          }
+          respond(true, {
+            card: await store.execute("mutate", {
+              kind: "answer",
+              id: readStringParam(params, "cardId", { required: true }),
+              answers,
+            }),
+          });
+          events?.emit("changed", {}, { scope: "operator.read" });
+        } catch (error) {
+          respond(false, undefined, {
+            code: "switchboard_error",
+            message: formatErrorMessage(error),
+          });
+        }
+      },
+      { scope: "operator.write" },
+    );
     api.registerTool(
       (context) =>
         createSwitchboardTools(context, store, api.runtime.gateway, () =>

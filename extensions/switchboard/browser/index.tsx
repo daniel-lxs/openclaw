@@ -1,7 +1,7 @@
 /** @jsxImportSource @solidjs/web */
 import { render } from "@solidjs/web";
 import { defineControlUiPlugin, type ControlUiView } from "openclaw/plugin-sdk/control-ui";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import {
   SWITCHBOARD_CHANGED_EVENT,
   SWITCHBOARD_COLUMNS,
@@ -10,7 +10,7 @@ import {
   type SwitchboardColumn,
 } from "../src/contract.js";
 import { CardPane, CardSheet, Placement, type SessionRow } from "./card.js";
-import { createAnswers, Questions } from "./questions.js";
+import { createAnswers, followDocked, Questions } from "./questions.js";
 import "./styles.css";
 
 const columnAccent: Record<SwitchboardColumn, string> = {
@@ -211,6 +211,10 @@ const mount: ControlUiView = (container, initial) => {
     });
     const byId = createMemo(() => new Map((cards() ?? []).map((card) => [card.id, card])));
     const answers = createAnswers();
+    createEffect(
+      () => board(),
+      (list) => list && followDocked(host, list.orchestrator, list.cards, answers),
+    );
     const openCard = (Card: typeof CardPane) => (
       <Show when={selected()} keyed>
         {(id) => (

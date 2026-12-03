@@ -1,7 +1,7 @@
 /** @jsxImportSource @solidjs/web */
 import type { ControlUiHost } from "openclaw/plugin-sdk/control-ui";
 import { createSignal, For, Show } from "solid-js";
-import type { SwitchboardAsk, SwitchboardCard } from "../src/contract.js";
+import type { SwitchboardAsk, SwitchboardCard, SwitchboardConversation } from "../src/contract.js";
 
 export function createAnswers() {
   const [picks, setPicks] = createSignal<Readonly<Record<string, string>>>({});
@@ -11,9 +11,58 @@ export function createAnswers() {
     sent,
     pick: (id: string, value: string) => setPicks((all) => ({ ...all, [id]: value })),
     markSent: (answered: Record<string, string>) => setSent((all) => ({ ...all, ...answered })),
+    docked: undefined as { cardId: string; questions: string[] } | undefined,
   };
 }
 export type Answers = ReturnType<typeof createAnswers>;
+
+const openQuestions = (card: SwitchboardCard | undefined, answers: Answers) =>
+  (card?.report?.asks ?? [])
+    .filter((ask) => (ask.answer ?? answers.sent()[ask.id]) === undefined)
+    .map((ask) => ask.text);
+
+export function dockCard(
+  host: ControlUiHost,
+  target: SwitchboardConversation,
+  card: SwitchboardCard,
+  answers: Answers,
+  questions = openQuestions(card, answers),
+) {
+  host.dock?.openSession({
+    ...target,
+    label: host.redact(card.title),
+    context: {
+      page: "switchboard",
+      title: card.title,
+      detail: {
+        cardId: card.id,
+        ...(questions.length && { excerpt: host.redact(questions.join("\n")) }),
+      },
+    },
+  });
+  answers.docked = { cardId: card.id, questions };
+}
+
+export function followDocked(
+  host: ControlUiHost,
+  target: SwitchboardConversation | undefined,
+  cards: readonly SwitchboardCard[],
+  answers: Answers,
+) {
+  const docked = answers.docked;
+  const card = cards.find((item) => item.id === docked?.cardId);
+  const questions = openQuestions(card, answers);
+  if (
+    docked &&
+    card &&
+    target &&
+    host.dock?.openSessionKey === target.sessionKey &&
+    questions.length < docked.questions.length &&
+    questions.every((question) => docked.questions.includes(question))
+  ) {
+    dockCard(host, target, card, answers, questions);
+  }
+}
 
 export function Questions(props: {
   host: ControlUiHost;
@@ -24,7 +73,8 @@ export function Questions(props: {
   const text = (value: string) => props.host.redact(value);
   const asks = () => props.card.report?.asks ?? [];
   const picked = (ask: SwitchboardAsk) => props.answers.picks()[ask.id]?.trim() ?? "";
-  const open = () => asks().filter((ask) => props.answers.sent()[ask.id] === undefined);
+  const sentAnswer = (ask: SwitchboardAsk) => ask.answer ?? props.answers.sent()[ask.id];
+  const open = () => asks().filter((ask) => sentAnswer(ask) === undefined);
   const ready = () => open().filter((ask) => picked(ask));
   const [writing, setWriting] = createSignal<ReadonlySet<string>>(new Set());
   const [sending, setSending] = createSignal(false);
@@ -72,7 +122,12 @@ export function Questions(props: {
           ].join("\n\n"),
           idempotencyKey: `switchboard:${props.card.id}:${group.map((ask) => ask.id).join(",")}`,
         });
-        props.answers.markSent(Object.fromEntries(group.map((ask) => [ask.id, picked(ask)])));
+        const saved = group.map((ask) => ({ id: ask.id, answer: picked(ask) }));
+        props.answers.markSent(Object.fromEntries(saved.map((item) => [item.id, item.answer])));
+        await props.host.request("switchboard.asks.answer", {
+          cardId: props.card.id,
+          answers: saved,
+        });
       }
     } catch (cause) {
       setFailure(
@@ -87,7 +142,7 @@ export function Questions(props: {
     <div class="switchboard-questions">
       <For each={asks()} keyed={(ask) => ask.id}>
         {(ask) => {
-          const sentAnswer = () => props.answers.sent()[ask().id];
+          const sent = () => sentAnswer(ask());
           return (
             <div class="switchboard-question">
               <p class="switchboard-question-text">{text(ask().text)}</p>
@@ -95,8 +150,8 @@ export function Questions(props: {
                 {(fact) => <p class="switchboard-question-fact">{text(fact())}</p>}
               </Show>
               <Show
-                when={sentAnswer() === undefined}
-                fallback={<p class="switchboard-question-sent">Sent: {text(sentAnswer()!)}</p>}
+                when={sent() === undefined}
+                fallback={<p class="switchboard-question-sent">Sent: {text(sent()!)}</p>}
               >
                 <Show when={ask().options?.length}>
                   <div class="chip-row" role="group" aria-label="Answers">

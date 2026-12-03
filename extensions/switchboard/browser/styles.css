@@ -215,6 +215,9 @@
   border-bottom: 1px solid var(--border);
   align-items: flex-start;
 }
+.switchboard-detail-header h2:focus {
+  outline: none;
+}
 .switchboard-detail-header h2 {
   font-size: 1.13rem;
   line-height: 1.4;

@@ -82,11 +82,14 @@ it("supports direct placement with multiple sessions and keeps each outstanding 
       actions: [{ ...offer, by: first }],
       asks: [{ by: first, options: ["Yes", "Not yet"] }],
     });
+    const [ask] = pending.report!.asks!;
+    db.mutate({ kind: "answer", id, answers: [{ id: ask!.id, answer: "Yes" }] });
+    expect(db.read(id).report?.asks).toMatchObject([{ answer: "Yes" }]);
     const answered = db.mutate({
       kind: "report",
       id,
       by: second,
-      fields: { withdraw: [pending.report!.asks![0]!.id] },
+      fields: { withdraw: [ask!.id] },
     });
     expect(answered.report?.asks).toBeUndefined();
     db.mutate({ kind: "proof", id, proof: { label: "Check", status: "passed" } });

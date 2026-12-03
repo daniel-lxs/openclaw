@@ -138,6 +138,14 @@ export function openSwitchboardDatabase(databasePath: string) {
           card.report = editReport(card.report, input.fields, input.by, now);
           break;
         }
+        case "answer":
+          for (const { id, answer } of input.answers) {
+            const ask = card.report?.asks?.find((item) => item.id === id);
+            if (ask) {
+              ask.answer = answer;
+            }
+          }
+          break;
         case "assign": {
           if (card.archivedAt) {
             throw new Error("Restore the card before assigning a worker.");

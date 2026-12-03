@@ -21,6 +21,7 @@ export type SwitchboardAsk = {
   text: string;
   options?: string[];
   fact?: string;
+  answer?: string;
 };
 export type SwitchboardReport = {
   by: SwitchboardConversation;

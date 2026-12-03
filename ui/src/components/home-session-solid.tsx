@@ -1,5 +1,5 @@
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
-import { createMemo, createSignal, Loading, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, Loading, onSettled, Show } from "solid-js";
 import { chatInputOwnerForContext } from "../app/chat-input-owner.ts";
 import { registerAssistantContextEnglish } from "../i18n/locales/en-assistant-context.ts";
 import { projectGateway } from "../lib/reactive/application.ts";
@@ -74,9 +74,19 @@ export function HomeSession(input: Partial<Props>) {
         })
       : true;
   });
+  let requested: string[] = [];
+  let requests = 0;
+  // Opening a card explicitly attaches it again, even in the same conversation. Dropping
+  // answered questions from its excerpt keeps the person's choice.
+  const attachRequest = createMemo(() => {
+    const lines = input.requestedContext?.detail?.excerpt?.split("\n") ?? [];
+    const narrowed =
+      lines.length < requested.length && lines.every((line) => requested.includes(line));
+    requested = lines;
+    return narrowed ? requests : ++requests;
+  });
   const [includeContext, setIncludeContext] = createSignal(() => {
-    // Opening a card explicitly attaches it again, even in the same conversation.
-    input.requestedContext;
+    attachRequest();
     return true;
   });
   const [selectionAvailable, setSelectionAvailable] = createSignal(false);
@@ -141,20 +151,20 @@ export function HomeSession(input: Partial<Props>) {
     attachSelectionText(selected.toString());
   };
   const contextControls = (
-    <div class="assistant-panel-context">
-      <Show
-        when={attached()}
-        fallback={
-          <Show when={canAttach()}>
-            <button type="button" class="btn btn--sm" onClick={() => setIncludeContext(true)}>
-              {workContext().detail?.cardId
-                ? t("assistantPanel.attachCard")
-                : t("assistantPanel.includeContext")}
-            </button>
-          </Show>
-        }
-      >
-        <div class="assistant-panel-context__attached">
+    <div>
+      <div class="assistant-panel-context">
+        <Show
+          when={attached()}
+          fallback={
+            <Show when={canAttach()}>
+              <button type="button" class="btn btn--sm" onClick={() => setIncludeContext(true)}>
+                {workContext().detail?.cardId
+                  ? t("assistantPanel.attachCard")
+                  : t("assistantPanel.includeContext")}
+              </button>
+            </Show>
+          }
+        >
           <div class="chat-context-attachment__summary">
             <Icon name="layers" />
             <span class="composer-context-strip__label-text">{input.contextLabel}</span>
@@ -169,34 +179,38 @@ export function HomeSession(input: Partial<Props>) {
               }}
             />
           </div>
-          <Show when={workContext().detail?.excerpt}>
-            {(excerpt) => <p class="assistant-panel-context__excerpt">{excerpt()}</p>}
-          </Show>
-        </div>
-      </Show>
-      <Show when={selectionAvailable()}>
-        <IconButton
-          size={28}
-          icon="messageSquare"
-          label={t("assistantPanel.attachSelection")}
-          tooltip={t("assistantPanel.attachSelectionTooltip")}
-          onMouseDown={attachSelection}
-          onClick={(event) => {
-            if (event.detail === 0) {
-              attachSelection(event);
-            }
-          }}
-        />
-      </Show>
-      <Show when={includeContext() && selection()}>
-        <button
-          type="button"
-          class="btn btn--sm"
-          aria-label={t("assistantPanel.removeSelection")}
-          onClick={() => setSelection("")}
-        >
-          {t("assistantPanel.selection")} <Icon name="x" />
-        </button>
+        </Show>
+        <Show when={selectionAvailable()}>
+          <IconButton
+            size={28}
+            icon="messageSquare"
+            label={t("assistantPanel.attachSelection")}
+            tooltip={t("assistantPanel.attachSelectionTooltip")}
+            onMouseDown={attachSelection}
+            onClick={(event) => {
+              if (event.detail === 0) {
+                attachSelection(event);
+              }
+            }}
+          />
+        </Show>
+        <Show when={includeContext() && selection()}>
+          <button
+            type="button"
+            class="btn btn--sm"
+            aria-label={t("assistantPanel.removeSelection")}
+            onClick={() => setSelection("")}
+          >
+            {t("assistantPanel.selection")} <Icon name="x" />
+          </button>
+        </Show>
+      </div>
+      <Show when={attached()?.detail?.excerpt}>
+        {(excerpt) => (
+          <For each={excerpt().split("\n")}>
+            {(line) => <div class="assistant-panel-context">{line}</div>}
+          </For>
+        )}
       </Show>
     </div>
   );

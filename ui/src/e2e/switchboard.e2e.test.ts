@@ -123,6 +123,7 @@ suite.define(() => {
               contentBase64: Buffer.from("Both drafts were read.").toString("base64"),
             },
             "chat.send": { runId: "editorial-reply", status: "started" },
+            "switchboard.asks.answer": {},
           },
         });
         await page.goto(suite.server.baseUrl + url);
@@ -265,6 +266,22 @@ suite.define(() => {
           idempotencyKey: "switchboard:window:window-question",
         });
         await drawer.getByText("Sent: Tomorrow at 9:00", { exact: true }).waitFor();
+        expect((await gateway.waitForRequest("switchboard.asks.answer")).params).toEqual({
+          cardId: "window",
+          answers: [{ id: "window-question", answer: "Tomorrow at 9:00" }],
+        });
+        const [question] = legacyAsk.report.asks;
+        const answered = {
+          ...legacyAsk,
+          report: { ...legacyAsk.report, asks: [{ ...question, answer: "Tomorrow at 9:00" }] },
+        };
+        await gateway.setMethodResponse("switchboard.cards.list", {
+          cards: [{ ...card, column: "Working", updatedAt: 3 }, answered],
+          orchestrator,
+        });
+        await gateway.emitGatewayEvent("plugin.switchboard.changed", {});
+        await panel.getByText(question.text, { exact: true }).waitFor({ state: "hidden" });
+        await pill.waitFor();
         const working = board.locator('[data-column="working"] [data-card-id="editorial"]');
         await working.getByRole("button", { name: "Short" }).click();
         await working.getByRole("button", { name: "Warm" }).click();
@@ -273,6 +290,11 @@ suite.define(() => {
           ...report.by,
           idempotencyKey: "switchboard:editorial:question,tone",
         });
+        await page.reload();
+        await board
+          .locator('[data-card-id="window"]')
+          .getByText("Sent: Tomorrow at 9:00", { exact: true })
+          .waitFor();
         expect(await board.locator("[draggable=true],select").count()).toBe(0);
       },
     );

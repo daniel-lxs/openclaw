@@ -30,6 +30,7 @@ export type CardMutation =
   | { kind: "update"; id: string; fields: CardEdit }
   | { kind: "report"; id: string; fields: ReportEdit; by: SwitchboardConversation }
   | { kind: "assign"; id: string; worker: SwitchboardWorker }
+  | { kind: "answer"; id: string; answers: { id: string; answer: string }[] }
   | { kind: "archive"; id: string; archived: boolean }
   | { kind: "comment"; id: string; body: string }
   | {

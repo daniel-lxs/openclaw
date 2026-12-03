@@ -9,7 +9,7 @@ import type {
   SwitchboardEvent,
 } from "../src/contract.js";
 import { CardEvidence } from "./evidence.js";
-import { Questions, type Answers } from "./questions.js";
+import { dockCard, Questions, type Answers } from "./questions.js";
 
 export type SessionRow = ControlUiHost["sessions"]["rows"][number];
 
@@ -119,24 +119,10 @@ function CardDetail(
   const report = () => props.card.report;
   const ask = () => report()?.asks ?? [];
   function openComposer() {
-    const { dock } = props.host;
-    const target = props.orchestrator;
-    if (!target || !dock) {
+    if (!props.orchestrator) {
       return;
     }
-    const open = ask().filter((item) => props.answers.sent()[item.id] === undefined);
-    dock.openSession({
-      ...target,
-      label: title(),
-      context: {
-        page: "switchboard",
-        title: props.card.title,
-        detail: {
-          cardId: props.card.id,
-          ...(open.length && { excerpt: text(open.map((item) => item.text).join("\n")) }),
-        },
-      },
-    });
+    dockCard(props.host, props.orchestrator, props.card, props.answers);
     if (props.phone) {
       props.close();
     }
