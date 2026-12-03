@@ -10,10 +10,15 @@ import { setPluginToolMeta } from "../plugins/tool-metadata.js";
 import { withTestDir } from "../test-helpers/temp-dir.js";
 import { wrapToolWithBeforeToolCallHook } from "./agent-tools.before-tool-call.wrapper.js";
 import { createCodingToolsGatewayCaller } from "./agent-tools.caller.js";
-import { resolveConversationCapabilityProfile } from "./conversation-capability-profile.js";
+import {
+  prepareDelegatedToolDenyFloor,
+  resolveConversationCapabilityProfile,
+} from "./conversation-capability-profile.js";
+import { prepareNativeDelegatedToolPolicy } from "./delegated-tool-policy.js";
 import { writeHostFile } from "./host-file-write.js";
 import { createStubTool } from "./test-helpers/agent-tool-stubs.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import { getGatewayToolCallerIdentity } from "./tools/gateway-caller-context.js";
 
 const requester = "agent:intake:main";
 const child = "agent:coder:dashboard:task";
@@ -123,4 +128,48 @@ it("keeps tools that did not rely on the grant usable after revocation", async (
   revoke();
   await expect(bound.execute("read", {})).resolves.toMatchObject({ details: { read: true } });
   expect(execute).toHaveBeenCalledOnce();
+});
+
+it("uses the native deny floor when a declared plugin tool creates an independent worker", async () => {
+  const config: OpenClawConfig = {
+    agents: {
+      entries: {
+        intake: {
+          tools: { deny: ["write"] },
+          subagents: { allowAgents: ["coder"], delegateToolsTo: ["coder"] },
+        },
+        coder: {},
+      },
+    },
+  };
+  const owner = { agentId: "intake", sessionKey: requester };
+  const profile = resolveConversationCapabilityProfile({ config, ...owner });
+  const bind = createCodingToolsGatewayCaller({
+    ...owner,
+    options: { config },
+    capabilityProfile: profile,
+    spawnToolPolicy: {
+      delegatedToolDenyFloor: prepareDelegatedToolDenyFloor(profile, ["message"]),
+      requesterToolDenylist: ["write", "message"],
+    },
+  });
+  const assign = {
+    ...createStubTool("allocate"),
+    execute: async () => {
+      const { policy } = prepareNativeDelegatedToolPolicy({
+        config,
+        requesterAgentId: owner.agentId,
+        requesterSessionKey: requester,
+        targetAgentId: "coder",
+        context: getGatewayToolCallerIdentity()?.workerSpawnContext,
+      });
+      return { content: [], details: policy };
+    },
+  };
+  setPluginToolMeta(assign, { pluginId: "tasks", optional: true, createsWorker: true });
+  expect((await bind(assign).execute("call", {})).details).toMatchObject({
+    targetAgentId: "coder",
+    deny: ["message"],
+    requesterDeny: expect.arrayContaining(["write", "message"]),
+  });
 });

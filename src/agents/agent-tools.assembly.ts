@@ -377,6 +377,16 @@ export function* assembleOpenClawCodingTools(
   );
   // Populate the spawn-captured array after final filtering.
   const inheritedToolAllowlist = options?.inheritedToolAllowlistRef ?? [];
+  const spawnToolPolicy = {
+    inheritedToolAllowlist,
+    inheritedToolDenylist,
+    delegatedToolDenyFloor,
+    requesterToolDenylist,
+    readDelegationConfig:
+      options?.readDelegationConfig ??
+      (options?.config ? createRuntimeConfigReader(options.config) : undefined),
+    inheritedToolPolicySource: capabilityProfile.policy.inheritedToolPolicySource,
+  };
   const cronCreatorToolAllowlist = options?.cronCreatorToolAllowlistRef ?? [];
   const gatewayCaller = resolveScheduledToolCallerContext({
     scheduledToolPolicy: options?.scheduledToolPolicy,
@@ -535,14 +545,7 @@ export function* assembleOpenClawCodingTools(
             disablePluginTools: !includePluginTools,
             wrapBeforeToolCallHook: false,
             ...(cronSelfRemoveOnlyJobId ? { cronSelfRemoveOnlyJobId } : {}),
-            inheritedToolAllowlist,
-            inheritedToolDenylist,
-            delegatedToolDenyFloor,
-            requesterToolDenylist,
-            readDelegationConfig:
-              options?.readDelegationConfig ??
-              (options?.config ? createRuntimeConfigReader(options.config) : undefined),
-            inheritedToolPolicySource: capabilityProfile.policy.inheritedToolPolicySource,
+            ...spawnToolPolicy,
             processScopeKey: scopeKey,
           },
         )
@@ -732,6 +735,7 @@ export function* assembleOpenClawCodingTools(
       accountId: gatewayCaller.accountId,
       capabilityProfile,
       tools: finalizedTools,
+      spawnToolPolicy,
       sessionEventSourcePolicy: options?.sessionEventSourcePolicy ?? {
         toolsAllow: [
           ...finalizedTools.filter(turnAuthorized).map((tool) => tool.name),

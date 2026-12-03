@@ -106,6 +106,10 @@ type GatewayToolCallerIdentity = {
     | "telegramPostingRestrictions"
     | "inheritedToolAllowlist"
     | "inheritedToolDenylist"
+    | "delegatedToolDenyFloor"
+    | "requesterToolDenylist"
+    | "readDelegationConfig"
+    | "inheritedToolPolicySource"
   >;
   workerCreationTool?: { pluginId: string; name: string };
   workerAssignmentCaller?: "operator" | "event" | "restricted";

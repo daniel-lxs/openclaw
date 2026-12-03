@@ -10,7 +10,10 @@ import type { AnyAgentTool } from "./agent-tools.types.js";
 import { isToolWrappedWithBeforeToolCallHook } from "./before-tool-call-metadata.js";
 import type { ResolvedConversationCapabilityProfile } from "./conversation-capability-profile.js";
 import { isConversationToolAllowed } from "./conversation-tool-policy-pipeline.js";
-import { captureDelegatedToolPolicyAssertion } from "./delegated-tool-policy.js";
+import {
+  captureDelegatedToolPolicyAssertion,
+  type DelegatedToolPolicyContext,
+} from "./delegated-tool-policy.js";
 import { createToolPolicyMatcher } from "./tool-policy-match.js";
 import {
   buildPluginToolGroups,
@@ -58,6 +61,7 @@ export function createCodingToolsGatewayCaller(params: {
   accountId?: string;
   capabilityProfile: ResolvedConversationCapabilityProfile;
   tools?: readonly AnyAgentTool[];
+  spawnToolPolicy?: DelegatedToolPolicyContext;
   sessionEventSourcePolicy?: SessionEventSourcePolicy;
 }) {
   const { options, agentId, sessionKey, capabilityProfile } = params;
@@ -157,8 +161,15 @@ export function createCodingToolsGatewayCaller(params: {
               sessionPermissionPolicy: options?.sessionPermissionPolicy,
               telegramPostingRestrictions:
                 readScheduledToolTargets(options)?.telegramPostingRestrictions,
-              inheritedToolAllowlist: capabilityProfile.policy.inheritedToolPolicyForSpawn?.allow,
-              inheritedToolDenylist: capabilityProfile.policy.inheritedToolPolicyForSpawn?.deny,
+              // Workboard's retained stop/replace handle has its own legacy worker contract.
+              ...(meta.pluginId === "workboard" && tool.name === "workboard_assign"
+                ? {
+                    inheritedToolAllowlist:
+                      capabilityProfile.policy.inheritedToolPolicyForSpawn?.allow,
+                    inheritedToolDenylist:
+                      capabilityProfile.policy.inheritedToolPolicyForSpawn?.deny,
+                  }
+                : params.spawnToolPolicy),
             },
           }
         : identity;
