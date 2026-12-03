@@ -67,7 +67,7 @@ it("supports direct placement with multiple sessions and keeps each outstanding 
         column: "Needs my attention",
         sessionKeys: ["one", "two"],
         actions: [{ label: "Approve draft", reply: "Approve it" }],
-        ask: { kind: "question", text: "Is the draft ready?" },
+        asks: [{ kind: "question", text: "Is the draft ready?", options: ["Yes", "Not yet"] }],
       },
     });
     const offer = pending.report!.actions![0]!;
@@ -80,8 +80,15 @@ it("supports direct placement with multiple sessions and keeps each outstanding 
     expect(ongoing.report).toMatchObject({
       by: second,
       actions: [{ ...offer, by: first }],
-      asks: [{ by: first }],
+      asks: [{ by: first, options: ["Yes", "Not yet"] }],
     });
+    const answered = db.mutate({
+      kind: "report",
+      id,
+      by: second,
+      fields: { withdraw: [pending.report!.asks![0]!.id] },
+    });
+    expect(answered.report?.asks).toBeUndefined();
     db.mutate({ kind: "proof", id, proof: { label: "Check", status: "passed" } });
     db.mutate({ kind: "update", id, fields: { sessionKeys: ["two", "three"] } });
     db.mutate({ kind: "archive", id, archived: true });

@@ -9,7 +9,8 @@ import {
   type SwitchboardCardList,
   type SwitchboardColumn,
 } from "../src/contract.js";
-import { CardDrawer, Placement, type SessionRow } from "./card.js";
+import { CardPane, CardSheet, Placement, type SessionRow } from "./card.js";
+import { createAnswers, Questions } from "./questions.js";
 import "./styles.css";
 
 const columnAccent: Record<SwitchboardColumn, string> = {
@@ -209,8 +210,42 @@ const mount: ControlUiView = (container, initial) => {
       return grouped;
     });
     const byId = createMemo(() => new Map((cards() ?? []).map((card) => [card.id, card])));
+    const answers = createAnswers();
+    const openCard = (Card: typeof CardPane) => (
+      <Show when={selected()} keyed>
+        {(id) => (
+          <Show
+            when={byId().get(id)}
+            fallback={
+              <p role="status" class="switchboard-muted">
+                This card is no longer on the board.{" "}
+                <button class="btn" type="button" onClick={() => navigate()}>
+                  Dismiss
+                </button>
+              </p>
+            }
+          >
+            {(card) => (
+              <Card
+                host={host}
+                card={card()}
+                sessions={sessions()}
+                writable={writable()}
+                orchestrator={board()?.orchestrator}
+                answers={answers}
+                opener={opener}
+                close={() => navigate()}
+              />
+            )}
+          </Show>
+        )}
+      </Show>
+    );
     return (
-      <section class="switchboard" aria-label="Switchboard">
+      <section
+        class={["switchboard", { "switchboard--open": !phone() && Boolean(selected()) }]}
+        aria-label="Switchboard"
+      >
         <header class="switchboard-heading">
           <h1
             class="page-title"
@@ -357,40 +392,48 @@ const mount: ControlUiView = (container, initial) => {
                       <For each={entries()} keyed={(card) => card.id}>
                         {(card) => {
                           const summary = () =>
-                            host.redact(
-                              card().report?.line ||
-                                card().notes ||
-                                card().report?.asks?.[0]?.text ||
-                                "",
-                            );
+                            host.redact(card().report?.line || card().notes || "");
                           return (
-                            <a
-                              class="switchboard-card"
-                              data-card-id={card().id}
-                              href={host.navigation.pageHref({
-                                id: "switchboard",
-                                params: { cardId: card().id },
-                              })}
-                              aria-haspopup="dialog"
-                              onClick={(event) => {
-                                if (
-                                  event.button ||
-                                  event.metaKey ||
-                                  event.ctrlKey ||
-                                  event.shiftKey ||
-                                  event.altKey
-                                ) {
-                                  return;
-                                }
-                                event.preventDefault();
-                                opener = event.currentTarget;
-                                navigate(card().id);
-                              }}
-                            >
-                              <h3>{host.redact(card().title)}</h3>
-                              <Show when={summary()}>{(line) => <p>{line()}</p>}</Show>
+                            <article class="switchboard-card" data-card-id={card().id}>
+                              <h3>
+                                <a
+                                  class="switchboard-card-link"
+                                  href={host.navigation.pageHref({
+                                    id: "switchboard",
+                                    params: { cardId: card().id },
+                                  })}
+                                  aria-haspopup={phone() ? "dialog" : undefined}
+                                  onClick={(event) => {
+                                    if (
+                                      event.button ||
+                                      event.metaKey ||
+                                      event.ctrlKey ||
+                                      event.shiftKey ||
+                                      event.altKey
+                                    ) {
+                                      return;
+                                    }
+                                    event.preventDefault();
+                                    opener = event.currentTarget;
+                                    navigate(card().id);
+                                  }}
+                                >
+                                  {host.redact(card().title)}
+                                </a>
+                              </h3>
+                              <Show
+                                when={card().report?.asks?.length}
+                                fallback={<Show when={summary()}>{(line) => <p>{line()}</p>}</Show>}
+                              >
+                                <Questions
+                                  host={host}
+                                  card={card()}
+                                  answers={answers}
+                                  writable={writable()}
+                                />
+                              </Show>
                               <Placement column={card().column} />
-                            </a>
+                            </article>
                           );
                         }}
                       </For>
@@ -400,6 +443,7 @@ const mount: ControlUiView = (container, initial) => {
               }}
             </For>
           </div>
+          <Show when={!phone()}>{openCard(CardPane)}</Show>
           <Show when={phone() && home()}>
             {(agent) => (
               <a
@@ -410,34 +454,7 @@ const mount: ControlUiView = (container, initial) => {
               </a>
             )}
           </Show>
-          <Show when={selected()} keyed>
-            {(id) => (
-              <Show
-                when={byId().get(id)}
-                fallback={
-                  <p role="status" class="switchboard-muted">
-                    This card is no longer on the board.{" "}
-                    <button class="btn" type="button" onClick={() => navigate()}>
-                      Dismiss
-                    </button>
-                  </p>
-                }
-              >
-                {(card) => (
-                  <CardDrawer
-                    host={host}
-                    phone={phone()}
-                    card={card()}
-                    sessions={sessions()}
-                    writable={writable()}
-                    orchestrator={board()?.orchestrator}
-                    opener={opener}
-                    close={() => navigate()}
-                  />
-                )}
-              </Show>
-            )}
-          </Show>
+          <Show when={phone()}>{openCard(CardSheet)}</Show>
         </Show>
       </section>
     );

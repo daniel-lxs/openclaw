@@ -154,19 +154,24 @@ export function HomeSession(input: Partial<Props>) {
           </Show>
         }
       >
-        <div class="chat-context-attachment__summary">
-          <Icon name="layers" />
-          <span class="composer-context-strip__label-text">{input.contextLabel}</span>
-          <IconButton
-            size={28}
-            class="composer-context-strip__dismiss"
-            label={t("assistantPanel.removeContext")}
-            icon="x"
-            onClick={() => {
-              setIncludeContext(false);
-              setSelection("");
-            }}
-          />
+        <div class="assistant-panel-context__attached">
+          <div class="chat-context-attachment__summary">
+            <Icon name="layers" />
+            <span class="composer-context-strip__label-text">{input.contextLabel}</span>
+            <IconButton
+              size={28}
+              class="composer-context-strip__dismiss"
+              label={t("assistantPanel.removeContext")}
+              icon="x"
+              onClick={() => {
+                setIncludeContext(false);
+                setSelection("");
+              }}
+            />
+          </div>
+          <Show when={workContext().detail?.excerpt}>
+            {(excerpt) => <p class="assistant-panel-context__excerpt">{excerpt()}</p>}
+          </Show>
         </div>
       </Show>
       <Show when={selectionAvailable()}>

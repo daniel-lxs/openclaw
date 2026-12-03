@@ -19,6 +19,8 @@ export type SwitchboardAsk = {
   by?: SwitchboardConversation;
   kind: "question" | "merge" | "ship" | "post";
   text: string;
+  options?: string[];
+  fact?: string;
 };
 export type SwitchboardReport = {
   by: SwitchboardConversation;

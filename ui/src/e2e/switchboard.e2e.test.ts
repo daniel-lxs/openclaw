@@ -28,7 +28,14 @@ const report = {
   by: { agentId: "main", sessionKey: "agent:main:continued-draft" },
   line: "Both introductions are ready to review.",
   asks: [
-    { id: "question", text: "Which introduction should we publish?", at: 1, kind: "question" },
+    {
+      id: "question",
+      text: "Which introduction should we publish?",
+      at: 1,
+      kind: "question",
+      options: ["Short", "Long"],
+    },
+    { id: "tone", text: "Which tone fits?", at: 1, kind: "question", options: ["Plain", "Warm"] },
   ],
   actions: [
     { id: "read", label: "Read the drafts", url: "https://example.org/drafts" },
@@ -167,7 +174,7 @@ suite.define(() => {
             animations: "disabled",
           });
         }
-        await tile.click();
+        await tile.getByRole("link").click();
         const drawer = page.locator("#switchboard-card-detail");
         await drawer.waitFor();
         expect(await drawer.locator("[data-placement]").textContent()).toBe("Needs my attention");
@@ -176,6 +183,7 @@ suite.define(() => {
           await drawer.getByRole("link", { name: "Read the drafts" }).getAttribute("href"),
         ).toBe("https://example.org/drafts");
         await drawer.getByText("Which introduction should we publish?", { exact: true }).waitFor();
+        await drawer.getByText("Details", { exact: true }).click();
         if (proofRoot) {
           await drawer.screenshot({
             path: path.join(proofRoot, "card.png"),
@@ -213,45 +221,58 @@ suite.define(() => {
         await expect.poll(() => drawer.locator("[data-placement]").textContent()).toBe("Working");
         await drawer.getByRole("button", { name: "Close card" }).click();
         await board.locator('[data-column="working"] [data-card-id="editorial"]').waitFor();
-        await board.locator('[data-card-id="window"]').click();
+        await board.locator('[data-card-id="window"]').getByRole("link").click();
         const panel = page.locator(".assistant-panel");
         const composer = panel.locator(".agent-chat__composer-combobox textarea");
         const pill = panel
           .locator(".agent-chat__input--chat")
           .getByText(legacyAsk.title, { exact: true });
-        expect(await drawer.getByRole("textbox").count()).toBe(0);
         await drawer.getByRole("button", { name: "Talk to orchestrator" }).click();
-        await drawer.waitFor({ state: "hidden" });
         await panel.getByRole("button", { name: legacyAsk.title, exact: true }).waitFor();
+        await panel.getByText("What time should publishing start?", { exact: true }).waitFor();
         await composer.waitFor();
         await pill.waitFor();
+        expect(await drawer.isVisible()).toBe(true);
         await panel.getByRole("button", { name: "Remove work context" }).click();
         await pill.waitFor({ state: "hidden" });
-
-        await board.locator('[data-card-id="window"]').click();
-        await drawer.getByRole("button", { name: "Write a reply" }).click();
-        await drawer.waitFor({ state: "hidden" });
+        await drawer.getByRole("button", { name: "Talk to orchestrator" }).click();
         await pill.waitFor();
-        await composer.fill("Publish tomorrow morning.");
+        await composer.fill("Can it wait until Friday?");
         expect(await gateway.getRequests("chat.send")).toHaveLength(1);
         await composer.press("Enter");
         const second = await gateway.waitForRequest("chat.send", { after: 1 });
         expect(second.params).toMatchObject({
           sessionKey: orchestrator.sessionKey,
-          message: "Publish tomorrow morning.",
+          message: "Can it wait until Friday?",
           workContext: {
             page: "switchboard",
             title: legacyAsk.title,
-            detail: {
-              cardId: "window",
-              questionId: "window-question",
-              excerpt: "What time should publishing start?",
-            },
+            detail: { cardId: "window", excerpt: "What time should publishing start?" },
           },
         });
         await pill.waitFor({ state: "hidden" });
         await panel.getByRole("button", { name: "Attach card" }).click();
         await pill.waitFor();
+        await drawer
+          .getByRole("textbox", { name: "What time should publishing start?" })
+          .fill("Tomorrow at 9:00");
+        await drawer.getByRole("button", { name: "Send answer" }).click();
+        expect((await gateway.waitForRequest("chat.send", { after: 2 })).params).toMatchObject({
+          ...offeredBy,
+          message: expect.stringContaining(
+            "> What time should publishing start?\n\nTomorrow at 9:00",
+          ),
+          idempotencyKey: "switchboard:window:window-question",
+        });
+        await drawer.getByText("Sent: Tomorrow at 9:00", { exact: true }).waitFor();
+        const working = board.locator('[data-column="working"] [data-card-id="editorial"]');
+        await working.getByRole("button", { name: "Short" }).click();
+        await working.getByRole("button", { name: "Warm" }).click();
+        await working.getByRole("button", { name: "Send 2 answers" }).click();
+        expect((await gateway.waitForRequest("chat.send", { after: 3 })).params).toMatchObject({
+          ...report.by,
+          idempotencyKey: "switchboard:editorial:question,tone",
+        });
         expect(await board.locator("[draggable=true],select").count()).toBe(0);
       },
     );
@@ -279,7 +300,7 @@ suite.define(() => {
       await expect.poll(() => inView("editorial")).toBe(true);
       expect(await rail.evaluate((el) => getComputedStyle(el).scrollSnapType)).toBe("x mandatory");
       expect(await board.getByText("Collapse empty").count()).toBe(0);
-      await tile.click();
+      await tile.getByRole("link").click();
       await page.getByRole("button", { name: "Talk to orchestrator" }).last().waitFor();
       const header = page.locator(".switchboard-detail-header");
       await page
@@ -376,7 +397,8 @@ suite.define(() => {
       expect(
         await drawer.getByRole("button", { name: "Use the shorter introduction" }).count(),
       ).toBe(0);
-      expect(await drawer.getByRole("button", { name: "Write a reply" }).count()).toBe(0);
+      expect(await drawer.getByRole("button", { name: "Send answer" }).count()).toBe(0);
+      await drawer.getByText("Details", { exact: true }).click();
       const link = drawer.locator(".switchboard-linked-sessions a");
       expect(
         new URL((await link.getAttribute("href"))!, page.url()).searchParams.get("session"),

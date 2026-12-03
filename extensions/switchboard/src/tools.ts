@@ -52,15 +52,36 @@ const reportSchema = obj({
       },
     ),
   ),
-  ask: Type.Optional(
-    obj({
-      kind: Type.Union(
-        (["question", "merge", "ship", "post"] as const).map((x) => Type.Literal(x)),
-      ),
-      text: text("A question or decision for the person."),
+  asks: Type.Optional(
+    Type.Array(
+      obj({
+        kind: Type.Union(
+          (["question", "merge", "ship", "post"] as const).map((x) => Type.Literal(x)),
+        ),
+        text: text("The question in plain words, so the person can answer at once."),
+        options: Type.Optional(
+          Type.Array(Type.String({ minLength: 1, maxLength: 80, pattern: "\\S" }), {
+            minItems: 2,
+            maxItems: 6,
+            description:
+              "Short answers the person can pick. Leave out when the person has to type the answer.",
+          }),
+        ),
+        fact: Type.Optional(
+          Type.String({
+            maxLength: 240,
+            description: "One short line with only what the person needs to know to decide.",
+          }),
+        ),
+      }),
+      { description: "Questions or decisions for the person, shown on the card." },
+    ),
+  ),
+  withdraw: Type.Optional(
+    Type.Array(text(), {
+      description: "IDs of asks the person answered or that no longer apply.",
     }),
   ),
-  withdraw: Type.Optional(text("ID of an ask to withdraw.")),
   verified: Type.Optional(
     Type.Array(text(), { description: "IDs of the evidence you personally checked." }),
   ),
@@ -293,7 +314,7 @@ export function createSwitchboardTools(
     make(
       "report",
       "Report on Switchboard",
-      "In one update, place the card and tell the person what happened. Offer reply or link buttons for decisions or next steps. Continue the same card when the person replies.",
+      "In one update, place the card and tell the person what happened. Ask questions with their answers to pick, and offer link buttons for next steps. When the person answers, withdraw the questions they answered and continue the same card.",
       schemas.report,
       async ({ id, ...input }) => {
         await checkLinks(input.sessionKeys);

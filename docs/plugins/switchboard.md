@@ -5,9 +5,11 @@ read_when:
 title: "Switchboard"
 ---
 
-Open **Switchboard** in the Control UI. On a phone, the board opens on **Needs my attention** when something is waiting. Swipe between columns or tap a column name at the top to jump to it. Tap a card title to open it.
+Open **Switchboard** in the Control UI. On a phone, the board opens on **Needs my attention** when something is waiting. Swipe between columns or tap a column name at the top to jump to it. Tap a card title to open it. On a wider screen the card opens beside the board, so the chat with your orchestrator stays in view.
 
-Choose **Talk to orchestrator** to discuss a card, or **Write a reply** to include its question. The card title appears above the message box. It goes with your next message. Choose **×** to remove it before sending, or **Attach card** to add it again later.
+A card that asks you something shows its questions on the board and at the top of the open card. Tap an answer, or choose **Something else…** and type your own, then choose **Send answer**. With several questions, one button sends every answer you picked; the others stay on the card.
+
+Choose **Talk to orchestrator** to discuss a card instead. The card title and its open questions appear above the message box, and the card stays open while you type. They go with your next message. Choose **×** to remove them before sending, or **Attach card** to add them again later.
 
 | Column             | What belongs there                               |
 | ------------------ | ------------------------------------------------ |
@@ -23,7 +25,7 @@ The orchestrator controls placement. A card can link several sessions and retain
 
 Run `openclaw plugins enable switchboard` and restart the Gateway. If the orchestrator has an explicit tool allowlist, include `switchboard` for the configured ambient owner agent.
 
-Use `switchboard_create` to start a card, `switchboard_move` to place it directly, and `switchboard_report` to save a column, summary, question, and reply choices together. Selecting a preset reply sends it to the chat that offered the choice. The orchestrator decides how to proceed on the same card.
+Use `switchboard_create` to start a card, `switchboard_move` to place it directly, and `switchboard_report` to save a column, summary, questions, and buttons together. Give each question the answers to pick in `options` and, when it helps, one line in `fact` with what the person needs to know to decide. Answers go to the chat that asked the question. The orchestrator then withdraws the answered questions with `withdraw` and continues on the same card.
 
 ### Deliver worker results in chat
 

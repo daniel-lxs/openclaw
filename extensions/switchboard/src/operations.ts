@@ -18,8 +18,8 @@ export type CardEdit = Partial<
 export type ReportEdit = {
   line?: string;
   actions?: ({ label: string; reply: string } | { label: string; url: string })[];
-  ask?: Pick<SwitchboardAsk, "kind" | "text">;
-  withdraw?: string;
+  asks?: Pick<SwitchboardAsk, "kind" | "text" | "options" | "fact">[];
+  withdraw?: string[];
   verified?: string[];
   next?: NonNullable<SwitchboardReport["next"]> | { kind: "none" };
   column?: SwitchboardColumn;

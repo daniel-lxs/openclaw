@@ -65,3 +65,17 @@ openclaw-assistant-panel-content[destination="home"] .chat-context-attachment {
 .assistant-panel-context .chat-context-attachment__summary {
   min-width: 0;
 }
+
+.assistant-panel-context__attached {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.assistant-panel-context__excerpt {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-line;
+}
