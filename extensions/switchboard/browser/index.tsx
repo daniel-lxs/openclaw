@@ -23,6 +23,20 @@ const columnAccent: Record<SwitchboardColumn, string> = {
 const columnKey = (column: SwitchboardColumn) =>
   column === "Needs my attention" ? "needs" : column.toLowerCase();
 
+const emptyColumn: Record<SwitchboardColumn, string> = {
+  Parked: "Nothing parked.",
+  "Needs my attention": "Nothing needs you right now.",
+  Working: "Nothing in progress.",
+  Stalled: "Nothing is stuck.",
+  Done: "Nothing finished yet.",
+};
+
+function openingColumn(cards: readonly SwitchboardCard[]) {
+  const filled = (column: SwitchboardColumn) => cards.some((card) => card.column === column);
+  const first = filled("Needs my attention") ? undefined : SWITCHBOARD_COLUMNS.find(filled);
+  return SWITCHBOARD_COLUMNS.indexOf(first ?? "Needs my attention");
+}
+
 function readCollapsedColumns(storageKey: string): ReadonlySet<SwitchboardColumn> {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
@@ -45,6 +59,8 @@ const mount: ControlUiView = (container, initial) => {
   let opener: HTMLElement | undefined;
   let heading: HTMLElement | undefined;
   let rail: HTMLDivElement | undefined;
+  let tabs: HTMLDivElement | undefined;
+  let opened = false;
   const phoneWidth = window.matchMedia("(max-width: 700px)");
   const [phone, setPhone] = createSignal(phoneWidth.matches);
   const resized = () => setPhone(phoneWidth.matches);
@@ -59,6 +75,28 @@ const mount: ControlUiView = (container, initial) => {
   const [canRead, setCanRead] = createSignal(false);
   const [writable, setWritable] = createSignal(false);
   const [home, setHome] = createSignal(host.agents.defaultId);
+  const [shown, setShown] = createSignal(0);
+
+  function showColumn(index: number, behavior: ScrollBehavior) {
+    rail?.scrollTo({ left: index * rail.clientWidth, behavior });
+  }
+
+  function followSwipe() {
+    if (!rail || !phone()) {
+      return;
+    }
+    const index = Math.round(rail.scrollLeft / rail.clientWidth);
+    if (index !== shown()) {
+      setShown(index);
+      const tab = tabs?.children[index] as HTMLElement | undefined;
+      if (tabs && tab) {
+        tabs.scrollTo({
+          left: tab.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2,
+          behavior: "smooth",
+        });
+      }
+    }
+  }
 
   function saveCollapsed(next: ReadonlySet<SwitchboardColumn>) {
     setCollapsed(next);
@@ -97,6 +135,12 @@ const mount: ControlUiView = (container, initial) => {
           }
           setBoard(result);
           setError("");
+          if (!opened && phone()) {
+            opened = true;
+            const index = openingColumn(result.cards);
+            setShown(index);
+            requestAnimationFrame(() => showColumn(index, "instant"));
+          }
         },
         (cause: unknown) => {
           if (reading === token) {
@@ -177,39 +221,41 @@ const mount: ControlUiView = (container, initial) => {
           >
             Switchboard
           </h1>
-          <div class="switchboard-controls">
-            <Show when={home()}>
-              {(agent) => (
-                <a class="btn" href={`${host.basePath}/chat/${encodeURIComponent(agent())}`}>
-                  Talk to orchestrator
-                </a>
-              )}
-            </Show>
-            <Show when={cards() && !phone()}>
-              <button
-                class="btn"
-                type="button"
-                onClick={() =>
-                  saveCollapsed(
-                    new Set([
-                      ...collapsed(),
-                      ...SWITCHBOARD_COLUMNS.filter((column) => !columns().get(column)?.length),
-                    ]),
-                  )
-                }
-              >
-                Collapse empty
-              </button>
-              <button class="btn" type="button" onClick={() => saveCollapsed(new Set())}>
-                Expand all
-              </button>
-            </Show>
-            <Show when={canRead()}>
-              <button class="btn" type="button" disabled={loading()} onClick={refresh}>
-                Refresh
-              </button>
-            </Show>
-          </div>
+          <Show when={!phone()}>
+            <div class="switchboard-controls">
+              <Show when={home()}>
+                {(agent) => (
+                  <a class="btn" href={`${host.basePath}/chat/${encodeURIComponent(agent())}`}>
+                    Talk to orchestrator
+                  </a>
+                )}
+              </Show>
+              <Show when={cards()}>
+                <button
+                  class="btn"
+                  type="button"
+                  onClick={() =>
+                    saveCollapsed(
+                      new Set([
+                        ...collapsed(),
+                        ...SWITCHBOARD_COLUMNS.filter((column) => !columns().get(column)?.length),
+                      ]),
+                    )
+                  }
+                >
+                  Collapse empty
+                </button>
+                <button class="btn" type="button" onClick={() => saveCollapsed(new Set())}>
+                  Expand all
+                </button>
+              </Show>
+              <Show when={canRead()}>
+                <button class="btn" type="button" disabled={loading()} onClick={refresh}>
+                  Refresh
+                </button>
+              </Show>
+            </div>
+          </Show>
         </header>
         <Show when={error()}>
           {(message) => (
@@ -224,9 +270,46 @@ const mount: ControlUiView = (container, initial) => {
           </p>
         </Show>
         <Show when={cards()}>
+          <Show when={phone()}>
+            <div
+              class="switchboard-tabs"
+              role="tablist"
+              aria-label="Columns"
+              ref={(element) => (tabs = element)}
+            >
+              <For each={SWITCHBOARD_COLUMNS}>
+                {(column, index) => {
+                  const count = () => columns().get(column)?.length ?? 0;
+                  return (
+                    <button
+                      class="switchboard-tab"
+                      type="button"
+                      role="tab"
+                      aria-selected={shown() === index() ? "true" : "false"}
+                      aria-controls={`switchboard-column-${columnKey(column)}`}
+                      data-empty={count() ? undefined : ""}
+                      onClick={() => {
+                        setShown(index());
+                        showColumn(index(), "smooth");
+                      }}
+                    >
+                      <span
+                        class="statusDot"
+                        aria-hidden="true"
+                        style={{ background: columnAccent[column] }}
+                      />
+                      {column}
+                      <span class="switchboard-tab-count">{count()}</span>
+                    </button>
+                  );
+                }}
+              </For>
+            </div>
+          </Show>
           <div
             class="switchboard-columns"
             ref={(element) => (rail = element)}
+            onScroll={followSwipe}
             style={{
               "grid-template-columns": SWITCHBOARD_COLUMNS.map((column) =>
                 collapsed().has(column)
@@ -246,6 +329,7 @@ const mount: ControlUiView = (container, initial) => {
                       "switchboard-column",
                       { "switchboard-column--collapsed": isCollapsed() },
                     ]}
+                    id={`switchboard-column-${columnKey(column)}`}
                     data-column={columnKey(column)}
                     aria-label={column}
                   >
@@ -255,33 +339,7 @@ const mount: ControlUiView = (container, initial) => {
                         aria-hidden="true"
                         style={{ background: columnAccent[column] }}
                       />
-                      <Show when={phone()} fallback={<h2>{column}</h2>}>
-                        <select
-                          class="switchboard-column-picker"
-                          aria-label="Choose column"
-                          value={column}
-                          onChange={(event) => {
-                            const picker = event.currentTarget;
-                            const next = rail?.children[picker.selectedIndex];
-                            picker.value = column;
-                            if (rail && next) {
-                              rail.scrollBy({
-                                left:
-                                  next.getBoundingClientRect().left -
-                                  rail.getBoundingClientRect().left,
-                                behavior: "instant",
-                              });
-                              (next.querySelector("select") as HTMLSelectElement | null)?.focus({
-                                preventScroll: true,
-                              });
-                            }
-                          }}
-                        >
-                          <For each={SWITCHBOARD_COLUMNS}>
-                            {(name) => <option value={name}>{name}</option>}
-                          </For>
-                        </select>
-                      </Show>
+                      <h2>{column}</h2>
                       <span aria-label={`${entries().length} cards`}>{entries().length}</span>
                       <button
                         class="switchboard-column-toggle"
@@ -293,6 +351,9 @@ const mount: ControlUiView = (container, initial) => {
                       />
                     </header>
                     <div id={stackId} class="switchboard-stack" hidden={isCollapsed()}>
+                      <Show when={phone() && !entries().length}>
+                        <p class="switchboard-empty">{emptyColumn[column]}</p>
+                      </Show>
                       <For each={entries()} keyed={(card) => card.id}>
                         {(card) => {
                           const summary = () =>
@@ -339,6 +400,16 @@ const mount: ControlUiView = (container, initial) => {
               }}
             </For>
           </div>
+          <Show when={phone() && home()}>
+            {(agent) => (
+              <a
+                class="btn switchboard-talk"
+                href={`${host.basePath}/chat/${encodeURIComponent(agent())}`}
+              >
+                Talk to orchestrator
+              </a>
+            )}
+          </Show>
           <Show when={selected()} keyed>
             {(id) => (
               <Show

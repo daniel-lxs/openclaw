@@ -256,7 +256,7 @@ suite.define(() => {
       },
     );
   });
-  it("fits a whole card in the phone viewport and jumps to a named column", async () => {
+  it("opens a phone on the cards that need attention and jumps to a named column", async () => {
     await suite.withPage({ viewport: { width: 390, height: 844 } }, async ({ page }) => {
       await installNativePluginMockGateway(page, {
         nativePlugins,
@@ -266,16 +266,17 @@ suite.define(() => {
       await page.goto(suite.server.baseUrl + url);
       const board = page.locator(".switchboard");
       const rail = board.locator(".switchboard-columns");
-      await board.getByLabel("Choose column").first().selectOption("Needs my attention");
+      const inView = (id: string) =>
+        board.locator(`[data-card-id="${id}"]`).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return box.left >= 0 && box.right <= window.innerWidth;
+        });
       const tile = board.locator('[data-card-id="editorial"]');
-      await expect
-        .poll(() =>
-          tile.evaluate((el) => {
-            const box = el.getBoundingClientRect();
-            return box.left >= 0 && box.right <= window.innerWidth;
-          }),
-        )
-        .toBe(true);
+      await expect.poll(() => inView("editorial")).toBe(true);
+      await board.getByRole("tab", { name: /Stalled/ }).click();
+      await expect.poll(() => inView("window")).toBe(true);
+      await board.getByRole("tab", { name: /Needs my attention/ }).click();
+      await expect.poll(() => inView("editorial")).toBe(true);
       expect(await rail.evaluate((el) => getComputedStyle(el).scrollSnapType)).toBe("x mandatory");
       expect(await board.getByText("Collapse empty").count()).toBe(0);
       await tile.click();

@@ -302,10 +302,10 @@
 }
 @media (max-width: 700px) {
   .switchboard {
-    gap: 10px;
+    gap: 0;
     width: 100%;
     box-sizing: border-box;
-    padding-inline: 0;
+    padding: 0;
   }
   /* The mobile shell already names the page in its top bar. */
   .shell--mobile-nav .switchboard-heading .page-title {
@@ -316,58 +316,118 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .switchboard-heading {
-    flex-wrap: wrap;
+  .switchboard-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    gap: 6px;
+    padding: 2px 0 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: var(--bg);
   }
-  .switchboard-controls {
-    width: 100%;
-    flex-wrap: nowrap;
-    justify-content: space-between;
-  }
-  .switchboard-controls .btn {
-    min-height: 44px;
+  .switchboard-tab {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 600;
     white-space: nowrap;
+    cursor: pointer;
+  }
+  .switchboard-tab[aria-selected="true"] {
+    border-color: transparent;
+    background: var(--bg-elevated);
+    color: var(--text);
+  }
+  .switchboard-tab[data-empty]:not([aria-selected="true"]) {
+    opacity: 0.6;
+  }
+  .switchboard-tab-count {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
   }
   .switchboard-columns {
     --switchboard-expanded-track: 100%;
     --switchboard-collapsed-track: 100%;
+    flex: 1 1 auto;
+    align-items: stretch;
+    gap: 0;
     width: 100%;
     min-width: 0;
+    padding-bottom: 88px;
     box-sizing: border-box;
     scroll-snap-type: x mandatory;
     overscroll-behavior-x: contain;
+    scrollbar-width: none;
   }
   .switchboard-column {
     box-sizing: border-box;
     scroll-snap-align: start;
     scroll-snap-stop: always;
-    min-height: 0;
+    min-height: 60dvh;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
   .switchboard-column-heading {
-    margin-bottom: 8px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .switchboard-column-picker {
-    min-height: 44px;
-    max-width: calc(100% - 4rem);
-    border: 0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-weight: 650;
-  }
-  .switchboard-column-toggle,
   .switchboard-card > .switchboard-placement {
     display: none;
   }
   .switchboard-stack {
     grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
   .switchboard-card {
     min-width: 0;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: 12px;
+  }
+  .switchboard-card h3 {
+    font-size: 0.98rem;
+    line-height: 1.35;
   }
   .switchboard-card p {
-    display: block;
-    overflow: visible;
+    -webkit-line-clamp: 2;
+    font-size: 0.86rem;
+  }
+  .switchboard-empty {
+    margin: 0;
+    padding: 18vh 24px 0;
+    color: var(--muted);
+    text-align: center;
+  }
+  .switchboard-talk {
+    position: fixed;
+    right: calc(16px + var(--safe-area-right, 0px));
+    bottom: calc(16px + var(--shell-safe-area-bottom, env(safe-area-inset-bottom, 0px)));
+    z-index: 2;
+    min-height: 48px;
+    padding-inline: 20px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--text);
+    color: var(--bg);
+    box-shadow: var(--shadow-lg);
+    font-weight: 600;
   }
   .switchboard-detail-body,
   .switchboard-detail-header {

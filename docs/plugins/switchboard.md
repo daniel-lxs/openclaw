@@ -5,7 +5,7 @@ read_when:
 title: "Switchboard"
 ---
 
-Open **Switchboard** in the Control UI. On a phone, swipe between columns or tap a column name to jump to it. Tap a card title to open it.
+Open **Switchboard** in the Control UI. On a phone, the board opens on **Needs my attention** when something is waiting. Swipe between columns or tap a column name at the top to jump to it. Tap a card title to open it.
 
 Choose **Talk to orchestrator** to discuss a card, or **Write a reply** to include its question. The card title appears above the message box. It goes with your next message. Choose **×** to remove it before sending, or **Attach card** to add it again later.
 
