@@ -1,4 +1,6 @@
+import type { ChatWorkContext } from "../../../../packages/gateway-protocol/src/chat-work-context.js";
 import { isAbortTrigger } from "../../../../src/auto-reply/reply/abort-trigger-text.js";
+import { captureChatWorkContext } from "../../../../src/chat/work-context.js";
 import type { SessionsListResult } from "../../api/types.ts";
 import { readOfflineStorageScope } from "../../app/boot-record.ts";
 import type { RetainedChatSubmission } from "../../app/chat-submissions.ts";
@@ -11,6 +13,7 @@ import { sameQueuedDeliveryVersion } from "../../lib/chat/outbox-store-codec.ts"
 import type { StoredChatOutboxScope } from "../../lib/chat/outbox-store-scope.ts";
 import { chatOutboxDeliveryKey } from "../../lib/chat/outbox-store.ts";
 import { formatUiError } from "../../lib/format-error.ts";
+import { captureMcpAppContext } from "../../lib/mcp-app-context.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import { visibleSessionMatches } from "../../lib/sessions/navigation.ts";
 import {
@@ -81,6 +84,35 @@ export function acceptsChatAmbientContext(
     !message.startsWith("!") &&
     !isAbortTrigger(quotedMessage)
   );
+}
+
+// A second send may have captured the same attachment while the first was staging files.
+const admittedWorkContexts = new WeakSet<ChatWorkContext>();
+
+export function prepareChatAmbientContext(
+  host: ChatHost,
+  sessionKey: string,
+  agentId: string | undefined,
+  allowed: boolean,
+  edited?: ChatQueueItem,
+) {
+  const current = allowed && !edited ? host.getWorkContext?.() : undefined;
+  const snapshot = allowed ? (edited ? edited.workContext : current) : undefined;
+  return {
+    workContext: snapshot ? captureChatWorkContext(snapshot) : undefined,
+    appContext: allowed
+      ? edited
+        ? edited.appContext
+        : captureMcpAppContext(host.client, sessionKey, agentId)
+      : undefined,
+    alreadyAdmitted: () => current !== undefined && admittedWorkContexts.has(current),
+    admit() {
+      if (current && host.onWorkContextAdmitted) {
+        admittedWorkContexts.add(current);
+        host.onWorkContextAdmitted(current);
+      }
+    },
+  };
 }
 
 /** Commands and Goals have their own terminal receipts; chat needs input consumption. */

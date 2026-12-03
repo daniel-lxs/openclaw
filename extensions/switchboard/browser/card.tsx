@@ -143,6 +143,7 @@ export function CardDrawer(props: {
       label: title(),
       context: {
         page: "switchboard",
+        title: props.card.title,
         detail: {
           cardId: props.card.id,
           ...(question && { questionId: question.id, excerpt: text(question.text) }),

@@ -44,6 +44,11 @@ const mount: ControlUiView = (container, initial) => {
   let trailing = false;
   let opener: HTMLElement | undefined;
   let heading: HTMLElement | undefined;
+  let rail: HTMLDivElement | undefined;
+  const phoneWidth = window.matchMedia("(max-width: 700px)");
+  const [phone, setPhone] = createSignal(phoneWidth.matches);
+  const resized = () => setPhone(phoneWidth.matches);
+  phoneWidth.addEventListener("change", resized);
   const [board, setBoard] = createSignal<SwitchboardCardList>();
   const cards = () => board()?.cards;
   const [collapsed, setCollapsed] = createSignal(readCollapsedColumns(storageKey));
@@ -180,7 +185,7 @@ const mount: ControlUiView = (container, initial) => {
                 </a>
               )}
             </Show>
-            <Show when={cards()}>
+            <Show when={cards() && !phone()}>
               <button
                 class="btn"
                 type="button"
@@ -221,6 +226,7 @@ const mount: ControlUiView = (container, initial) => {
         <Show when={cards()}>
           <div
             class="switchboard-columns"
+            ref={(element) => (rail = element)}
             style={{
               "grid-template-columns": SWITCHBOARD_COLUMNS.map((column) =>
                 collapsed().has(column)
@@ -232,7 +238,7 @@ const mount: ControlUiView = (container, initial) => {
             <For each={SWITCHBOARD_COLUMNS}>
               {(column) => {
                 const entries = () => columns().get(column) ?? [];
-                const isCollapsed = () => collapsed().has(column);
+                const isCollapsed = () => !phone() && collapsed().has(column);
                 const stackId = `switchboard-stack-${columnKey(column)}`;
                 return (
                   <section
@@ -249,7 +255,33 @@ const mount: ControlUiView = (container, initial) => {
                         aria-hidden="true"
                         style={{ background: columnAccent[column] }}
                       />
-                      <h2>{column}</h2>
+                      <Show when={phone()} fallback={<h2>{column}</h2>}>
+                        <select
+                          class="switchboard-column-picker"
+                          aria-label="Choose column"
+                          value={column}
+                          onChange={(event) => {
+                            const picker = event.currentTarget;
+                            const next = rail?.children[picker.selectedIndex];
+                            picker.value = column;
+                            if (rail && next) {
+                              rail.scrollBy({
+                                left:
+                                  next.getBoundingClientRect().left -
+                                  rail.getBoundingClientRect().left,
+                                behavior: "instant",
+                              });
+                              (next.querySelector("select") as HTMLSelectElement | null)?.focus({
+                                preventScroll: true,
+                              });
+                            }
+                          }}
+                        >
+                          <For each={SWITCHBOARD_COLUMNS}>
+                            {(name) => <option value={name}>{name}</option>}
+                          </For>
+                        </select>
+                      </Show>
                       <span aria-label={`${entries().length} cards`}>{entries().length}</span>
                       <button
                         class="switchboard-column-toggle"
@@ -348,6 +380,7 @@ const mount: ControlUiView = (container, initial) => {
       heading?.focus();
     },
     dispose() {
+      phoneWidth.removeEventListener("change", resized);
       active = false;
       reading = undefined;
       stopHost();

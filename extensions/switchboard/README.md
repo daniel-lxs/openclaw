@@ -5,3 +5,5 @@ Open **Switchboard** in the Control UI to see what your orchestrator is working 
 The orchestrator puts each card in **Parked**, **Needs my attention**, **Working**, **Stalled**, or **Done**. A card can link several conversations. Opening a conversation or finishing a worker run leaves its placement alone.
 
 Enable the bundled plugin with `openclaw plugins enable switchboard`. If the orchestrator has an explicit tool allowlist, include the `switchboard` plugin there. [Switchboard guide](../../docs/plugins/switchboard.md)
+
+Use card titles and worker names in messages and links. Keep session keys, card IDs, Git branches and commits in tool calls and evidence unless the person asks for those details.

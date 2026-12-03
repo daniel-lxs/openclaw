@@ -234,6 +234,7 @@ export abstract class ChatPaneStateOwner {
   compact = false;
   onBackToSubagents?: () => void = undefined;
   workContext?: ChatWorkContext = undefined;
+  onWorkContextAdmitted?: (context: ChatWorkContext) => void;
   workContextContent?: JSX.Element = undefined;
   // Route ownership settles after retained-pane preview; dashboard activity follows
   // the pane the user can already see so its warmed runtime paints immediately.

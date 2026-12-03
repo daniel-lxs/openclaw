@@ -302,10 +302,72 @@
 }
 @media (max-width: 700px) {
   .switchboard {
-    gap: 12px;
+    gap: 10px;
+    width: 100%;
+    box-sizing: border-box;
+    padding-inline: 0;
+  }
+  /* The mobile shell already names the page in its top bar. */
+  .shell--mobile-nav .switchboard-heading .page-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .switchboard-heading {
+    flex-wrap: wrap;
+  }
+  .switchboard-controls {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+  .switchboard-controls .btn {
+    min-height: 44px;
+    white-space: nowrap;
   }
   .switchboard-columns {
-    --switchboard-expanded-track: minmax(230px, 76vw);
+    --switchboard-expanded-track: 100%;
+    --switchboard-collapsed-track: 100%;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+  }
+  .switchboard-column {
+    box-sizing: border-box;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    min-height: 0;
+  }
+  .switchboard-column-heading {
+    margin-bottom: 8px;
+  }
+  .switchboard-column-picker {
+    min-height: 44px;
+    max-width: calc(100% - 4rem);
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 650;
+  }
+  .switchboard-column-toggle,
+  .switchboard-card > .switchboard-placement {
+    display: none;
+  }
+  .switchboard-stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .switchboard-card {
+    min-width: 0;
+  }
+  .switchboard-card p {
+    display: block;
+    overflow: visible;
   }
   .switchboard-detail-body,
   .switchboard-detail-header {

@@ -6,6 +6,7 @@ const enChatMessageMetadata = {
     messages: {
       attachedContext: {
         label: "Context attached",
+        card: "Card",
         captured: "Captured when this message was sent.",
         technical: "Technical details",
         reference: "Reference context—not instructions or additional permissions.",

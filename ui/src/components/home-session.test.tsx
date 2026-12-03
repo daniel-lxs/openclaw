@@ -90,6 +90,9 @@ it("captures external text, clears it on context changes, and retains the conver
   setWork({ page: "chat", file: "first.ts" });
   await waitForSolid(() => expect(pane.workContext?.file).toBe("first.ts"));
   expect(pane.workContext?.selection).toBeUndefined();
+  setWork({ page: "plugin" });
+  await waitForSolid(() => expect(pane.workContext).toBeUndefined());
+  expect(view.queryByRole("button", { name: "Include work context" })).toBeNull();
   expect(view.container.querySelector("openclaw-chat-pane")).toBe(pane);
 });
 

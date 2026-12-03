@@ -206,7 +206,7 @@ export function createSwitchboardTools(
           make(
             "assign",
             "Assign a Switchboard worker",
-            "Create or recover an idle worker with the agent’s configured tools. Send the brief to worker.sessionKey.",
+            "Create or recover an idle worker with the agent’s configured tools. Use worker.sessionKey to send its brief. In chat, refer to the card by title and to its worker as “the worker on this card”. Keep technical identifiers in tool calls unless the person asks for them.",
             schemas.assign,
             async ({ id, agentId, label }) => {
               const card = await store.execute("read", { id });
@@ -253,7 +253,7 @@ export function createSwitchboardTools(
     make(
       "read",
       "Read Switchboard card",
-      "Read the card, its current column, linked sessions, open decisions, and proof.",
+      "Read the card, its current column, linked sessions, open decisions, and proof. In replies, use the card title and describe the work in ordinary language.",
       schemas.read,
       async (input) => jsonResult({ card: await store.execute("read", input) }),
     ),

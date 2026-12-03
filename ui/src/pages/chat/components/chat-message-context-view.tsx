@@ -18,7 +18,9 @@ export function MessageWorkContext(props: { message: unknown }) {
           <span aria-hidden="true">
             <Icon name="layers" />
           </span>
-          {t("chat.messages.attachedContext.label")}
+          {snapshot().page === "switchboard" && snapshot().title
+            ? snapshot().title
+            : t("chat.messages.attachedContext.label")}
           <span class="chat-context-attachment__chevron" aria-hidden="true">
             <Icon name="chevronRight" />
           </span>
@@ -29,8 +31,16 @@ export function MessageWorkContext(props: { message: unknown }) {
             <For each={fields}>
               {(field) => (
                 <Show when={snapshot()[field]}>
-                  <dt>{t(`chat.messages.attachedContext.${field}`)}</dt>
-                  <dd>{snapshot()[field]}</dd>
+                  <dt>
+                    {field === "title" && snapshot().page === "switchboard"
+                      ? t("chat.messages.attachedContext.card")
+                      : t(`chat.messages.attachedContext.${field}`)}
+                  </dt>
+                  <dd>
+                    {field === "page" && snapshot().page === "switchboard"
+                      ? "Switchboard"
+                      : snapshot()[field]}
+                  </dd>
                 </Show>
               )}
             </For>

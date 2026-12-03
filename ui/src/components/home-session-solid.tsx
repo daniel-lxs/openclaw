@@ -30,6 +30,7 @@ type Props = {
   homeDock?: boolean;
   contextLabel: string;
   workContext: ChatWorkContext;
+  requestedContext?: ChatWorkContext;
 };
 
 function HomeSelectionTargetRegistration(props: {
@@ -74,10 +75,8 @@ export function HomeSession(input: Partial<Props>) {
       : true;
   });
   const [includeContext, setIncludeContext] = createSignal(() => {
-    // Each explicit dock link attaches its reference. Home keeps the choice as the page changes.
-    if (!input.homeDock) {
-      workContext();
-    }
+    // Opening a card explicitly attaches it again, even in the same conversation.
+    input.requestedContext;
     return true;
   });
   const [selectionAvailable, setSelectionAvailable] = createSignal(false);
@@ -98,10 +97,15 @@ export function HomeSession(input: Partial<Props>) {
     scope();
     return "";
   });
-  const context = createMemo(() => ({
-    ...workContext(),
-    selection: selection() || undefined,
-  }));
+  const canAttach = () => {
+    const current = workContext();
+    return current.page !== "plugin" || Boolean((current.title && current.detail) || selection());
+  };
+  const attached = createMemo(() =>
+    includeContext() && canAttach()
+      ? { ...workContext(), selection: selection() || undefined }
+      : undefined,
+  );
   const owner = () => JSON.stringify([app.gateway.connection.gatewayUrl, agentId(), sessionKey()]);
   const externalSelection = () => {
     const selected = window.getSelection();
@@ -139,11 +143,15 @@ export function HomeSession(input: Partial<Props>) {
   const contextControls = (
     <div class="assistant-panel-context">
       <Show
-        when={includeContext()}
+        when={attached()}
         fallback={
-          <button type="button" class="btn btn--sm" onClick={() => setIncludeContext(true)}>
-            {t("assistantPanel.includeContext")}
-          </button>
+          <Show when={canAttach()}>
+            <button type="button" class="btn btn--sm" onClick={() => setIncludeContext(true)}>
+              {workContext().detail?.cardId
+                ? t("assistantPanel.attachCard")
+                : t("assistantPanel.includeContext")}
+            </button>
+          </Show>
         }
       >
         <div class="chat-context-attachment__summary">
@@ -154,7 +162,10 @@ export function HomeSession(input: Partial<Props>) {
             class="composer-context-strip__dismiss"
             label={t("assistantPanel.removeContext")}
             icon="x"
-            onClick={() => setIncludeContext(false)}
+            onClick={() => {
+              setIncludeContext(false);
+              setSelection("");
+            }}
           />
         </div>
       </Show>
@@ -210,7 +221,13 @@ export function HomeSession(input: Partial<Props>) {
                 prop:compact={true}
                 prop:viewport={{ narrow: true }}
                 prop:workContextContent={contextControls}
-                prop:workContext={includeContext() ? context() : undefined}
+                prop:workContext={attached()}
+                prop:onWorkContextAdmitted={(sent: ChatWorkContext) => {
+                  if (sent === attached()) {
+                    setIncludeContext(false);
+                    setSelection("");
+                  }
+                }}
               />
             )}
           </Show>

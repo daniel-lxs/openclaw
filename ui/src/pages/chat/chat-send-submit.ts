@@ -1,8 +1,5 @@
 import { shouldForwardModelCommandToServer } from "../../../../src/auto-reply/commands-registry.shared.js";
-import {
-  captureChatWorkContext,
-  formatChatWorkContext,
-} from "../../../../src/chat/work-context.js";
+import { formatChatWorkContext } from "../../../../src/chat/work-context.js";
 import { normalizeChatFollowUpModeOverride } from "../../app/settings.ts";
 import { t } from "../../i18n/index.ts";
 import { registerChatGoalsEnglish } from "../../i18n/locales/en-chat-goals.ts";
@@ -14,7 +11,6 @@ import { resolveCurrentUserIdentity } from "../../lib/chat/current-user-identity
 import { trimHumanMentions } from "../../lib/chat/human-mentions.ts";
 import { outboxStorageScope } from "../../lib/chat/outbox-payload-store.runtime.ts";
 import { captureChatOutboxAdmission } from "../../lib/chat/outbox-store.ts";
-import { captureMcpAppContext } from "../../lib/mcp-app-context.ts";
 import { scopedAgentIdForSession, visibleSessionMatches } from "../../lib/sessions/navigation.ts";
 import { resolveUiConversationIdentity } from "../../lib/sessions/session-key.ts";
 import { showToast } from "../../lib/toast.ts";
@@ -53,6 +49,7 @@ import {
 import { resolveDisplayedLeafEntryId } from "./chat-send-request.ts";
 import {
   acceptsChatAmbientContext,
+  prepareChatAmbientContext,
   chatSendAdmissionHoldReason,
   chatSendHoldReason,
   formatChatQueueAdmissionError,
@@ -499,18 +496,14 @@ export async function handleSendChat(
     : replyTarget?.sourceMessageId?.trim() || undefined;
   const quotedMessage =
     replyTarget && !replyToId && !intent ? prependReplyQuote(message, replyTarget) : message;
-  const acceptsAmbientContext = acceptsChatAmbientContext(userMessage, quotedMessage, intent);
-  const context = acceptsAmbientContext
-    ? isInlineEditSubmission
-      ? inlineEdit.source.workContext
-      : host.getWorkContext?.()
-    : undefined;
-  const workContext = context ? captureChatWorkContext(context) : undefined;
-  const appContext = acceptsAmbientContext
-    ? isInlineEditSubmission
-      ? inlineEdit.source.appContext
-      : captureMcpAppContext(host.client, submittedSessionKey, submitGuardOptions.scope.agentId)
-    : undefined;
+  const ambient = prepareChatAmbientContext(
+    host,
+    submittedSessionKey,
+    submitGuardOptions.scope.agentId,
+    acceptsChatAmbientContext(userMessage, quotedMessage, intent),
+    isInlineEditSubmission ? inlineEdit.source : undefined,
+  );
+  const { workContext, appContext } = ambient;
   // Annotation and fallback-reply prefixes shift mentions; structured work context never does.
   const mentionOffset = quotedMessage.length - userMessage.length;
   const effectiveMentions = submitted.mentions?.map((mention) => ({
@@ -657,6 +650,9 @@ export async function handleSendChat(
       recordNonTranscriptInputHistory(host, userMessage);
     }
 
+    if (ambient.alreadyAdmitted()) {
+      delete queued.workContext;
+    }
     queued = chatOutboxOwner(host).keep(host, admission.scope, queued);
     scheduleChatScroll(host, true, true, { source: "manual" });
     const admissionResult = chatOutboxOwner(host).admit(
@@ -706,6 +702,9 @@ export async function handleSendChat(
       return;
     }
     setChatError(host, null);
+    if (queued.workContext) {
+      ambient.admit();
+    }
     opts?.onOutboxAdmitted?.();
     const sendResult = await withChatSubmitHandoff(
       host,

@@ -99,6 +99,7 @@ export const AssistantPanelContent = defineSolidBridge<Props>(
               agentId={props.agentId}
               homeDock={props.destination === "home"}
               workContext={workContext()}
+              requestedContext={props.sessionContext}
               contextLabel={contextLabel()}
             />
           ) : (

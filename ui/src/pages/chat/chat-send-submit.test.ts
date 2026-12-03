@@ -396,6 +396,27 @@ describe("reply submission", () => {
 });
 
 describe("Home work context admission", () => {
+  it("gives an attached card to one outbox message, including offline sends", async () => {
+    const card = {
+      page: "switchboard",
+      title: "Review the welcome email",
+      detail: { cardId: "card-1" },
+    };
+    const onWorkContextAdmitted = vi.fn();
+    const host = makeChatHost({
+      connected: false,
+      chatMessage: "First",
+      requestHandlers: { "chat.send": { status: "started" } },
+      getWorkContext: () => card,
+      onWorkContextAdmitted,
+    });
+    await handleSendChat(host);
+    host.chatMessage = "Second";
+    await handleSendChat(host);
+    expect(host.chatQueue.map((item) => item.workContext)).toEqual([card, undefined]);
+    expect(onWorkContextAdmitted).toHaveBeenCalledExactlyOnceWith(card);
+  });
+
   it.each([
     "queued",
     "included",

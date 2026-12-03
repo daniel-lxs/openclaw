@@ -401,7 +401,7 @@ export type ControlUiHost = {
       /** Dock tab title. */
       label: string;
       /** Untrusted ambient reference data, never instructions or access authority. */
-      context?: { page: string; detail?: Readonly<Record<string, string>> };
+      context?: { page: string; title?: string; detail?: Readonly<Record<string, string>> };
     }) => void;
     close: () => void;
     readonly openSessionKey: string | null;

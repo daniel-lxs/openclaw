@@ -13,6 +13,7 @@ const enAssistantContext = {
     dockRight: en.assistantPanel.dockRight,
     removeContext: "Remove work context",
     includeContext: "Include work context",
+    attachCard: "Attach card",
     selection: "Selected text",
     attachSelection: "Attach selected text",
     attachSelectionTooltip: "Attach selection",

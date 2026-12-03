@@ -5,7 +5,9 @@ read_when:
 title: "Switchboard"
 ---
 
-Open **Switchboard** in the Control UI to see the orchestrator’s cards. Look in **Needs my attention** for a decision. Open a card and choose **Talk to orchestrator** to open the orchestrator’s main chat beside the board. The card title appears above the message box. Choose **Write a reply** under a question to include that question too. Select **×** beside the card title to remove it from your message. Send your message when you’re ready.
+Open **Switchboard** in the Control UI. On a phone, swipe between columns or tap a column name to jump to it. Tap a card title to open it.
+
+Choose **Talk to orchestrator** to discuss a card, or **Write a reply** to include its question. The card title appears above the message box. It goes with your next message. Choose **×** to remove it before sending, or **Attach card** to add it again later.
 
 | Column             | What belongs there                               |
 | ------------------ | ------------------------------------------------ |

@@ -58,6 +58,10 @@ openclaw-assistant-panel-content[destination="home"] .chat-context-attachment {
   font-size: 12px;
 }
 
+.assistant-panel-context:empty {
+  display: none;
+}
+
 .assistant-panel-context .chat-context-attachment__summary {
   min-width: 0;
 }

@@ -241,6 +241,7 @@ suite.define(() => {
           message: "Publish tomorrow morning.",
           workContext: {
             page: "switchboard",
+            title: legacyAsk.title,
             detail: {
               cardId: "window",
               questionId: "window-question",
@@ -248,10 +249,40 @@ suite.define(() => {
             },
           },
         });
+        await pill.waitFor({ state: "hidden" });
+        await panel.getByRole("button", { name: "Attach card" }).click();
+        await pill.waitFor();
         expect(await board.locator("[draggable=true],select").count()).toBe(0);
       },
     );
   });
+  it("fits a whole card in the phone viewport and jumps to a named column", async () => {
+    await suite.withPage({ viewport: { width: 390, height: 844 } }, async ({ page }) => {
+      await installNativePluginMockGateway(page, {
+        nativePlugins,
+        controlUiTabs: [tab],
+        methodResponses: { "switchboard.cards.list": { cards: [card, legacyAsk], orchestrator } },
+      });
+      await page.goto(suite.server.baseUrl + url);
+      const board = page.locator(".switchboard");
+      const rail = board.locator(".switchboard-columns");
+      await board.getByLabel("Choose column").first().selectOption("Needs my attention");
+      const tile = board.locator('[data-card-id="editorial"]');
+      await expect
+        .poll(() =>
+          tile.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return box.left >= 0 && box.right <= window.innerWidth;
+          }),
+        )
+        .toBe(true);
+      expect(await rail.evaluate((el) => getComputedStyle(el).scrollSnapType)).toBe("x mandatory");
+      expect(await board.getByText("Collapse empty").count()).toBe(0);
+      await tile.click();
+      await page.getByRole("button", { name: "Talk to orchestrator" }).last().waitFor();
+    });
+  });
+
   it("persists column collapse, updates hidden counts, and supports one-shot bulk actions", async () => {
     await suite.withPage(
       { locale: "en-US", viewport: { width: 1480, height: 920 } },

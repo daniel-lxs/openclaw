@@ -38,6 +38,7 @@ export type ChatHost = ToolStreamHost &
     captureComposerRecoveryOwner?: () => ChatComposerRecoveryOwner | undefined;
     /** Captured once at submit; queued delivery never re-reads the current page. */
     getWorkContext?: () => ChatWorkContext | undefined;
+    onWorkContextAdmitted?: (context: ChatWorkContext) => void;
     chatGoalDraftMode?: ChatGoalDraftMode | null;
     selectedChatSessionIncognito?: boolean;
     /** Pane-local row draft while a queued message remains held in the outbox. */
