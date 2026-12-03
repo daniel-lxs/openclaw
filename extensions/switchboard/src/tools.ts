@@ -28,7 +28,12 @@ const sessionKeys = Type.Optional(
   }),
 );
 const fields = {
-  notes: Type.Optional(Type.String()),
+  notes: Type.Optional(
+    Type.String({
+      description:
+        "Private working notes, such as a worker brief. Not shown on the board; tell the person what happened with switchboard_report.",
+    }),
+  ),
   column: Type.Optional(columnField),
   sessionKeys,
   priority: Type.Optional(

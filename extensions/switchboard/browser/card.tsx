@@ -135,8 +135,7 @@ function CardDetail(
     const next = report()?.next;
     return next?.kind === "try" ? webUrl(next.url) : undefined;
   };
-  const line = () => text(report()?.line || props.card.notes || "");
-  const notes = () => (report()?.line && props.card.notes ? text(props.card.notes) : "");
+  const line = () => text(report()?.line ?? "");
   const links = createMemo(() => {
     const result = new Map<string, string>();
     if (webUrl(props.card.sourceUrl)) {
@@ -326,12 +325,6 @@ function CardDetail(
               </ul>
             </section>
           </Show>
-          <Show when={notes() && notes() !== line()}>
-            <section>
-              <h3>Notes</h3>
-              <p>{notes()}</p>
-            </section>
-          </Show>
           <Show when={props.card.comments?.length}>
             <section>
               <h3>Updates</h3>
@@ -359,16 +352,6 @@ function CardDetail(
                               timeStyle: "short",
                             })}
                           </time>
-                        </Show>
-                        <Show when={entry().sessionKey || entry().runId}>
-                          <small>
-                            {[
-                              entry().sessionKey && `Session ${text(entry().sessionKey!)}`,
-                              entry().runId && `Run ${text(entry().runId!)}`,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </small>
                         </Show>
                       </li>
                     );

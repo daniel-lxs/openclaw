@@ -395,8 +395,7 @@ const mount: ControlUiView = (container, initial) => {
                       </Show>
                       <For each={entries()} keyed={(card) => card.id}>
                         {(card) => {
-                          const summary = () =>
-                            host.redact(card().report?.line || card().notes || "");
+                          const summary = () => host.redact(card().report?.line ?? "");
                           return (
                             <article class="switchboard-card" data-card-id={card().id}>
                               <h3>

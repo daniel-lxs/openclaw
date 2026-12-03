@@ -659,7 +659,7 @@ button.switchboard-answer:hover:not(:disabled) {
   padding: 7px 0;
   border-top: 1px solid var(--border);
 }
-.switchboard-activity :is(time, small) {
+.switchboard-activity time {
   color: var(--muted);
   font-size: 0.76rem;
 }
