@@ -137,7 +137,7 @@ export function Questions(props: {
                 when={sent() === undefined}
                 fallback={
                   <p class="switchboard-answers" role="status">
-                    <span class="switchboard-answer" aria-current="true">
+                    <span class="btn btn--sm active" aria-current="true">
                       {text(sent()!)}
                     </span>
                     <span class="switchboard-answer-note">Sent</span>
@@ -149,11 +149,11 @@ export function Questions(props: {
                     {(choice) => (
                       <Show
                         when={props.writable}
-                        fallback={<span class="switchboard-answer">{text(choice.label)}</span>}
+                        fallback={<span class="btn btn--sm">{text(choice.label)}</span>}
                       >
                         <button
                           type="button"
-                          class="switchboard-answer"
+                          class="btn btn--sm"
                           disabled={Boolean(sending())}
                           onClick={() => void answer(ask(), choice)}
                         >
@@ -165,7 +165,7 @@ export function Questions(props: {
                   <Show when={props.writable && props.onSomethingElse}>
                     <button
                       type="button"
-                      class="switchboard-answer switchboard-answer--other"
+                      class="btn btn--sm btn--ghost"
                       onClick={() => props.onSomethingElse?.()}
                     >
                       {choices(ask()).length ? "Something else" : "Answer"}

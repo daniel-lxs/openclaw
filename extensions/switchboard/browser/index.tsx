@@ -9,7 +9,7 @@ import {
   type SwitchboardCardList,
   type SwitchboardColumn,
 } from "../src/contract.js";
-import { CardPane, CardSheet, Placement, type SessionRow } from "./card.js";
+import { CardPane, CardSheet, type SessionRow } from "./card.js";
 import { createAnswers, dockCard, followDocked, Questions } from "./questions.js";
 import "./styles.css";
 
@@ -209,6 +209,8 @@ const mount: ControlUiView = (container, initial) => {
       }
       return grouped;
     });
+    const folded = (column: SwitchboardColumn) =>
+      !phone() && (collapsed().has(column) || !columns().get(column)?.length);
     const byId = createMemo(() => new Map((cards() ?? []).map((card) => [card.id, card])));
     const answers = createAnswers();
     createEffect(
@@ -269,21 +271,11 @@ const mount: ControlUiView = (container, initial) => {
                   </a>
                 )}
               </Show>
-              <Show when={cards()}>
-                <button
-                  class="btn"
-                  type="button"
-                  onClick={() =>
-                    saveCollapsed(
-                      new Set([
-                        ...collapsed(),
-                        ...SWITCHBOARD_COLUMNS.filter((column) => !columns().get(column)?.length),
-                      ]),
-                    )
-                  }
-                >
-                  Collapse empty
-                </button>
+              <Show
+                when={SWITCHBOARD_COLUMNS.some(
+                  (column) => collapsed().has(column) && columns().get(column)?.length,
+                )}
+              >
                 <button class="btn" type="button" onClick={() => saveCollapsed(new Set())}>
                   Expand all
                 </button>
@@ -351,7 +343,7 @@ const mount: ControlUiView = (container, initial) => {
             onScroll={followSwipe}
             style={{
               "grid-template-columns": SWITCHBOARD_COLUMNS.map((column) =>
-                collapsed().has(column)
+                folded(column)
                   ? "var(--switchboard-collapsed-track)"
                   : "var(--switchboard-expanded-track)",
               ).join(" "),
@@ -360,7 +352,7 @@ const mount: ControlUiView = (container, initial) => {
             <For each={SWITCHBOARD_COLUMNS}>
               {(column) => {
                 const entries = () => columns().get(column) ?? [];
-                const isCollapsed = () => !phone() && collapsed().has(column);
+                const isCollapsed = () => folded(column);
                 const stackId = `switchboard-stack-${columnKey(column)}`;
                 return (
                   <section
@@ -380,14 +372,16 @@ const mount: ControlUiView = (container, initial) => {
                       />
                       <h2>{column}</h2>
                       <span aria-label={`${entries().length} cards`}>{entries().length}</span>
-                      <button
-                        class="switchboard-column-toggle"
-                        type="button"
-                        aria-label={`${isCollapsed() ? "Expand" : "Collapse"} ${column}`}
-                        aria-expanded={isCollapsed() ? "false" : "true"}
-                        aria-controls={stackId}
-                        onClick={() => toggleColumn(column)}
-                      />
+                      <Show when={entries().length}>
+                        <button
+                          class="switchboard-column-toggle"
+                          type="button"
+                          aria-label={`${isCollapsed() ? "Expand" : "Collapse"} ${column}`}
+                          aria-expanded={isCollapsed() ? "false" : "true"}
+                          aria-controls={stackId}
+                          onClick={() => toggleColumn(column)}
+                        />
+                      </Show>
                     </header>
                     <div id={stackId} class="switchboard-stack" hidden={isCollapsed()}>
                       <Show when={phone() && !entries().length}>
@@ -442,7 +436,6 @@ const mount: ControlUiView = (container, initial) => {
                                   }
                                 />
                               </Show>
-                              <Placement column={card().column} />
                             </article>
                           );
                         }}

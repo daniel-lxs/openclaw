@@ -42,8 +42,8 @@
   text-decoration: none;
 }
 .switchboard-columns {
-  --switchboard-expanded-track: minmax(195px, 1fr);
-  --switchboard-collapsed-track: minmax(128px, 152px);
+  --switchboard-expanded-track: minmax(260px, 420px);
+  --switchboard-collapsed-track: 44px;
   display: grid;
   align-items: start;
   gap: 12px;
@@ -54,37 +54,45 @@
 .switchboard-column {
   min-height: 220px;
   min-width: 0;
-  padding: 11px;
+  padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg-elevated) 46%, transparent);
 }
 .switchboard-column-heading {
-  margin: 1px 2px 13px;
+  min-height: 28px;
+  margin: 0 4px 8px;
   justify-content: flex-start;
-  gap: 7px;
+  gap: 8px;
 }
 .switchboard-column h2 {
-  font-size: 0.87rem;
-  font-weight: 650;
-  line-height: 1.25;
-}
-.switchboard-column--collapsed h2 {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 .switchboard-column-heading > span {
-  font-size: 0.76rem;
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .switchboard-column--collapsed {
-  min-height: 0;
+  padding-inline: 0;
 }
 .switchboard-column--collapsed .switchboard-column-heading {
-  margin-bottom: 1px;
+  flex-direction: column;
+  margin: 0;
+}
+.switchboard-column--collapsed h2 {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+.switchboard-column--collapsed .switchboard-column-toggle {
+  order: -1;
+  margin: 0;
+}
+.switchboard-column:not(:has(.switchboard-card)) h2 {
+  color: var(--muted);
+  font-weight: 500;
 }
 .switchboard-column-toggle {
   display: grid;
@@ -94,13 +102,13 @@
   height: 26px;
   margin-inline-start: auto;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
 .switchboard-column-toggle:hover {
-  background: var(--bg-elevated);
+  background: var(--bg-hover);
   color: var(--text);
 }
 .switchboard-column-toggle:focus-visible {
@@ -120,7 +128,7 @@
 }
 .switchboard-stack {
   display: grid;
-  gap: 9px;
+  gap: 8px;
 }
 .switchboard-stack[hidden] {
   display: none;
@@ -130,16 +138,20 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 9px;
-  padding: 13px;
+  gap: 6px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--bg-elevated);
+  border-radius: var(--radius-md);
+  background: var(--card);
   color: var(--text);
   text-decoration: none;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 .switchboard-card:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
 }
 .switchboard-card-link {
   color: inherit;
@@ -160,9 +172,11 @@
   outline-offset: 2px;
 }
 .switchboard-card h3 {
-  font-size: 0.93rem;
-  font-weight: 620;
-  line-height: 1.38;
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
 }
 .switchboard-card > p {
   margin: 0;
@@ -171,16 +185,16 @@
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 0.84rem;
-  line-height: 1.42;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .switchboard-placement {
   display: inline-flex;
   color: var(--muted);
   align-items: center;
   gap: 6px;
-  font-size: 0.77rem;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 500;
 }
 .switchboard-placement::before {
   content: "";
@@ -217,7 +231,7 @@
   overflow: hidden;
 }
 .switchboard-detail-header {
-  padding: 18px 20px 13px;
+  padding: 14px 12px 12px 20px;
   border-bottom: 1px solid var(--border);
   align-items: flex-start;
 }
@@ -225,19 +239,26 @@
   outline: none;
 }
 .switchboard-detail-header h2 {
-  font-size: 1.13rem;
+  padding-top: 6px;
+  color: var(--text-strong);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 1.4;
 }
 .switchboard-detail-header button {
   flex-shrink: 0;
-  font-size: 1.25rem;
+  font-size: 20px;
+  line-height: 1;
 }
 .switchboard-detail-body {
   display: grid;
   align-content: start;
   justify-items: start;
-  gap: 18px;
-  padding: 17px 20px 22px;
+  gap: 16px;
+  padding: 16px 20px 20px;
+  font-size: 13px;
+  line-height: 1.5;
   min-height: 0;
   overflow: auto;
 }
@@ -256,11 +277,12 @@
   margin-top: 5px;
 }
 .switchboard-result {
-  font-size: 1rem;
+  font-size: 14px;
 }
 .switchboard-detail h3 {
   margin-bottom: 6px;
-  font-size: 0.85rem;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--muted);
 }
 .switchboard-detail a:not(.btn) {
@@ -272,24 +294,22 @@
 .switchboard-decision {
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
-.switchboard-tags span,
-.switchboard-offer {
+.switchboard-tags span {
   border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 2px 7px;
-  font-size: 0.82rem;
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-size: 12px;
   color: var(--muted);
 }
 .switchboard-check,
 .switchboard-attachment {
   border-top: 1px solid var(--border);
   padding: 8px 0;
-  font-size: 0.88rem;
 }
 .switchboard-check-status {
-  font-size: 0.78rem;
+  font-size: 12px;
   text-transform: capitalize;
   color: var(--muted);
 }
@@ -307,7 +327,7 @@
   cursor: pointer;
 }
 .switchboard-attachment summary span {
-  font-size: 0.76rem;
+  font-size: 12px;
 }
 .switchboard-attachment img {
   max-width: 100%;
@@ -356,12 +376,12 @@
     min-height: 36px;
     padding: 0 12px;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--muted);
     font: inherit;
-    font-size: 0.86rem;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
   }
@@ -375,7 +395,7 @@
   }
   .switchboard-tab-count {
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
   .switchboard-columns {
@@ -409,38 +429,29 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .switchboard-card > .switchboard-placement {
-    display: none;
-  }
   .switchboard-stack {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
   .switchboard-card {
     min-width: 0;
-    gap: 4px;
-    padding: 12px 14px;
-    border-radius: 12px;
+    padding: 14px 16px;
+    border-radius: var(--radius-lg);
   }
   .switchboard-card h3 {
-    font-size: 0.98rem;
-    line-height: 1.35;
+    font-size: 15px;
   }
   .switchboard-card > p {
     -webkit-line-clamp: 2;
-    font-size: 0.86rem;
-  }
-  .switchboard-card .switchboard-questions {
-    margin-top: 6px;
+    font-size: 14px;
   }
   .switchboard-questions--compact .switchboard-question-text {
-    font-size: 0.92rem;
+    font-size: 14px;
   }
-  .switchboard-answer,
-  .switchboard-questions--compact .switchboard-answer {
-    min-height: 38px;
-    padding-inline: 14px;
-    font-size: 0.9rem;
+  .switchboard-answers .btn {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 14px;
   }
   .switchboard-empty {
     margin: 0;
@@ -456,7 +467,7 @@
     min-height: 48px;
     padding-inline: 20px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: var(--text);
     color: var(--bg);
     box-shadow: var(--shadow-lg);
@@ -504,6 +515,7 @@
   }
   .switchboard-sheet .switchboard-detail-body {
     gap: 14px;
+    font-size: 14px;
     padding: 4px 14px calc(18px + var(--shell-safe-area-bottom, env(safe-area-inset-bottom, 0px)));
   }
 }
@@ -523,8 +535,9 @@
   top: 0;
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
 }
 .switchboard-pane .switchboard-detail {
   max-height: calc(100dvh - 120px);
@@ -546,68 +559,34 @@
 }
 .switchboard-question-text {
   margin: 0;
-  color: var(--text);
-  font-size: 1.05rem;
+  color: var(--text-strong);
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.4;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
   text-wrap: pretty;
 }
 .switchboard-question-fact {
   margin: -4px 0 0;
   color: var(--muted);
-  font-size: 0.88rem;
-  line-height: 1.45;
 }
 .switchboard-answers {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 2px 0 0;
+  gap: 6px;
+  margin: 0;
 }
-.switchboard-answer {
-  display: inline-flex;
-  align-items: center;
-  min-height: 34px;
-  padding: 5px 14px;
-  border: 1px solid var(--border-strong, var(--border));
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 500;
-  line-height: 1.25;
+.switchboard-answers .btn {
+  white-space: normal;
   text-align: start;
-  cursor: pointer;
 }
-button.switchboard-answer:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-.switchboard-answer:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.switchboard-answer:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.switchboard-answer--other {
-  border-style: dashed;
-  color: var(--muted);
-}
-.switchboard-answer[aria-current="true"] {
-  border-color: transparent;
-  background: var(--text);
-  color: var(--bg);
+.switchboard-answers span.btn {
   cursor: default;
 }
 .switchboard-answer-note {
   color: var(--muted);
-  font-size: 0.84rem;
-}
-.switchboard-questions--compact {
-  gap: 12px;
+  font-size: 12px;
 }
 .switchboard-questions--compact .switchboard-question {
   gap: 8px;
@@ -617,16 +596,11 @@ button.switchboard-answer:hover:not(:disabled) {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
-  font-size: 0.86rem;
+  color: var(--text);
+  font-size: 13px;
   font-weight: 400;
-}
-.switchboard-questions--compact .switchboard-answers {
-  gap: 6px;
-}
-.switchboard-questions--compact .switchboard-answer {
-  min-height: 28px;
-  padding: 3px 10px;
-  font-size: 0.8rem;
+  letter-spacing: normal;
+  line-height: 1.5;
 }
 .switchboard-more {
   width: 100%;
@@ -635,14 +609,13 @@ button.switchboard-answer:hover:not(:disabled) {
 }
 .switchboard-more > summary {
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .switchboard-activity {
   width: 100%;
-  font-size: 0.86rem;
 }
 .switchboard-activity summary {
   cursor: pointer;
@@ -661,5 +634,5 @@ button.switchboard-answer:hover:not(:disabled) {
 }
 .switchboard-activity time {
   color: var(--muted);
-  font-size: 0.76rem;
+  font-size: 12px;
 }

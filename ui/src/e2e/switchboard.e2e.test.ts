@@ -164,7 +164,6 @@ suite.define(() => {
         for (const dot of dots) {
           expect(dot).toMatchObject({ color: dot.expected, width: 8, height: 8 });
         }
-        expect(await tile.locator("[data-placement]").textContent()).toBe("Needs my attention");
         const proofRoot =
           process.env.OPENCLAW_CAPTURE_UI_PROOF === "1"
             ? createControlUiE2eArtifactDir("switchboard-placement")
@@ -336,7 +335,7 @@ suite.define(() => {
     });
   });
 
-  it("persists column collapse, updates hidden counts, and supports one-shot bulk actions", async () => {
+  it("folds empty columns, persists column collapse, and expands all at once", async () => {
     await suite.withPage(
       { locale: "en-US", viewport: { width: 1480, height: 920 } },
       async ({ page }) => {
@@ -353,6 +352,9 @@ suite.define(() => {
         const expand = attention.getByRole("button", { name: "Expand Needs my attention" });
         const working = board.getByRole("region", { name: "Working", exact: true });
         await tile.waitFor();
+        expect(await board.locator(".switchboard-column--collapsed").count()).toBe(3);
+        expect(await working.getByRole("button").count()).toBe(0);
+        expect(await board.getByText("Expand all").count()).toBe(0);
         expect(await collapse.getAttribute("aria-expanded")).toBe("true");
         await collapse.focus();
         await page.keyboard.press("Space");
@@ -361,14 +363,10 @@ suite.define(() => {
         expect(await expand.getAttribute("aria-controls")).toBe("switchboard-stack-needs");
         await attention.getByLabel("1 cards", { exact: true }).waitFor();
 
-        await board.getByRole("button", { name: "Collapse empty", exact: true }).click();
-        await working.getByRole("button", { name: "Expand Working", exact: true }).waitFor();
-        await board.getByRole("button", { name: "Collapse Stalled", exact: true }).waitFor();
         expect(await board.locator(".switchboard-column--collapsed").count()).toBe(4);
 
         await page.reload();
         await expand.waitFor();
-        await working.getByRole("button", { name: "Expand Working", exact: true }).waitFor();
         await attention.getByLabel("1 cards", { exact: true }).waitFor();
         await tile.waitFor({ state: "hidden" });
 
@@ -376,16 +374,16 @@ suite.define(() => {
           cards: [card, { ...legacyAsk, column: "Working", updatedAt: 3 }],
         });
         await gateway.emitGatewayEvent("plugin.switchboard.changed", {});
-        await working.getByLabel("1 cards", { exact: true }).waitFor();
-        await working.locator('[data-card-id="window"]').waitFor({ state: "hidden" });
-        await board.getByRole("button", { name: "Collapse Stalled", exact: true }).waitFor();
+        await working.locator('[data-card-id="window"]').waitFor();
+        await working.getByRole("button", { name: "Collapse Working", exact: true }).waitFor();
+        await expect.poll(() => board.getByRole("button", { name: /Stalled$/ }).count()).toBe(0);
 
         await board.getByRole("button", { name: "Expand all", exact: true }).click();
         await tile.waitFor();
         await working.locator('[data-card-id="window"]').waitFor();
         await page.reload();
         await tile.waitFor();
-        expect(await board.locator(".switchboard-column--collapsed").count()).toBe(0);
+        expect(await board.locator(".switchboard-column--collapsed").count()).toBe(3);
       },
     );
   });

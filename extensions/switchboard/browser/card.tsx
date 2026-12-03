@@ -163,7 +163,7 @@ function CardDetail(
           {title()}
         </h2>
         <button
-          class="btn btn--icon"
+          class="btn btn--icon btn--ghost"
           aria-label="Close card"
           type="button"
           onClick={() => {
@@ -210,7 +210,7 @@ function CardDetail(
                       fallback={
                         <Show when={url()}>
                           {(href) => (
-                            <a class="btn" href={href()} target="_blank" rel="noreferrer">
+                            <a class="btn btn--sm" href={href()} target="_blank" rel="noreferrer">
                               {text(item().label)}
                             </a>
                           )}
@@ -220,11 +220,11 @@ function CardDetail(
                       {(choice) => (
                         <Show
                           when={props.writable}
-                          fallback={<span class="switchboard-offer">{text(choice().label)}</span>}
+                          fallback={<span class="btn btn--sm">{text(choice().label)}</span>}
                         >
                           <button
                             type="button"
-                            class="btn"
+                            class="btn btn--sm"
                             title={text(choice().reply)}
                             disabled={Boolean(sending()) || sent().has(choice().id)}
                             onClick={() =>
@@ -241,7 +241,7 @@ function CardDetail(
               </For>
               <Show when={nextUrl()}>
                 {(href) => (
-                  <a href={href()} target="_blank" rel="noreferrer">
+                  <a class="btn btn--sm" href={href()} target="_blank" rel="noreferrer">
                     Try it
                   </a>
                 )}
@@ -263,7 +263,7 @@ function CardDetail(
           </section>
         </Show>
         <Show when={!ask().length && props.orchestrator && props.host.dock}>
-          <button class="btn" type="button" onClick={openComposer}>
+          <button class="btn btn--sm" type="button" onClick={openComposer}>
             Talk to orchestrator
           </button>
         </Show>
