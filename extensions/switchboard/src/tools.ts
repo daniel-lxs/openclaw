@@ -1,12 +1,13 @@
-import { tryResolveAmbientOwnerAgentId } from "openclaw/plugin-sdk/agent-scope-runtime";
+import { tryResolveDefaultAgentId } from "openclaw/plugin-sdk/agent-scope-runtime";
 import { jsonResult } from "openclaw/plugin-sdk/core";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import type {
   AnyAgentTool,
+  OpenClawConfig,
   OpenClawPluginApi,
   OpenClawPluginToolContext,
 } from "openclaw/plugin-sdk/plugin-entry";
-import { isSubagentSessionKey } from "openclaw/plugin-sdk/routing";
+import { isSubagentSessionKey, normalizeAgentId } from "openclaw/plugin-sdk/routing";
 import { Type, type Static, type TProperties, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { SWITCHBOARD_COLUMNS, type SwitchboardCard } from "./contract.js";
@@ -144,6 +145,11 @@ const schemas = {
 };
 export const SWITCHBOARD_TOOLS = Object.keys(schemas).map((key) => "switchboard_" + key);
 
+export function resolveOrchestratorAgentId(config: OpenClawConfig): string | undefined {
+  const systemAgentId = config.agents?.defaults?.systemAgent?.agentId?.trim();
+  return systemAgentId ? normalizeAgentId(systemAgentId) : tryResolveDefaultAgentId(config);
+}
+
 function webLink(url: string) {
   if (!["http:", "https:"].includes(URL.parse(url)?.protocol ?? "")) {
     throw new Error("Use an HTTP or HTTPS link.");
@@ -161,9 +167,8 @@ export function createSwitchboardTools(
   followUp: (card: SwitchboardCard, wake: boolean) => void,
 ): AnyAgentTool[] {
   const config = context.runtimeConfig ?? context.config;
-  const agentId = context.agentId,
-    sessionKey = context.sessionKey;
-  if (!config || !sessionKey || !agentId) {
+  const { agentId: chatAgentId, sessionKey } = context;
+  if (!config || !sessionKey || !chatAgentId) {
     return [];
   }
   const make = <S extends TSchema>(
@@ -199,7 +204,7 @@ export function createSwitchboardTools(
     context.assertInputCommitAllowed?.();
     return { proof, file };
   }
-  if (agentId !== tryResolveAmbientOwnerAgentId(config)) {
+  if (chatAgentId !== resolveOrchestratorAgentId(config)) {
     return [
       make(
         "result",
@@ -224,7 +229,7 @@ export function createSwitchboardTools(
   if (context.backgroundRun || isSubagentSessionKey(sessionKey)) {
     return [];
   }
-  const by = { agentId, sessionKey };
+  const by = { agentId: chatAgentId, sessionKey };
   async function checkLinks(keys: string[] | undefined) {
     if (!keys?.length) {
       return;
