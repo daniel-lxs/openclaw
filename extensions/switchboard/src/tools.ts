@@ -135,6 +135,10 @@ const schemas = {
   result: obj({
     cardId: Type.Optional(text("Switchboard card ID, needed only when you work on several cards.")),
     note: text("What changed in your result, in one or two plain sentences."),
+    changesOutcome: Type.Boolean({
+      description:
+        "True when this changes the outcome you reported, such as a different result, a new problem, or something the person must decide. False for extra detail, a re-check, or proof of what you already reported.",
+    }),
     proof: Type.Optional(resultProofSchema),
   }),
 };
@@ -154,7 +158,7 @@ export function createSwitchboardTools(
     "withSessionFacts" | "createWorkerSession"
   >,
   changed: () => void,
-  followUp: (card: SwitchboardCard) => void,
+  followUp: (card: SwitchboardCard, wake: boolean) => void,
 ): AnyAgentTool[] {
   const config = context.runtimeConfig ?? context.config;
   const agentId = context.agentId,
@@ -202,7 +206,7 @@ export function createSwitchboardTools(
         "Update your Switchboard result",
         "After you returned your result, use this to correct it or add proof. It records the change on the card you work on and tells the orchestrator, so you do not also need to message it.",
         schemas.result,
-        async ({ proof, cardId, note }) => {
+        async ({ proof, cardId, note, changesOutcome }) => {
           const card = await store.execute("mutate", {
             kind: "result",
             sessionKey,
@@ -211,7 +215,7 @@ export function createSwitchboardTools(
             ...(proof && (await readProof(proof))),
           });
           changed();
-          followUp(card);
+          followUp(card, changesOutcome);
           return jsonResult({ card: { id: card.id, title: card.title } });
         },
       ),

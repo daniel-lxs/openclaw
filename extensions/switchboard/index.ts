@@ -21,7 +21,7 @@ export default definePluginEntry({
     const store = createSwitchboardStore(api.runtimeSource);
     let events: OpenClawPluginGatewayEvents | undefined;
     const sending = new Set<string>();
-    async function followUp(card: SwitchboardCard) {
+    async function followUp(card: SwitchboardCard, wake = true) {
       const pending = card.followUp;
       const contextKey = `switchboard:result:${card.id}:${pending?.revision}`;
       if (!pending || pending.heard >= pending.revision || sending.has(contextKey)) {
@@ -30,14 +30,22 @@ export default definePluginEntry({
       sending.add(contextKey);
       try {
         const { agentId, sessionKey } = pending.to;
+        const text = `Worker update on “${card.title}”: ${card.comments?.at(-1)?.body}`;
+        if (!wake) {
+          api.runtime.system.enqueueSystemEvent(text, { agentId, sessionKey, contextKey });
+          await store.execute("mutate", { kind: "heard", id: card.id, revision: pending.revision });
+          return;
+        }
         const expectedTarget = await api.runtime.system.captureSessionEventTarget(
           agentId,
           sessionKey,
         );
-        const receipt = api.runtime.system.enqueueSessionEvent(
-          `The worker on the Switchboard card “${card.title}” changed its result after reporting it. Read the card for its newest note and proof, and tell the person only if this changes what you told them.`,
-          { agentId, sessionKey, contextKey, expectedTarget },
-        );
+        const receipt = api.runtime.system.enqueueSessionEvent(text, {
+          agentId,
+          sessionKey,
+          contextKey,
+          expectedTarget,
+        });
         const accepted = await receipt.accepted;
         if (!accepted.ok) {
           throw new Error(accepted.error);
@@ -171,7 +179,7 @@ export default definePluginEntry({
           store,
           api.runtime.gateway,
           () => events?.emit("changed", {}, { scope: "operator.read" }),
-          (card) => void followUp(card),
+          (card, wake) => void followUp(card, wake),
         ),
       { names: SWITCHBOARD_TOOLS, optional: true },
     );
