@@ -178,12 +178,11 @@ suite.define(() => {
         const drawer = page.locator("#switchboard-card-detail");
         await drawer.waitFor();
         expect(await drawer.locator("[data-placement]").textContent()).toBe("Needs my attention");
-        expect(await drawer.locator(".switchboard-linked-sessions a").count()).toBe(2);
+        expect(await drawer.locator('a[href*="chat?session="]').count()).toBe(2);
         expect(
           await drawer.getByRole("link", { name: "Read the drafts" }).getAttribute("href"),
         ).toBe("https://example.org/drafts");
         await drawer.getByText("Which introduction should we publish?", { exact: true }).waitFor();
-        await drawer.getByText("Details", { exact: true }).click();
         if (proofRoot) {
           await drawer.screenshot({
             path: path.join(proofRoot, "card.png"),
@@ -261,6 +260,7 @@ suite.define(() => {
         await gateway.emitGatewayEvent("plugin.switchboard.changed", {});
         await panel.getByText(question.text, { exact: true }).waitFor({ state: "hidden" });
         await pill.waitFor();
+        await drawer.getByRole("button", { name: "Close card" }).click();
         const working = board.locator('[data-column="working"] [data-card-id="editorial"]');
         await working.getByRole("button", { name: "Short" }).click();
         expect((await gateway.waitForRequest("chat.send", { after: 2 })).params).toMatchObject({
@@ -272,7 +272,7 @@ suite.define(() => {
           cardId: "editorial",
           answers: [{ id: "question", answer: "Short" }],
         });
-        await working.getByText("Sent", { exact: true }).waitFor();
+        await working.getByRole("status").filter({ hasText: "You answered Short" }).waitFor();
         await working.getByRole("button", { name: "Warm" }).click();
         expect((await gateway.waitForRequest("chat.send", { after: 3 })).params).toMatchObject({
           idempotencyKey: "switchboard:editorial:tone",
@@ -285,7 +285,9 @@ suite.define(() => {
         await page.reload();
         await expect
           .poll(() =>
-            board.locator('[data-card-id="editorial"] [aria-current="true"]').allTextContents(),
+            board
+              .locator('[data-card-id="editorial"] .switchboard-answered strong')
+              .allTextContents(),
           )
           .toEqual(["Short", "Plain"]);
         expect(await board.locator("[draggable=true],select").count()).toBe(0);
@@ -416,8 +418,7 @@ suite.define(() => {
         await drawer.getByRole("button", { name: "Use the shorter introduction" }).count(),
       ).toBe(0);
       expect(await drawer.getByRole("button", { name: "Something else" }).count()).toBe(0);
-      await drawer.getByText("Details", { exact: true }).click();
-      const link = drawer.locator(".switchboard-linked-sessions a");
+      const link = drawer.locator('a[href*="chat?session="]');
       expect(
         new URL((await link.getAttribute("href"))!, page.url()).searchParams.get("session"),
       ).toBe(readerCard.sessionKeys[0]);
