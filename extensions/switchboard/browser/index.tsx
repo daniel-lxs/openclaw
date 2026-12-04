@@ -10,7 +10,7 @@ import {
   type SwitchboardColumn,
 } from "../src/contract.js";
 import { CardPane, CardSheet, type SessionRow } from "./card.js";
-import { createAnswers, dockCard, followDocked, Questions } from "./questions.js";
+import { createAnswers, dockCard, followDocked, openQuestions, Questions } from "./questions.js";
 import "./styles.css";
 
 const columnAccent: Record<SwitchboardColumn, string> = {
@@ -248,10 +248,7 @@ const mount: ControlUiView = (container, initial) => {
       </Show>
     );
     return (
-      <section
-        class={["switchboard", { "switchboard--open": !phone() && Boolean(selected()) }]}
-        aria-label="Switchboard"
-      >
+      <section class="switchboard" aria-label="Switchboard">
         <header class="switchboard-heading">
           <h1
             class="page-title"
@@ -418,10 +415,10 @@ const mount: ControlUiView = (container, initial) => {
                                   {host.redact(card().title)}
                                 </a>
                               </h3>
-                              <Show
-                                when={card().report?.asks?.length}
-                                fallback={<Show when={summary()}>{(line) => <p>{line()}</p>}</Show>}
-                              >
+                              <Show when={!openQuestions(card(), answers).length && summary()}>
+                                {(line) => <p>{line()}</p>}
+                              </Show>
+                              <Show when={card().report?.asks?.length}>
                                 <Questions
                                   host={host}
                                   card={card()}

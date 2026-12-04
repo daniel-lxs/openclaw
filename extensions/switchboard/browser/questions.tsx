@@ -17,7 +17,7 @@ type Choice = { label: string; reply: string; by?: SwitchboardConversation };
 
 const sentAnswer = (ask: SwitchboardAsk, answers: Answers) => ask.answer ?? answers.sent()[ask.id];
 
-const openQuestions = (card: SwitchboardCard | undefined, answers: Answers) =>
+export const openQuestions = (card: SwitchboardCard | undefined, answers: Answers) =>
   (card?.report?.asks ?? [])
     .filter((ask) => sentAnswer(ask, answers) === undefined)
     .map((ask) => ask.text);
@@ -77,6 +77,7 @@ export function Questions(props: {
   writable: boolean;
   compact?: boolean;
   onSomethingElse?: () => void;
+  onAnswered?: (open: number) => void;
 }) {
   const text = (value: string) => props.host.redact(value);
   const asks = () => props.card.report?.asks ?? [];
@@ -113,6 +114,7 @@ export function Questions(props: {
         cardId: props.card.id,
         answers: [{ id: ask.id, answer: choice.label }],
       });
+      props.onAnswered?.(openQuestions(props.card, props.answers).length);
     } catch (cause) {
       setFailure(
         props.host.redact(cause instanceof Error ? cause.message : "Couldn’t send your answer."),
@@ -129,21 +131,21 @@ export function Questions(props: {
           const sent = () => sentAnswer(ask(), props.answers);
           return (
             <div class="switchboard-question">
-              <p class="switchboard-question-text">{text(ask().text)}</p>
-              <Show when={!props.compact && ask().fact}>
-                {(fact) => <p class="switchboard-question-fact">{text(fact())}</p>}
-              </Show>
               <Show
                 when={sent() === undefined}
                 fallback={
-                  <p class="switchboard-answers" role="status">
-                    <span class="btn btn--sm active" aria-current="true">
-                      {text(sent()!)}
+                  <p class="switchboard-answered" role="status" title={text(ask().text)}>
+                    <span aria-hidden="true">✓</span>
+                    <span>
+                      You answered <strong>{text(sent()!)}</strong>
                     </span>
-                    <span class="switchboard-answer-note">Sent</span>
                   </p>
                 }
               >
+                <p class="switchboard-question-text">{text(ask().text)}</p>
+                <Show when={!props.compact && ask().fact}>
+                  {(fact) => <p class="switchboard-question-fact">{text(fact())}</p>}
+                </Show>
                 <div class="switchboard-answers" role="group" aria-label="Answers">
                   <For each={choices(ask())}>
                     {(choice) => (

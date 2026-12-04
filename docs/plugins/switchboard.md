@@ -5,11 +5,11 @@ read_when:
 title: "Switchboard"
 ---
 
-Open **Switchboard** in the Control UI. On a phone, the board opens on **Needs my attention** when something is waiting. Swipe between columns or tap a column name at the top to jump to it. Tap a card title to open it. On a wider screen the card opens beside the board, so the chat with your orchestrator stays in view.
+Open **Switchboard** in the Control UI. On a phone, the board opens on **Needs my attention** when something is waiting. Swipe between columns or tap a column name at the top to jump to it. Tap a card title to open it. On a wider screen the card opens over the board and the chat with your orchestrator stays in view. The open card leads with its status, the latest update and any question for you; earlier updates, checks, details and linked sessions follow in their own sections.
 
-A card that asks you something shows its questions on the board and at the top of the open card. Tap an answer to send it. Your answer stays on the card until the orchestrator takes the question off.
+A card that asks you something shows its questions on the board and at the top of the open card. Tap an answer to send it. Once its last question is answered, the open card closes, and the board shows your answer on the card until the orchestrator takes the question off.
 
-To answer in your own words or talk it over, choose **Something else** (or **Answer** when a question has no choices). The chat with your orchestrator opens with the card and its open questions above the message box, and the card stays open while you type. They go with your next message. Choose **×** to remove them before sending, or **Attach card** to add them again later. On a card without questions, **Talk to orchestrator** does the same.
+To answer in your own words or talk it over, choose **Something else** (or **Answer** when a question has no choices). The chat with your orchestrator opens with the card and its open questions above the message box, and the card stays open while you type. They go with your next message. Choose **×** to remove them before sending, or **Attach card** to add them again later. To ask about any card, choose the chat button next to its title: the whole card goes with your message.
 
 | Column             | What belongs there                               |
 | ------------------ | ------------------------------------------------ |

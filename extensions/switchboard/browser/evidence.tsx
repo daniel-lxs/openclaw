@@ -1,11 +1,93 @@
 /** @jsxImportSource @solidjs/web */
+import type { JSX } from "@solidjs/web";
 import type { ControlUiHost } from "openclaw/plugin-sdk/control-ui";
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type {
   SwitchboardAttachment,
   SwitchboardAttachmentPayload,
   SwitchboardCard,
 } from "../src/contract.js";
+
+const rawId =
+  /\bagent:[\w:.-]+|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b(?=[0-9]*[a-f])[0-9a-f]{12,40}\b|(?:\/[\w.@-]+){3,}/gi;
+
+export function shortId(value: string) {
+  if (value.startsWith("/")) {
+    return `…/${value.slice(value.lastIndexOf("/") + 1)}`;
+  }
+  const last = value.slice(value.lastIndexOf(":") + 1);
+  return last.slice(0, last.includes("-") ? 8 : 7);
+}
+
+export function Prose(props: { text: string }) {
+  const parts = () => {
+    const result: { text: string; id?: boolean }[] = [];
+    let last = 0;
+    for (const match of props.text.matchAll(rawId)) {
+      result.push({ text: props.text.slice(last, match.index) }, { text: match[0], id: true });
+      last = match.index + match[0].length;
+    }
+    result.push({ text: props.text.slice(last) });
+    return result;
+  };
+  return (
+    <For each={parts()}>
+      {(part) => (
+        <Show when={part.id} fallback={part.text}>
+          <code class="switchboard-id" title={part.text}>
+            {shortId(part.text)}
+          </code>
+        </Show>
+      )}
+    </For>
+  );
+}
+
+export function Clamp(props: { lines: number; class?: string; children: JSX.Element }) {
+  const [open, setOpen] = createSignal(false);
+  const [long, setLong] = createSignal(false);
+  let box: HTMLDivElement | undefined;
+  onSettled(() => {
+    const observer = new ResizeObserver(() => {
+      if (box && !open()) {
+        setLong(box.scrollHeight > box.clientHeight + 1);
+      }
+    });
+    observer.observe(box!);
+    return () => observer.disconnect();
+  });
+  return (
+    <div class={props.class}>
+      <div
+        class="switchboard-clamp"
+        data-open={open() ? "" : undefined}
+        style={{ "--switchboard-lines": String(props.lines) }}
+        ref={(node) => {
+          box = node;
+        }}
+      >
+        {props.children}
+      </div>
+      <Show when={long()}>
+        <button type="button" class="switchboard-show-more" onClick={() => setOpen(!open())}>
+          {open() ? "Show less" : "Show more"}
+        </button>
+      </Show>
+    </div>
+  );
+}
+
+export function Section(props: { title: string; count?: number; children: JSX.Element }) {
+  return (
+    <section class="switchboard-section">
+      <h3>
+        {props.title}
+        <Show when={props.count}>{(count) => <span>{count()}</span>}</Show>
+      </h3>
+      {props.children}
+    </section>
+  );
+}
 
 function Attachment(props: {
   host: ControlUiHost;
@@ -119,44 +201,53 @@ export function CardEvidence(props: { card: SwitchboardCard; host: ControlUiHost
   const files = () => props.card.attachments ?? [];
   return (
     <Show when={proof().length || files().length}>
-      <section class="switchboard-evidence">
-        <h3>What was checked</h3>
-        <For each={proof()} keyed={(entry) => entry.id}>
-          {(entry) => {
-            const label = () =>
-              props.host.redact(entry().label || entry().command || entry().note || "Check");
-            const url = () => {
-              const value = entry().url;
-              return value && /^https?:\/\//i.test(value) ? value : undefined;
-            };
-            return (
-              <div class="switchboard-check">
-                <div>
-                  <Show when={url()} fallback={<strong>{label()}</strong>}>
-                    {(href) => (
-                      <a href={href()} target="_blank" rel="noreferrer">
-                        {label()}
-                      </a>
-                    )}
+      <Section title="What was checked" count={proof().length + files().length}>
+        <ul class="switchboard-checks">
+          <For each={proof()} keyed={(entry) => entry.id}>
+            {(entry) => {
+              const label = () =>
+                props.host.redact(entry().label || entry().command || entry().note || "Check");
+              const url = () => {
+                const value = entry().url;
+                return value && /^https?:\/\//i.test(value) ? value : undefined;
+              };
+              return (
+                <li class="switchboard-check">
+                  <div>
+                    <span class="switchboard-check-status" data-check={entry().status}>
+                      {entry().status}
+                    </span>
+                    <Show when={url()} fallback={<strong>{label()}</strong>}>
+                      {(href) => (
+                        <a href={href()} target="_blank" rel="noreferrer">
+                          {label()}
+                        </a>
+                      )}
+                    </Show>
+                    <small>
+                      {verified().has(entry().id) ? "Orchestrator verified" : "Reported"}
+                    </small>
+                  </div>
+                  <Show when={entry().note && props.host.redact(entry().note!) !== label()}>
+                    <Clamp lines={2} class="switchboard-check-note">
+                      <p>
+                        <Prose text={props.host.redact(entry().note!)} />
+                      </p>
+                    </Clamp>
                   </Show>
-                  <span class="switchboard-check-status" data-check={entry().status}>
-                    {entry().status}
-                  </span>
-                </div>
-                <small>{verified().has(entry().id) ? "Orchestrator verified" : "Reported"}</small>
-                <Show when={entry().note && props.host.redact(entry().note!) !== label()}>
-                  <p>{props.host.redact(entry().note!)}</p>
-                </Show>
-              </div>
-            );
-          }}
-        </For>
-        <For each={files()} keyed={(file) => file.id}>
-          {(file) => (
-            <Attachment host={props.host} file={file()} verified={verified().has(file().id)} />
-          )}
-        </For>
-      </section>
+                </li>
+              );
+            }}
+          </For>
+          <For each={files()} keyed={(file) => file.id}>
+            {(file) => (
+              <li>
+                <Attachment host={props.host} file={file()} verified={verified().has(file().id)} />
+              </li>
+            )}
+          </For>
+        </ul>
+      </Section>
     </Show>
   );
 }

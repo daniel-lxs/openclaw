@@ -8,7 +8,7 @@ import type {
   SwitchboardConversation,
   SwitchboardEvent,
 } from "../src/contract.js";
-import { CardEvidence } from "./evidence.js";
+import { CardEvidence, Clamp, Prose, Section, shortId } from "./evidence.js";
 import { dockCard, Questions, repliesAnswerQuestion, type Answers } from "./questions.js";
 
 export type SessionRow = ControlUiHost["sessions"]["rows"][number];
@@ -79,10 +79,59 @@ type CardProps = {
   close: () => void;
 };
 
+function When(props: { at: number; locale: string }) {
+  const label = () => {
+    const minutes = Math.round((props.at - Date.now()) / 60_000);
+    const format = new Intl.RelativeTimeFormat(props.locale, { numeric: "auto" });
+    if (Math.abs(minutes) < 60) {
+      return minutes > -1 ? "just now" : format.format(minutes, "minute");
+    }
+    const hours = Math.round(minutes / 60);
+    if (Math.abs(hours) < 24) {
+      return format.format(hours, "hour");
+    }
+    const days = Math.round(hours / 24);
+    return Math.abs(days) < 7
+      ? format.format(days, "day")
+      : new Date(props.at).toLocaleDateString(props.locale, { dateStyle: "medium" });
+  };
+  return (
+    <Show when={Number.isFinite(props.at)}>
+      <time
+        datetime={new Date(props.at).toISOString()}
+        title={new Date(props.at).toLocaleString(props.locale, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        })}
+      >
+        {label()}
+      </time>
+    </Show>
+  );
+}
+
+function AskIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none">
+      <path
+        d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linejoin="round"
+      />
+      <path
+        d="M8.5 7.5h7M8.5 10.5h7M8.5 13h4"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+      />
+    </svg>
+  );
+}
+
 function CardDetail(
   props: CardProps & {
     phone: boolean;
-    heading?: (node: HTMLHeadingElement) => void;
     grip?: Record<string, (event: PointerEvent) => void>;
   },
 ) {
@@ -91,6 +140,7 @@ function CardDetail(
   const [sending, setSending] = createSignal<string>();
   const [sent, setSent] = createSignal<ReadonlySet<string>>(new Set());
   const [failure, setFailure] = createSignal("");
+  const [allUpdates, setAllUpdates] = createSignal(false);
   async function reply(id: string, message: string, by: SwitchboardConversation) {
     if (!props.writable || sending() || sent().has(id)) {
       return;
@@ -117,7 +167,6 @@ function CardDetail(
     }
   }
   const report = () => props.card.report;
-  const ask = () => report()?.asks ?? [];
   function openComposer() {
     if (!props.orchestrator) {
       return;
@@ -135,7 +184,17 @@ function CardDetail(
     const next = report()?.next;
     return next?.kind === "try" ? webUrl(next.url) : undefined;
   };
-  const line = () => text(report()?.line ?? "");
+  const updates = createMemo(() => props.card.comments?.toReversed() ?? []);
+  const lead = createMemo(() => {
+    const line = report()?.line;
+    if (line) {
+      return { body: line, at: props.card.updatedAt };
+    }
+    const latest = updates()[0];
+    return latest && { body: latest.body, at: latest.updatedAt ?? latest.createdAt };
+  });
+  const olderUpdates = () => (report()?.line ? updates() : updates().slice(1));
+  const shownUpdates = () => (allUpdates() ? olderUpdates() : olderUpdates().slice(0, 3));
   const links = createMemo(() => {
     const result = new Map<string, string>();
     if (webUrl(props.card.sourceUrl)) {
@@ -156,125 +215,270 @@ function CardDetail(
     }
     return [...result];
   });
+  const worker = (sessionKey: string) =>
+    props.card.workers?.find((entry) => entry.sessionKey === sessionKey);
+  const askLabel = "Ask the orchestrator about this card. The whole card goes with your message.";
   return (
     <article class="switchboard-detail" id="switchboard-card-detail">
       <header class="switchboard-detail-header" {...(props.grip ?? {})}>
-        <h2 tabindex="-1" ref={(node) => props.heading?.(node)}>
-          {title()}
-        </h2>
-        <button
-          class="btn btn--icon btn--ghost"
-          aria-label="Close card"
-          type="button"
-          onClick={() => {
-            props.close();
-            props.opener?.focus();
-          }}
-        >
-          ×
-        </button>
+        <div class="switchboard-detail-title">
+          <Placement column={props.card.column} />
+          <h2 tabindex="-1" autofocus>
+            {title()}
+          </h2>
+        </div>
+        <div class="switchboard-detail-tools">
+          <Show when={props.orchestrator && props.host.dock}>
+            <button
+              class="btn btn--icon btn--ghost switchboard-ask"
+              type="button"
+              aria-label={askLabel}
+              data-tip={askLabel}
+              onClick={openComposer}
+            >
+              <AskIcon />
+            </button>
+          </Show>
+          <button
+            class="btn btn--icon btn--ghost switchboard-close"
+            aria-label="Close card"
+            title="Close"
+            type="button"
+            onClick={() => {
+              props.close();
+              props.opener?.focus();
+            }}
+          >
+            ×
+          </button>
+        </div>
       </header>
       <div class="switchboard-detail-body">
-        <Placement column={props.card.column} />
-        <Show
-          when={ask().length}
-          fallback={
-            <Show when={line()}>{(value) => <p class="switchboard-result">{value()}</p>}</Show>
-          }
-        >
-          <Questions
-            host={props.host}
-            card={props.card}
-            answers={props.answers}
-            writable={props.writable}
-            onSomethingElse={props.orchestrator && props.host.dock ? openComposer : undefined}
-          />
-        </Show>
-        <Show when={actions().length || nextUrl() || report()?.next?.kind === "merge_branch"}>
-          <section class="switchboard-decision">
-            <h3>What’s next</h3>
-            <div class="switchboard-choices">
-              <For each={actions()} keyed={(item) => item.id}>
-                {(item) => {
-                  const offered = () => {
-                    const action = item();
-                    return "reply" in action ? action : undefined;
-                  };
-                  const url = () => {
-                    const action = item();
-                    return "url" in action ? webUrl(action.url) : undefined;
-                  };
-                  return (
-                    <Show
-                      when={offered()}
-                      fallback={
-                        <Show when={url()}>
-                          {(href) => (
-                            <a class="btn btn--sm" href={href()} target="_blank" rel="noreferrer">
-                              {text(item().label)}
-                            </a>
-                          )}
-                        </Show>
-                      }
-                    >
-                      {(choice) => (
-                        <Show
-                          when={props.writable}
-                          fallback={<span class="btn btn--sm">{text(choice().label)}</span>}
-                        >
-                          <button
-                            type="button"
-                            class="btn btn--sm"
-                            title={text(choice().reply)}
-                            disabled={Boolean(sending()) || sent().has(choice().id)}
-                            onClick={() =>
-                              void reply(choice().id, choice().reply, choice().by ?? report()!.by)
-                            }
-                          >
-                            {text(choice().label)}
-                          </button>
-                        </Show>
-                      )}
-                    </Show>
-                  );
-                }}
-              </For>
-              <Show when={nextUrl()}>
-                {(href) => (
-                  <a class="btn btn--sm" href={href()} target="_blank" rel="noreferrer">
-                    Try it
-                  </a>
-                )}
-              </Show>
-            </div>
-            <Show when={report()?.next?.kind === "merge_branch"}>
-              <p>Review the branch with your orchestrator.</p>
-            </Show>
-            <Show when={sent().size}>
-              <p role="status">Reply sent.</p>
-            </Show>
-            <Show when={failure()}>
-              {(message) => (
-                <p class="switchboard-error" role="alert">
-                  {message()}
-                </p>
+        <div class="switchboard-detail-main">
+          <div class="switchboard-summary">
+            <Show when={lead()}>
+              {(latest) => (
+                <div class="switchboard-lead">
+                  <Clamp lines={6}>
+                    <p>
+                      <Prose text={text(latest().body)} />
+                    </p>
+                  </Clamp>
+                  <When at={latest().at} locale={props.host.locale} />
+                </div>
               )}
             </Show>
-          </section>
-        </Show>
-        <Show when={!ask().length && props.orchestrator && props.host.dock}>
-          <button class="btn btn--sm" type="button" onClick={openComposer}>
-            Talk to orchestrator
-          </button>
-        </Show>
-        <details class="switchboard-more" open={!ask().length}>
-          <summary>Details</summary>
-          <Show when={ask().length && line()}>{(value) => <p>{value()}</p>}</Show>
+            <Show when={report()?.asks?.length}>
+              <Questions
+                host={props.host}
+                card={props.card}
+                answers={props.answers}
+                writable={props.writable}
+                onSomethingElse={props.orchestrator && props.host.dock ? openComposer : undefined}
+                onAnswered={(open) => {
+                  if (!open) {
+                    props.close();
+                  }
+                }}
+              />
+            </Show>
+            <Show when={actions().length || nextUrl() || report()?.next?.kind === "merge_branch"}>
+              <div class="switchboard-next">
+                <div class="switchboard-choices">
+                  <For each={actions()} keyed={(item) => item.id}>
+                    {(item) => {
+                      const offered = () => {
+                        const action = item();
+                        return "reply" in action ? action : undefined;
+                      };
+                      const url = () => {
+                        const action = item();
+                        return "url" in action ? webUrl(action.url) : undefined;
+                      };
+                      return (
+                        <Show
+                          when={offered()}
+                          fallback={
+                            <Show when={url()}>
+                              {(href) => (
+                                <a
+                                  class="btn btn--sm"
+                                  href={href()}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  {text(item().label)}
+                                </a>
+                              )}
+                            </Show>
+                          }
+                        >
+                          {(choice) => (
+                            <Show
+                              when={props.writable}
+                              fallback={<span class="btn btn--sm">{text(choice().label)}</span>}
+                            >
+                              <button
+                                type="button"
+                                class="btn btn--sm"
+                                title={text(choice().reply)}
+                                disabled={Boolean(sending()) || sent().has(choice().id)}
+                                onClick={() =>
+                                  void reply(
+                                    choice().id,
+                                    choice().reply,
+                                    choice().by ?? report()!.by,
+                                  )
+                                }
+                              >
+                                {text(choice().label)}
+                              </button>
+                            </Show>
+                          )}
+                        </Show>
+                      );
+                    }}
+                  </For>
+                  <Show when={nextUrl()}>
+                    {(href) => (
+                      <a class="btn btn--sm" href={href()} target="_blank" rel="noreferrer">
+                        Try it
+                      </a>
+                    )}
+                  </Show>
+                </div>
+                <Show when={report()?.next?.kind === "merge_branch"}>
+                  <p>Review the branch with your orchestrator.</p>
+                </Show>
+                <Show when={sent().size}>
+                  <p role="status">Reply sent.</p>
+                </Show>
+                <Show when={failure()}>
+                  {(message) => (
+                    <p class="switchboard-error" role="alert">
+                      {message()}
+                    </p>
+                  )}
+                </Show>
+              </div>
+            </Show>
+          </div>
+          <Show when={props.card.notes}>
+            {(notes) => (
+              <Section title="What was asked">
+                <Clamp lines={4}>
+                  <p>
+                    <Prose text={text(notes())} />
+                  </p>
+                </Clamp>
+              </Section>
+            )}
+          </Show>
+          <Show when={olderUpdates().length}>
+            <Section
+              title={report()?.line ? "Updates" : "Earlier updates"}
+              count={olderUpdates().length}
+            >
+              <ol class="switchboard-updates">
+                <For each={shownUpdates()} keyed={(entry) => entry.id}>
+                  {(entry) => (
+                    <li>
+                      <When
+                        at={entry().updatedAt ?? entry().createdAt}
+                        locale={props.host.locale}
+                      />
+                      <Clamp lines={3}>
+                        <p>
+                          <Prose text={text(entry().body)} />
+                        </p>
+                      </Clamp>
+                    </li>
+                  )}
+                </For>
+              </ol>
+              <Show when={olderUpdates().length > 3}>
+                <button
+                  type="button"
+                  class="switchboard-show-more"
+                  onClick={() => setAllUpdates(!allUpdates())}
+                >
+                  {allUpdates() ? "Show fewer" : `Show all ${olderUpdates().length} updates`}
+                </button>
+              </Show>
+            </Section>
+          </Show>
           <CardEvidence card={props.card} host={props.host} />
+          <Show when={props.card.events?.length}>
+            <details class="switchboard-section switchboard-activity">
+              <summary>
+                <h3>
+                  Activity<span>{props.card.events!.length}</span>
+                </h3>
+              </summary>
+              <ol>
+                <For each={props.card.events?.toReversed() ?? []} keyed={(entry) => entry.id}>
+                  {(entry) => (
+                    <li>
+                      <span>{text(activityLabel(entry()))}</span>
+                      <When at={entry().at} locale={props.host.locale} />
+                    </li>
+                  )}
+                </For>
+              </ol>
+            </details>
+          </Show>
+        </div>
+        <aside class="switchboard-detail-side">
+          <Section title="Details">
+            <dl class="switchboard-properties">
+              <Show when={props.card.priority && props.card.priority !== "normal"}>
+                <dt>Priority</dt>
+                <dd class="switchboard-capitalize">{props.card.priority}</dd>
+              </Show>
+              <Show when={props.card.labels?.length}>
+                <dt>Labels</dt>
+                <dd class="switchboard-tags">
+                  <For each={props.card.labels ?? []}>{(label) => <span>{text(label)}</span>}</For>
+                </dd>
+              </Show>
+              <dt>Updated</dt>
+              <dd>
+                <When at={props.card.updatedAt} locale={props.host.locale} />
+              </dd>
+              <dt>Created</dt>
+              <dd>
+                <When at={props.card.createdAt} locale={props.host.locale} />
+              </dd>
+            </dl>
+          </Section>
+          <Show when={props.card.sessionKeys.length}>
+            <Section title="Linked sessions" count={props.card.sessionKeys.length}>
+              <ul class="switchboard-rows">
+                <For each={props.card.sessionKeys} keyed={(key) => key}>
+                  {(key, index) => (
+                    <li>
+                      <SessionLink
+                        host={props.host}
+                        sessionKey={key()}
+                        sessions={props.sessions}
+                        index={index()}
+                      />
+                      <Show when={worker(key())?.worktree?.branch}>
+                        {(branch) => (
+                          <code class="switchboard-id" title={text(branch())}>
+                            {text(branch())}
+                          </code>
+                        )}
+                      </Show>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Section>
+          </Show>
           <Show when={links().length || props.card.artifacts?.length}>
-            <section>
-              <h3>Where the work is</h3>
-              <ul>
+            <Section title="Where the work is">
+              <ul class="switchboard-rows">
                 <For each={links()} keyed={(link) => link[0]}>
                   {(link) => (
                     <li>
@@ -298,102 +502,53 @@ function CardDetail(
                         )}
                       </Show>
                       <Show when={entry().label && entry().path}>
-                        {(path) => <code>{props.host.redact(path())}</code>}
+                        {(path) => (
+                          <code class="switchboard-id" title={text(path())}>
+                            {shortId(text(path()))}
+                          </code>
+                        )}
                       </Show>
                     </li>
                   )}
                 </For>
               </ul>
-            </section>
+            </Section>
           </Show>
-          <Show when={props.card.sessionKeys.length}>
-            <section class="switchboard-linked-sessions">
-              <h3>Linked sessions</h3>
-              <ul>
-                <For each={props.card.sessionKeys} keyed={(key) => key}>
-                  {(key, index) => (
-                    <li>
-                      <SessionLink
-                        host={props.host}
-                        sessionKey={key()}
-                        sessions={props.sessions}
-                        index={index()}
-                      />
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </section>
-          </Show>
-          <Show when={props.card.comments?.length}>
-            <section>
-              <h3>Updates</h3>
-              <ul>
-                <For each={props.card.comments?.toReversed() ?? []} keyed={(entry) => entry.id}>
-                  {(entry) => <li>{text(entry().body)}</li>}
-                </For>
-              </ul>
-            </section>
-          </Show>
-          <Show when={props.card.events?.length}>
-            <details class="switchboard-activity">
-              <summary>Activity</summary>
-              <ol>
-                <For each={props.card.events?.toReversed() ?? []} keyed={(entry) => entry.id}>
-                  {(entry) => {
-                    const at = () => new Date(entry().at);
-                    return (
-                      <li>
-                        <span>{text(activityLabel(entry()))}</span>
-                        <Show when={Number.isFinite(at().getTime())}>
-                          <time datetime={at().toISOString()}>
-                            {at().toLocaleString(props.host.locale, {
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                            })}
-                          </time>
-                        </Show>
-                      </li>
-                    );
-                  }}
-                </For>
-              </ol>
-            </details>
-          </Show>
-          <Show
-            when={
-              props.card.labels?.length || (props.card.priority && props.card.priority !== "normal")
-            }
-          >
-            <div class="switchboard-tags">
-              <Show when={props.card.priority && props.card.priority !== "normal"}>
-                <span>{props.card.priority} priority</span>
-              </Show>
-              <For each={props.card.labels ?? []}>{(label) => <span>{text(label)}</span>}</For>
-            </div>
-          </Show>
-        </details>
+        </aside>
       </div>
     </article>
   );
 }
 
 export function CardPane(props: CardProps) {
-  let heading: HTMLHeadingElement | undefined;
-  onSettled(() => heading?.focus({ preventScroll: true }));
+  let panel: HTMLDivElement | undefined;
+  onSettled(() => panel?.querySelector<HTMLElement>("[autofocus]")?.focus({ preventScroll: true }));
   return (
-    <aside
-      class="switchboard-pane"
-      aria-label={props.host.redact(props.card.title)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.isComposing) {
+    <div
+      class="switchboard-overlay"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
           props.close();
-          props.opener?.focus();
         }
       }}
     >
-      <CardDetail {...props} phone={false} heading={(node) => (heading = node)} />
-    </aside>
+      <div
+        class="switchboard-pane"
+        role="dialog"
+        aria-label={props.host.redact(props.card.title)}
+        ref={(node) => {
+          panel = node;
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.isComposing) {
+            props.close();
+            props.opener?.focus();
+          }
+        }}
+      >
+        <CardDetail {...props} phone={false} />
+      </div>
+    </div>
   );
 }
 
