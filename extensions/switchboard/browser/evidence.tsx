@@ -48,11 +48,13 @@ export function Clamp(props: { lines: number; class?: string; children: JSX.Elem
   const [long, setLong] = createSignal(false);
   let box: HTMLDivElement | undefined;
   onSettled(() => {
-    const observer = new ResizeObserver(() => {
-      if (box && !open()) {
-        setLong(box.scrollHeight > box.clientHeight + 1);
-      }
-    });
+    const observer = new ResizeObserver(() =>
+      requestAnimationFrame(() => {
+        if (box && !open()) {
+          setLong(box.scrollHeight > box.clientHeight + 1);
+        }
+      }),
+    );
     observer.observe(box!);
     return () => observer.disconnect();
   });
