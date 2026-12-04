@@ -21,6 +21,16 @@ afterEach(() => {
   }
 });
 
+it("opens the board worker from the plugin entry point", async () => {
+  vi.stubEnv("OPENCLAW_STATE_DIR", directory());
+  const store = createSwitchboardStore(path.resolve(import.meta.dirname, "../index.ts"));
+  try {
+    expect(await store.execute("list", {})).toEqual([]);
+  } finally {
+    await store.close();
+  }
+});
+
 it("only the orchestrator gets card tools in a multi-agent fleet", () => {
   const store = createSwitchboardStore(undefined);
   const config = {
