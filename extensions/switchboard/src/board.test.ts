@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createPluginRuntimeMock } from "openclaw/plugin-sdk/plugin-test-runtime";
 import { afterEach, expect, it, vi } from "vitest";
 import type { SwitchboardCard, SwitchboardSnapshot } from "./contract.js";
 import { openSwitchboardDatabase } from "./database.js";
@@ -40,7 +41,7 @@ it("only the orchestrator gets card tools in a multi-agent fleet", () => {
       entries: { coordinate: {}, worker: {} },
     },
   };
-  const gateway = { withSessionFacts: vi.fn() };
+  const runtime = createPluginRuntimeMock();
   const tools = (agentId: string, sessionKey: string, backgroundRun = false) =>
     createSwitchboardTools(
       {
@@ -50,7 +51,7 @@ it("only the orchestrator gets card tools in a multi-agent fleet", () => {
         ...(backgroundRun ? { backgroundRun: { sourceSessionKey: "agent:coordinate:home" } } : {}),
       },
       store,
-      gateway,
+      runtime,
       () => {},
       () => {},
     ).map((tool) => tool.name);
@@ -58,6 +59,52 @@ it("only the orchestrator gets card tools in a multi-agent fleet", () => {
   expect(tools("coordinate", "agent:coordinate:subagent:one")).toEqual([]);
   expect(tools("coordinate", "agent:coordinate:home", true)).toEqual([]);
   expect(tools("coordinate", "agent:coordinate:other")).toContain("switchboard_move");
+});
+
+it("links a worker before its first result and reuses the accepted run on a repeat assignment", async () => {
+  const workspaceDir = directory();
+  vi.stubEnv("OPENCLAW_STATE_DIR", workspaceDir);
+  const store = createSwitchboardStore(path.resolve(import.meta.dirname, "../index.ts"));
+  const runtime = createPluginRuntimeMock();
+  vi.mocked(runtime.agent.resolveAgentWorkspaceDir).mockReturnValue(workspaceDir);
+  const agentId = "solo";
+  const config = { agents: { entries: { solo: {} } } };
+  const tools = (sessionKey: string) =>
+    createSwitchboardTools(
+      { agentId, sessionKey, config, workspaceDir },
+      store,
+      runtime,
+      vi.fn(),
+      vi.fn(),
+    );
+  try {
+    const { id } = await store.execute("mutate", {
+      kind: "create",
+      fields: { title: "Check the draft" },
+    });
+    vi.mocked(runtime.subagent.run).mockImplementation(
+      async ({ sessionKey, toolsAlsoAllow, message, cwd }) => {
+        expect(cwd).toBe(workspaceDir);
+        expect(message).toContain("Read the opening paragraph.");
+        expect(toolsAlsoAllow).toEqual(["switchboard_result"]);
+        const result = tools(sessionKey).find((tool) => tool.name === "switchboard_result")!;
+        await result.execute("result", { note: "The opening is clear.", changesOutcome: false });
+        return { sessionKey, runId: "accepted-run" };
+      },
+    );
+    const assign = tools("agent:solo:main").find((tool) => tool.name === "switchboard_assign")!;
+    const input = { cardId: id, agentId, brief: "Read the opening paragraph." };
+    await assign.execute("first", input);
+    await assign.execute("repeat", input);
+    expect(runtime.subagent.run).toHaveBeenCalledTimes(1);
+    const card = await store.execute("read", { id });
+    expect(card.workers).toMatchObject([
+      { sessionKey: card.sessionKeys[0], runId: "accepted-run" },
+    ]);
+    expect(card.comments?.map((comment) => comment.body)).toEqual(["The opening is clear."]);
+  } finally {
+    await store.close();
+  }
 });
 
 it("uses a sole agent when no system agent is set and leaves an ambiguous board unowned", () => {

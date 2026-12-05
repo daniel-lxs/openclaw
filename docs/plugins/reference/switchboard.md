@@ -19,7 +19,7 @@ Your orchestrator’s task board, decisions, and proof.
 
 ## Surface
 
-- Contracts: `tools`, `workerCreationTools`
+- Contracts: `tools`
 
 ## Related docs
 

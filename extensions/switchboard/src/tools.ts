@@ -1,6 +1,5 @@
 import { tryResolveDefaultAgentId } from "openclaw/plugin-sdk/agent-scope-runtime";
 import { jsonResult } from "openclaw/plugin-sdk/core";
-import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import type {
   AnyAgentTool,
   OpenClawConfig,
@@ -10,6 +9,7 @@ import type {
 import { isSubagentSessionKey, normalizeAgentId } from "openclaw/plugin-sdk/routing";
 import { Type, type Static, type TProperties, type TSchema } from "typebox";
 import { Value } from "typebox/value";
+import { assignWorker } from "./assign.js";
 import { SWITCHBOARD_COLUMNS, type SwitchboardCard } from "./contract.js";
 import type { CardMutation } from "./operations.js";
 import { readSwitchboardProof } from "./proof-file.js";
@@ -117,6 +117,12 @@ const schemas = {
   assign: obj({
     cardId: cardIdField,
     agentId: text("Worker agent ID."),
+    brief: text("Instructions for the worker to carry out now."),
+    cwd: Type.Optional(
+      text(
+        "Absolute path to an existing working directory prepared for this worker. Omit to use a separate checkout in Git.",
+      ),
+    ),
     label: Type.Optional(text("A distinct name for another assignment to this agent.")),
   }),
   list: obj({ column: Type.Optional(columnField), includeArchived: Type.Optional(Type.Boolean()) }),
@@ -159,10 +165,7 @@ function webLink(url: string) {
 export function createSwitchboardTools(
   context: OpenClawPluginToolContext,
   store: SwitchboardStore,
-  gateway: Pick<
-    OpenClawPluginApi["runtime"]["gateway"],
-    "withSessionFacts" | "createWorkerSession"
-  >,
+  runtime: OpenClawPluginApi["runtime"],
   changed: () => void,
   followUp: (card: SwitchboardCard, wake: boolean) => void,
 ): AnyAgentTool[] {
@@ -204,12 +207,15 @@ export function createSwitchboardTools(
     context.assertInputCommitAllowed?.();
     return { proof, file };
   }
-  if (chatAgentId !== resolveOrchestratorAgentId(config)) {
+  if (
+    chatAgentId !== resolveOrchestratorAgentId(config) ||
+    sessionKey.startsWith(`agent:${chatAgentId}:subagent:switchboard-`)
+  ) {
     return [
       make(
         "result",
         "Update your Switchboard result",
-        "After you returned your result, use this to correct it or add proof. It records the change on the card you work on and tells the orchestrator, so you do not also need to message it.",
+        "Record your result on your assigned card, correct an earlier result, or add proof. Switchboard tells the orchestrator about changes.",
         schemas.result,
         async ({ proof, cardId, note, changesOutcome }) => {
           const card = await store.execute("mutate", {
@@ -234,20 +240,22 @@ export function createSwitchboardTools(
     if (!keys?.length) {
       return;
     }
-    await gateway.withSessionFacts(
-      {
-        sessionKeys: [...new Set(keys)],
-        archived: "all",
-        includeGlobal: true,
-        includeUnknown: true,
-      },
-      async ({ sessions }) => {
-        const visible = new Set(sessions.filter((row) => !row.unavailable).map((row) => row.key));
-        if (keys.some((key) => !visible.has(key))) {
-          throw new Error("A linked session is unavailable to this conversation.");
-        }
-      },
-    );
+    const { callGatewayTool } = await import("openclaw/plugin-sdk/agent-harness-runtime");
+    for (const key of new Set(keys)) {
+      const match = await callGatewayTool<{ ok: boolean; key?: string }>(
+        "sessions.resolve",
+        {},
+        {
+          reference: { key },
+          includeGlobal: true,
+          includeUnknown: true,
+          allowMissing: true,
+        },
+      );
+      if (!match.ok || match.key !== key) {
+        throw new Error("A linked session is unavailable to this conversation.");
+      }
+    }
   }
   async function mutate(input: CardMutation) {
     const card = await store.execute("mutate", input);
@@ -277,50 +285,18 @@ export function createSwitchboardTools(
         : {}),
     };
   }
-  const createWorker = gateway.createWorkerSession;
   return [
-    ...(createWorker
-      ? [
-          make(
-            "assign",
-            "Assign a Switchboard worker",
-            "Create or recover an idle worker with the agent’s configured tools. Use worker.sessionKey to send its brief. In chat, refer to the card by title and to its worker as “the worker on this card”. Keep technical identifiers in tool calls unless the person asks for them.",
-            schemas.assign,
-            async ({ cardId: id, agentId, label }) => {
-              const card = await store.execute("read", { id });
-              if (card.archivedAt) {
-                throw new Error("Restore the card before assigning a worker.");
-              }
-              const saved = card.workers?.find(
-                (item) => item.agentId === agentId && item.label === label,
-              );
-              if (saved && card.sessionKeys.includes(saved.sessionKey)) {
-                return jsonResult({ status: "assigned", worker: saved, card });
-              }
-              const worker = saved ?? {
-                ...(await createWorker({
-                  agentId,
-                  label,
-                  toolCallId: JSON.stringify([id, agentId, label]),
-                })),
-                agentId,
-                label,
-              };
-              let updated: SwitchboardCard;
-              try {
-                updated = await store.execute("mutate", { kind: "assign", id, worker, by });
-              } catch (error) {
-                throw new Error(
-                  `Could not link worker ${worker.sessionKey} to the card: ${formatErrorMessage(error)}`,
-                  { cause: error },
-                );
-              }
-              changed();
-              return jsonResult({ status: saved ? "assigned" : "idle", worker, card: updated });
-            },
-          ),
-        ]
-      : []),
+    make(
+      "assign",
+      "Assign a Switchboard worker",
+      "Start a worker on this card with the supplied brief. Repeating the same assignment returns its worker. Use another label for a separate assignment.",
+      schemas.assign,
+      async (input) => {
+        const receipt = await assignWorker(store, runtime, config, context, by, input);
+        changed();
+        return jsonResult(receipt);
+      },
+    ),
     make(
       "list",
       "List Switchboard cards",

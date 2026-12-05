@@ -34,18 +34,15 @@ export function dockCard(
   answers: Answers,
   questions = openQuestions(card, answers),
 ) {
-  host.dock?.openSession({
-    ...target,
-    label: host.redact(card.title),
-    context: {
-      page: "switchboard",
-      title: card.title,
-      detail: {
-        cardId: card.id,
-        ...(questions.length && { excerpt: host.redact(questions.join("\n")) }),
-      },
+  const context = {
+    page: "switchboard",
+    title: card.title,
+    detail: {
+      cardId: card.id,
+      ...(questions.length && { excerpt: host.redact(questions.join("\n")) }),
     },
-  });
+  };
+  host.dock?.openSession({ ...target, label: host.redact(card.title), context });
   answers.docked = { cardId: card.id, questions };
 }
 

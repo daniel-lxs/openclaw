@@ -24,7 +24,6 @@
     }
   ],
   "contracts": {
-    "workerCreationTools": ["switchboard_assign"],
     "tools": [
       "switchboard_assign",
       "switchboard_create",

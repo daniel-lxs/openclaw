@@ -9,7 +9,7 @@ Open **Switchboard** in the Control UI. On a phone, the board opens on **Needs m
 
 A card that asks you something shows its questions on the board and at the top of the open card. Tap an answer to send it. Once its last question is answered, the open card closes, and the board shows your answer on the card until the orchestrator takes the question off.
 
-To answer in your own words or talk it over, choose **Something else** (or **Answer** when a question has no choices). The chat with your orchestrator opens with the card and its open questions above the message box, and the card stays open while you type. They go with your next message. Choose **×** to remove them before sending, or **Attach card** to add them again later. To ask about any card, choose the chat button next to its title: the whole card goes with your message.
+To answer in your own words or talk it over, choose **Something else** (or **Answer** when a question has no choices). The chat with your orchestrator opens, and the card stays open while you type. On hosts that show card attachments in the message box, choose **×** to remove the card before sending or **Attach card** to add it again. To ask about any card, choose the chat button next to its title: the whole card goes with your message.
 
 | Column             | What belongs there                               |
 | ------------------ | ------------------------------------------------ |
@@ -23,7 +23,7 @@ The orchestrator controls placement. A card can link several sessions and retain
 
 ## Enable Switchboard
 
-Run `openclaw plugins enable switchboard` and restart the Gateway. If the orchestrator has an explicit tool allowlist, include `switchboard` for the configured ambient owner agent.
+Install the plugin archive with `openclaw plugins install ./switchboard.tgz`, or run `openclaw plugins enable switchboard` if your build includes it. Restart the Gateway. If the orchestrator has an explicit tool allowlist, include `switchboard`.
 
 Use `switchboard_create` to start a card, `switchboard_move` to place it directly, and `switchboard_report` to save a column, summary, questions, and buttons together. Give each question the answers to pick in `options` and, when it helps, one line in `fact` with what the person needs to know to decide. Answers go to the chat that asked the question. The orchestrator then withdraws the answered questions with `withdraw` and continues on the same card.
 
@@ -41,10 +41,14 @@ A card update appears on Switchboard. To also deliver an important result in the
 
 Tell the orchestrator to send new answers, failures, and decisions from its workers with `message(action="send", message=...)` and omit the target. A successful send receipt confirms delivery to the chat. The person can return to the same chat to read the update. Repeated notifications can stay silent.
 
-Use `switchboard_assign` with a card ID and agent ID to create an idle worker with that agent’s configured tools. Send the brief to the returned `worker.sessionKey`. For a writing worker in Git, the receipt includes the separate checkout path, branch, and selected base commit. Repeating an assignment on the same card returns its saved worker. Supply a distinct label to assign the same agent a second time.
+### Assign a worker
+
+From an orchestrator chat with access beyond a single workspace, call `switchboard_assign` with the card ID, an agent ID, and a `brief` describing the work. To assign another agent, include it in the orchestrator’s `subagents.allowAgents`. The worker starts immediately and uses `switchboard_result` to put its findings on the card. Switchboard saves the worker’s session key and run ID. Repeating the assignment returns the same worker. Give it a different label to start another assignment for the same agent on that card.
+
+In Git, the worker gets a separate checkout at the current commit of the orchestrator’s checkout, or the worker’s repository if the orchestrator has none. Otherwise it uses its own workspace. To use a folder or checkout you have already prepared for the worker, pass its absolute path as `cwd`.
 
 ### Hear about later worker results
 
-When the orchestrator links a worker's session to a card, Switchboard remembers which orchestrator chat linked it. The worker can then correct its result or add proof with `switchboard_result`, even after the card is in **Done**. The change goes on the card as a note and proof, and the card stays where it is. The worker says whether the change alters the outcome it reported. If it does, the orchestrator chat that linked the worker is woken with one line naming the card and quoting the note. That wake waits on the card until the chat has run a turn with it, so a Gateway restart or a reset of the chat does not lose it. A re-check, extra detail or proof of the same outcome wakes nobody: the orchestrator reads it with the person's next message. Add `switchboard_result` to the worker agent's tool allowlist.
+When the orchestrator links a worker's session to a card, Switchboard remembers which orchestrator chat linked it. The worker can then correct its result or add proof with `switchboard_result`, even after the card is in **Done**. The change goes on the card as a note and proof, and the card stays where it is. The worker says whether the change alters the outcome it reported. If it does, the orchestrator chat that linked the worker is woken with one line naming the card and quoting the note. That wake waits on the card until the chat has run a turn with it, so a Gateway restart or a reset of the chat does not lose it. A re-check, extra detail or proof of the same outcome wakes nobody: the orchestrator reads it with the person's next message. Assign includes `switchboard_result` for this run. If the worker has an explicit tool allowlist, include `switchboard_result` there too.
 
 Switchboard keeps its cards, worker links, and attachments in its own Gateway database. A session update, a finished assignment, or a merged pull request leaves a Switchboard card where the orchestrator placed it.

@@ -87,7 +87,9 @@ export type SwitchboardWorker = {
   agentId: string;
   label?: string;
   sessionKey: string;
-  sessionId: string;
+  sessionId?: string;
+  runId?: string;
+  cwd?: string;
   worktree?: { id: string; branch: string; path: string; baseCommit?: string };
 };
 

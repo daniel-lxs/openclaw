@@ -180,7 +180,7 @@ export default definePluginEntry({
         createSwitchboardTools(
           context,
           store,
-          api.runtime.gateway,
+          api.runtime,
           () => events?.emit("changed", {}, { scope: "operator.read" }),
           (card, wake) => void followUp(card, wake),
         ),
