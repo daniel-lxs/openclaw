@@ -7,7 +7,7 @@ import { openSwitchboardDatabase } from "./database.js";
 import { importSwitchboardSnapshot } from "./import.js";
 import { readSwitchboardProof } from "./proof-file.js";
 import { createSwitchboardStore } from "./store.js";
-import { createSwitchboardTools } from "./tools.js";
+import { createSwitchboardTools, resolveOrchestratorAgentId } from "./tools.js";
 
 const roots: string[] = [];
 function directory() {
@@ -21,12 +21,22 @@ afterEach(() => {
   }
 });
 
+it("opens the board worker from the plugin entry point", async () => {
+  vi.stubEnv("OPENCLAW_STATE_DIR", directory());
+  const store = createSwitchboardStore(path.resolve(import.meta.dirname, "../index.ts"));
+  try {
+    expect(await store.execute("list", {})).toEqual([]);
+  } finally {
+    await store.close();
+  }
+});
+
 it("only the orchestrator gets card tools in a multi-agent fleet", () => {
   const store = createSwitchboardStore(undefined);
   const config = {
     agents: {
       ownership: "explicit" as const,
-      defaults: { systemAgent: { agentId: "coordinate" } },
+      defaults: { systemAgent: { agentId: "Coordinate" } },
       entries: { coordinate: {}, worker: {} },
     },
   };
@@ -48,6 +58,11 @@ it("only the orchestrator gets card tools in a multi-agent fleet", () => {
   expect(tools("coordinate", "agent:coordinate:subagent:one")).toEqual([]);
   expect(tools("coordinate", "agent:coordinate:home", true)).toEqual([]);
   expect(tools("coordinate", "agent:coordinate:other")).toContain("switchboard_move");
+});
+
+it("uses a sole agent when no system agent is set and leaves an ambiguous board unowned", () => {
+  expect(resolveOrchestratorAgentId({ agents: { entries: { solo: {} } } })).toBe("solo");
+  expect(resolveOrchestratorAgentId({ agents: { entries: { a: {}, b: {} } } })).toBeUndefined();
 });
 
 it("supports direct placement with multiple sessions and keeps each outstanding reply addressed to the conversation that offered it", () => {

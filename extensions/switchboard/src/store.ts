@@ -1,10 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { openEngineWorkerStore } from "openclaw/plugin-sdk/database-engine-runtime";
-import {
-  createPluginRuntimeProcessEntrypoint,
-  resolveRuntimeWorkerUrl,
-} from "openclaw/plugin-sdk/process-runtime";
+import { resolveRuntimeWorkerUrl } from "openclaw/plugin-sdk/process-runtime";
 import type { SqliteWorkerStore } from "openclaw/plugin-sdk/sqlite-runtime";
 import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
 import type { SwitchboardOperations } from "./operations.js";
@@ -22,12 +19,12 @@ export function createSwitchboardStore(runtimeSource: string | undefined) {
     }
     opening ??= openEngineWorkerStore<SwitchboardOperations>(
       {
-        moduleUrl: resolveRuntimeWorkerUrl(
-          createPluginRuntimeProcessEntrypoint(
-            "switchboardStore",
-            pathToFileURL(runtimeSource).href,
-          ),
-        ),
+        moduleUrl: resolveRuntimeWorkerUrl({
+          currentModuleUrl: pathToFileURL(runtimeSource).href,
+          sourceWorkerName: "src/store.worker",
+          distWorkerPath: "extensions/switchboard/src/store.worker.js",
+          package: { name: "@openclaw/switchboard", distWorkerPath: "src/store.worker.js" },
+        }),
         databasePath: path.join(resolveStateDir(), "plugins", "switchboard", "switchboard.sqlite"),
         input: undefined,
       },

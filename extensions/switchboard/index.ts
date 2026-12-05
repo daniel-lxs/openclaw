@@ -1,4 +1,3 @@
-import { tryResolveAmbientOwnerAgentId } from "openclaw/plugin-sdk/agent-scope-runtime";
 import { readStringParam } from "openclaw/plugin-sdk/core";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import {
@@ -8,7 +7,11 @@ import {
 import { resolveMainSessionKeyFromConfig } from "openclaw/plugin-sdk/system-event-runtime";
 import type { SwitchboardCard, SwitchboardCardList } from "./src/contract.js";
 import { createSwitchboardStore } from "./src/store.js";
-import { createSwitchboardTools, SWITCHBOARD_TOOLS } from "./src/tools.js";
+import {
+  createSwitchboardTools,
+  resolveOrchestratorAgentId,
+  SWITCHBOARD_TOOLS,
+} from "./src/tools.js";
 
 export default definePluginEntry({
   id: "switchboard",
@@ -98,7 +101,7 @@ export default definePluginEntry({
       "switchboard.cards.list",
       async ({ context, respond }) => {
         try {
-          const agentId = tryResolveAmbientOwnerAgentId(context.getRuntimeConfig());
+          const agentId = resolveOrchestratorAgentId(context.getRuntimeConfig());
           const orchestrator = agentId
             ? { agentId, sessionKey: resolveMainSessionKeyFromConfig() }
             : undefined;
