@@ -227,6 +227,10 @@ gates provider-direct trigger recall: Active Memory runs it only when the
 declaration is non-empty and the turn's tool policy allows every declared tool.
 Otherwise it skips the provider lookup and injects nothing.
 
+The selected provider can name its ordinary save tool with `saveToolName`.
+Tool Search shows it directly on a new chat by default. Explicit selectors and
+existing session pins keep their configured placement.
+
 ### Host consumers
 
 | Host consumer                          | Provider runtime use                              | Native provider declaration                                                                                                                                                   |

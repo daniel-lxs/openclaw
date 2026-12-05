@@ -114,7 +114,8 @@ export type ToolSearchCatalogRef = {
   promotedToolNames?: ReadonlySet<string>;
   /**
    * Set only by a runner that pins the session's tool listing: the names its pin sends, or on a
-   * series' first request the MCP tools chosen by size. Unset, every MCP tool stays deferred.
+   * series' first request the MCP tools chosen by size and the memory provider's save tool.
+   * Unset, every MCP tool stays deferred.
    */
   sessionPinnedToolNames?: ReadonlySet<string>;
   /** Set by a runner that loads an on-demand tool as soon as the model looks it up. */

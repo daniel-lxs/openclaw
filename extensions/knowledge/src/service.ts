@@ -99,6 +99,7 @@ export function createKnowledgeService(
   if (typeof api.registerMemoryCapability === "function") {
     api.registerMemoryCapability({
       providerRuntime: createKnowledgeMemoryRuntime(stores),
+      saveToolName: "knowledge_remember",
       recallToolNames: ["knowledge_grep", "knowledge_lookup", "knowledge_record"],
       // Every agent has an effective store, so every agent gets the guidance.
       // A read-only owner grant keeps save guidance out of that conversation's

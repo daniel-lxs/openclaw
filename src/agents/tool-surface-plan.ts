@@ -1,6 +1,8 @@
 import type { AgentToolSurfacePresentation } from "../../packages/gateway-protocol/src/schema/worker-gateway-tool.js";
 import { selectLiveRuntimeConfig } from "../config/runtime-snapshot.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { getMemoryCapabilityRegistration } from "../plugins/memory-state.js";
+import { getPluginToolMeta } from "../plugins/tool-metadata.js";
 import { getActiveAgentRingZeroTools } from "./agent-tools.ring-zero-context.js";
 import {
   applyCodeModeCatalog,
@@ -177,6 +179,26 @@ type ApplyAgentToolSurfaceCatalogParams = Omit<CodeModeCatalogParams, "directToo
   toolSearchConfig: ToolSearchConfig;
 };
 
+/** Resolve the registered save tool from the allowed inventory before applying default placement. */
+export function defaultMemorySaveTool(
+  tools: CodeModeCatalogParams["tools"],
+  config: ToolSearchConfig,
+) {
+  if (!config.enabled || config.include !== undefined || config.exclude?.length) {
+    return undefined;
+  }
+  const provider = getMemoryCapabilityRegistration();
+  const name = provider?.capability.saveToolName;
+  if (!provider || !name) {
+    return undefined;
+  }
+  const matches = tools.filter((tool) => tool.name === name);
+  const owner = matches.length === 1 ? getPluginToolMeta(matches[0]!) : undefined;
+  return owner && owner.pluginId === provider.pluginId && !owner.mcp && !owner.ownerUnverified
+    ? name
+    : undefined;
+}
+
 export function applyAgentToolSurfaceCatalog({
   codeModeControlsEnabled,
   toolSearchConfig,
@@ -192,6 +214,13 @@ export function applyAgentToolSurfaceCatalog({
       ? applyToolSchemaDirectoryCatalog
       : applyToolSearchCatalog;
   const directToolNames = ["message", "progress_card"];
+  if (!codeModeControlsEnabled) {
+    const save = defaultMemorySaveTool(catalogParams.tools, toolSearchConfig);
+    const pinned = catalogParams.catalogRef?.sessionPinnedToolNames;
+    if (save && (!pinned || pinned.has(save))) {
+      directToolNames.push(save);
+    }
+  }
   if (
     !codeModeControlsEnabled &&
     catalogParams.config?.tools?.toolSearch === undefined &&

@@ -38,6 +38,7 @@ import {
   TOOL_SEARCH_RAW_TOOL_NAME,
   type ToolSearchCatalogToolExecutor,
 } from "../../tool-search.js";
+import { defaultMemorySaveTool } from "../../tool-surface-plan.js";
 import type { AnyAgentTool } from "../../tools/common.js";
 import { log } from "../logger.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
@@ -386,18 +387,24 @@ export async function prepareEmbeddedAttemptToolCatalog(input: {
       const catalogRef = input.preparedToolBase.toolSurfaceRuntime.toolSearchCatalogRef;
       const onDemand = tools.filter(isOnDemandCatalogTool);
       const hasMcp = tools.some((tool) => classifyAgentToolSource(tool).source === "mcp");
-      // Read the transcript pin only when it could keep a cataloged tool direct.
+      const save = input.preparedToolBase.toolSearchControlsEnabledForRun
+        ? defaultMemorySaveTool(tools, input.preparedToolBase.toolSearchConfig)
+        : undefined;
+      const pinnedSave = input.preparedToolBase.fixedListing && save;
+      // Only read the transcript when it can change placement.
       const pinnedNames =
-        catalogRef?.current && (onDemand.length > 0 || hasMcp)
+        catalogRef?.current && (onDemand.length > 0 || hasMcp || pinnedSave)
           ? readPinnedToolNames?.()
           : undefined;
       const promoted = onDemand.filter((tool) => pinnedNames?.has(tool.name)).map((t) => t.name);
+      if (catalogRef?.current && (hasMcp || (pinnedSave && pinnedNames))) {
+        const names = pinnedNames ?? selectDirectMcpToolNames(tools, undefined);
+        catalogRef.sessionPinnedToolNames =
+          save && !(pinnedSave && pinnedNames) ? new Set([...names, save]) : names;
+      }
+      const saveChanged = pinnedSave && pinnedNames && !pinnedNames.has(pinnedSave);
       let mcpChanged = false;
       if (catalogRef?.current && hasMcp) {
-        // Only a runner that pins the session's tool listing declares MCP tools directly: the
-        // established pin owns the set, and a series' first request chooses it by size.
-        catalogRef.sessionPinnedToolNames =
-          pinnedNames ?? selectDirectMcpToolNames(tools, undefined);
         const pinnedMcp = selectDirectMcpToolNames(tools, catalogRef.sessionPinnedToolNames);
         const builtMcp = current.effectiveTools.filter(
           (tool) => classifyAgentToolSource(tool).source === "mcp",
@@ -407,7 +414,7 @@ export async function prepareEmbeddedAttemptToolCatalog(input: {
       }
       if (catalogRef && promoted.length > 0) {
         catalogRef.promotedToolNames = new Set(promoted);
-      } else if (!mcpChanged && pin(tools, false) === tools) {
+      } else if (!mcpChanged && !saveChanged && pin(tools, false) === tools) {
         return false;
       }
       await withRuntimeToolSchemaQuarantine((record) => refreshTools(record, false));

@@ -336,6 +336,8 @@ export type MemoryPluginCapability = {
   /** Provider-neutral host integration; preferred over runtime when present. */
   providerRuntime?: MemoryProviderRuntime;
   publicArtifacts?: MemoryPluginPublicArtifactsProvider;
+  /** The selected provider's ordinary save tool, shown directly by default in Tool Search. */
+  saveToolName?: string;
   /** Agent-facing tools Active Memory may use for provider-owned deep recall. */
   recallToolNames?: readonly string[];
   /** Local deterministic recall tool required by provider-owned direct lookup. */

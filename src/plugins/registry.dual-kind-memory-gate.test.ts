@@ -79,6 +79,7 @@ it("merges sidecar consolidation without lending its recall authorization", () =
     publicArtifacts: publicArtifacts(),
     runtime: memoryRuntime(),
     providerRuntime: { open: async () => ({ provider: null }) },
+    saveToolName: "sidecar_save",
     recallToolNames: ["memory_search", "memory_get"],
     deterministicRecallToolName: "memory_search",
     supportsPrivateTranscriptRecall: true,

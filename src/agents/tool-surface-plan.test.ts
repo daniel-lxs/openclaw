@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { clearMemoryPluginState, registerMemoryCapability } from "../plugins/memory-state.js";
+import { setPluginToolMeta } from "../plugins/tool-metadata.js";
 import { runWithAgentRingZeroTools } from "./agent-tools.ring-zero-context.js";
 import { createAgentHarnessToolSurfaceRuntimeCore } from "./harness/tool-surface-bridge.js";
 import * as modelProfiles from "./model-profiles/built-in.js";
@@ -395,6 +397,39 @@ describe("resolveAgentToolSurfacePlan", () => {
 
 describe("applyAgentToolSurfaceCatalog", () => {
   const executeTool: ToolSearchCatalogToolExecutor = async () => ({ content: [], details: {} });
+
+  it.each([
+    { mode: "default", expected: true },
+    { mode: "explicit selection", expected: false },
+    { mode: "restored listing", expected: false },
+    { mode: "different owner", expected: false },
+  ])("respects $mode for the selected memory save tool", ({ mode, expected }) => {
+    onTestFinished(clearMemoryPluginState);
+    registerMemoryCapability("store", { saveToolName: "store_save" });
+    const runtime = createAgentHarnessToolSurfaceRuntimeCore({
+      config:
+        mode === "explicit selection"
+          ? { tools: { toolSearch: { include: [{ name: "store_*" }] } } }
+          : {},
+      modelToolsEnabled: true,
+      codeModeOverride: false,
+      executeTool,
+    });
+    onTestFinished(() => runtime.cleanup());
+    if (mode === "restored listing") {
+      runtime.toolSearchCatalogRef!.sessionPinnedToolNames = new Set(["tool_search"]);
+    }
+    const save = createStubTool("store_save");
+    setPluginToolMeta(save, {
+      pluginId: mode === "different owner" ? "other" : "store",
+      optional: false,
+    });
+    const names = runtime
+      .compactTools([save, createStubTool("store_find")])
+      .tools.map((tool) => tool.name);
+    expect(names.includes("store_save")).toBe(expected);
+    expect(names).not.toContain("store_find");
+  });
 
   it.each(["code", "tools", "directory"] as const)(
     "keeps the %s provider tool prefix across source reply delivery modes",

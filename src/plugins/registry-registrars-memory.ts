@@ -57,6 +57,7 @@ export function createMemoryRegistrars(state: PluginRegistryState) {
       !memorySlotSelected &&
       (capability.runtime !== undefined ||
         capability.providerRuntime !== undefined ||
+        capability.saveToolName !== undefined ||
         capability.recallToolNames !== undefined ||
         capability.deterministicRecallToolName !== undefined ||
         capability.supportsPrivateTranscriptRecall !== undefined);
@@ -69,6 +70,7 @@ export function createMemoryRegistrars(state: PluginRegistryState) {
     const {
       runtime: _droppedRuntime,
       providerRuntime: _droppedProviderRuntime,
+      saveToolName: _droppedSaveToolName,
       recallToolNames: _droppedRecallToolNames,
       deterministicRecallToolName: _droppedRecallToolName,
       supportsPrivateTranscriptRecall: _droppedPrivateRecall,

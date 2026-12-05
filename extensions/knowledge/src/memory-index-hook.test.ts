@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { utimes, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, it } from "vitest";
 import { memoryIndexCutoff, readMemoryIndex } from "./memory-index-hook.js";
 import { memoryFixture } from "./memory-provider.test-support.js";
@@ -49,6 +51,58 @@ it("appends a byte-stable index for owner-private sessions until the cutoff move
     hookContext(f),
   );
   expect(refreshed.appendSystemContext).toContain("Saved during the session");
+});
+
+it("offers a permitted claim read only for a match saved after the workspace note", async () => {
+  const f = await memoryFixture(tempDirs);
+  const file = path.join(f.root, "MEMORY.md");
+  await writeFile(file, "The garden club meets on Monday.");
+  await utimes(file, 1, 1);
+  const text = "The garden club meets on Tuesday.";
+  const saved = await f.service.remember(
+    { attribution: "Owner", excerpt: text, items: [{ kind: "fact", text }] },
+    f.tool,
+  );
+  const event = {
+    prompt: "When does the garden club meet?",
+    messages: [],
+    continuity: { state: "fresh", history: "none" },
+  };
+  const hint = async (input = event, denied?: string) => {
+    const context = hookContext(f, {
+      trigger: "user",
+      workspaceDir: f.root,
+      toolAuthority: { allows: (tool: string) => tool !== denied, assertActive() {} },
+    });
+    const results = await Promise.all(
+      (f.hookList.before_prompt_build ?? []).map((hook) => hook(input, context)),
+    );
+    return results.find((result) => result?.appendContext)?.appendContext;
+  };
+  expect(saved.items).toHaveLength(1);
+  const single = await hint();
+  expect(single).toContain(saved.items[0]!.id);
+  const workspaceRead = 'read {"path":"MEMORY.md"}';
+  expect(single).toContain(workspaceRead);
+  expect(await hint(event, "read")).not.toContain(workspaceRead);
+  const prior = "The garden club meets on Monday.";
+  const repeated = await f.service.remember(
+    { attribution: "Owner", excerpt: prior, items: [{ kind: "fact", text: prior }] },
+    f.tool,
+  );
+  const correction = saved.items[0]!.id;
+  const copy = repeated.items[0]!.id;
+  const competing = await hint();
+  expect(competing).toContain(JSON.stringify({ id: correction, includeEvidence: true }));
+  expect(competing).not.toContain(copy);
+  const unverified = await hint(event, "read");
+  expect(unverified).toContain(correction);
+  expect(unverified).toContain(copy);
+  expect(await hint({ ...event, prompt: "Reply READY." })).toBeUndefined();
+  expect(await hint(event, "knowledge_grep")).toBeUndefined();
+  const later = new Date(Date.now() + 60_000);
+  await utimes(file, later, later);
+  expect(await hint()).toBeUndefined();
 });
 
 it("pins the index per physical store, so a binding moved to a fresh store renders its own", async () => {
