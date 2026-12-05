@@ -8,7 +8,6 @@ export function createAnswers() {
   return {
     sent,
     markSent: (answered: Record<string, string>) => setSent((all) => ({ ...all, ...answered })),
-    docked: undefined as { cardId: string; questions: string[] } | undefined,
   };
 }
 export type Answers = ReturnType<typeof createAnswers>;
@@ -17,8 +16,8 @@ type Choice = { label: string; reply: string; by?: SwitchboardConversation };
 
 const sentAnswer = (ask: SwitchboardAsk, answers: Answers) => ask.answer ?? answers.sent()[ask.id];
 
-export const openQuestions = (card: SwitchboardCard | undefined, answers: Answers) =>
-  (card?.report?.asks ?? [])
+export const openQuestions = (card: SwitchboardCard, answers: Answers) =>
+  (card.report?.asks ?? [])
     .filter((ask) => sentAnswer(ask, answers) === undefined)
     .map((ask) => ask.text);
 
@@ -32,39 +31,20 @@ export function dockCard(
   target: SwitchboardConversation,
   card: SwitchboardCard,
   answers: Answers,
-  questions = openQuestions(card, answers),
 ) {
-  const context = {
-    page: "switchboard",
-    title: card.title,
-    detail: {
-      cardId: card.id,
-      ...(questions.length && { excerpt: host.redact(questions.join("\n")) }),
-    },
-  };
-  host.dock?.openSession({ ...target, label: host.redact(card.title), context });
-  answers.docked = { cardId: card.id, questions };
-}
-
-export function followDocked(
-  host: ControlUiHost,
-  target: SwitchboardConversation | undefined,
-  cards: readonly SwitchboardCard[],
-  answers: Answers,
-) {
-  const docked = answers.docked;
-  const card = cards.find((item) => item.id === docked?.cardId);
   const questions = openQuestions(card, answers);
-  if (
-    docked &&
-    card &&
-    target &&
-    host.dock?.openSessionKey === target.sessionKey &&
-    questions.length < docked.questions.length &&
-    questions.every((question) => docked.questions.includes(question))
-  ) {
-    dockCard(host, target, card, answers, questions);
-  }
+  host.dock?.openSession({
+    ...target,
+    label: host.redact(card.title),
+    context: {
+      page: "switchboard",
+      title: card.title,
+      detail: {
+        cardId: card.id,
+        ...(questions.length && { excerpt: host.redact(questions.join("\n")) }),
+      },
+    },
+  });
 }
 
 export function Questions(props: {

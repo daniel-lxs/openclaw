@@ -223,17 +223,15 @@ suite.define(() => {
         await board.locator('[data-card-id="window"]').getByRole("link").click();
         const panel = page.locator(".assistant-panel");
         const composer = panel.locator(".agent-chat__composer-combobox textarea");
-        const pill = panel
-          .locator(".agent-chat__input--chat")
-          .getByText(legacyAsk.title, { exact: true });
+        const input = panel.locator(".agent-chat__input--chat");
+        const pill = input.getByText(legacyAsk.title);
         const [question] = legacyAsk.report.asks;
         await drawer.getByRole("button", { name: "Answer", exact: true }).click();
         await panel.getByRole("button", { name: legacyAsk.title, exact: true }).waitFor();
-        await panel.getByText(question.text, { exact: true }).waitFor();
         await composer.waitFor();
         await pill.waitFor();
         expect(await drawer.isVisible()).toBe(true);
-        await panel.getByRole("button", { name: "Remove work context" }).click();
+        await input.getByRole("button", { name: /^Remove / }).click();
         await pill.waitFor({ state: "hidden" });
         await drawer.getByRole("button", { name: "Answer", exact: true }).click();
         await pill.waitFor();
@@ -250,16 +248,16 @@ suite.define(() => {
           },
         });
         await pill.waitFor({ state: "hidden" });
-        await panel.getByRole("button", { name: "Attach card" }).click();
-        await pill.waitFor();
         const withdrawn = { ...legacyAsk, report: { by: legacyAsk.report.by } };
         await gateway.setMethodResponse("switchboard.cards.list", {
           cards: [{ ...card, column: "Working", updatedAt: 3 }, withdrawn],
           orchestrator,
         });
         await gateway.emitGatewayEvent("plugin.switchboard.changed", {});
-        await panel.getByText(question.text, { exact: true }).waitFor({ state: "hidden" });
-        await pill.waitFor();
+        await drawer
+          .getByRole("button", { name: "Answer", exact: true })
+          .waitFor({ state: "hidden" });
+        expect(await pill.isVisible()).toBe(false);
         await drawer.getByRole("button", { name: "Close card" }).click();
         const working = board.locator('[data-column="working"] [data-card-id="editorial"]');
         await working.getByRole("button", { name: "Short" }).click();

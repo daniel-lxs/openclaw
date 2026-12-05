@@ -11,7 +11,7 @@ Choose **Remove from board** on an open card to archive it. Its linked sessions 
 
 A card that asks you something shows its questions on the board and at the top of the open card. Tap an answer to send it. Once its last question is answered, the open card closes, and the board shows your answer on the card until the orchestrator takes the question off.
 
-To answer in your own words or talk it over, choose **Something else** (or **Answer** when a question has no choices). The chat with your orchestrator opens, and the card stays open while you type. On hosts that show card attachments in the message box, choose **×** to remove the card before sending or **Attach card** to add it again. To ask about any card, choose the chat button next to its title: the whole card goes with your message.
+To ask about a card, choose the chat button next to its title. To answer a question in your own words, choose **Something else** (or **Answer** when there are no choices). The card title appears above the message box. Your next message includes a reference to the card and the questions that were open when you attached it. The attachment then clears. Choose **×** to remove it before sending, or open the card’s chat again to attach it to another message.
 
 | Column             | What belongs there                               |
 | ------------------ | ------------------------------------------------ |
