@@ -19,24 +19,101 @@ export function shortId(value: string) {
   return last.slice(0, last.includes("-") ? 8 : 7);
 }
 
-export function Prose(props: { text: string }) {
+export type SessionLinks = {
+  find: (id: string) => { key: string; worker: boolean } | undefined;
+  href: (key: string) => string;
+  open: (event: MouseEvent, key: string) => void;
+};
+
+export function sessionLinks(
+  host: ControlUiHost,
+  card: () => SwitchboardCard,
+  sessions: () => ControlUiHost["sessions"]["rows"],
+  orchestrator: () => string | undefined,
+): SessionLinks {
+  return {
+    find(id) {
+      const rows = sessions();
+      const current = card();
+      const known = [
+        ...current.sessionKeys,
+        ...(current.workers ?? []).map((entry) => entry.sessionKey),
+        ...rows.map((row) => row.key),
+      ];
+      const key = id.startsWith("agent:")
+        ? (known.find((entry) => entry === id) ??
+          (/:[0-9a-f]{4,35}$/i.test(id) ? known.find((entry) => entry.startsWith(id)) : id))
+        : (current.workers?.find((entry) => entry.sessionId === id)?.sessionKey ??
+          rows.find((row) => row.sessionId === id)?.key ??
+          current.events?.find((entry) => entry.runId === id)?.sessionKey);
+      if (!key) {
+        return undefined;
+      }
+      const agent = key.split(":")[1];
+      return { key, worker: agent !== (orchestrator() ?? current.report?.by.agentId) };
+    },
+    href: (key) => `${host.basePath}/chat?session=${encodeURIComponent(key)}`,
+    open(event, key) {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      event.preventDefault();
+      const agentId = sessions().find((row) => row.key === key)?.agentId;
+      host.sessions.open({ sessionKey: key, ...(agentId ? { agentId } : {}) });
+    },
+  };
+}
+
+export function Prose(props: { text: string; sessions?: SessionLinks }) {
   const parts = () => {
-    const result: { text: string; id?: boolean }[] = [];
+    const result: { text: string; id?: boolean; key?: string; worker?: boolean }[] = [];
     let last = 0;
+    let lastKey: string | undefined;
     for (const match of props.text.matchAll(rawId)) {
-      result.push({ text: props.text.slice(last, match.index) }, { text: match[0], id: true });
-      last = match.index + match[0].length;
+      if (match.index < last) {
+        continue;
+      }
+      const tail = /[.:]+$/.exec(match[0])?.[0] ?? "";
+      const id = match[0].slice(0, match[0].length - tail.length);
+      const end = match.index + match[0].length;
+      let before = props.text.slice(last, match.index);
+      const found = props.sessions?.find(id);
+      last = end;
+      if (found?.worker) {
+        before = before.replace(/(?:worker\s+)?(?:session\s*:?\s*)?$/i, "");
+        if (found.key === lastKey && /\(\s*$/.test(before) && props.text[end] === ")") {
+          result.push({ text: before.replace(/\s*\(\s*$/, "") });
+          last = end + 1;
+          continue;
+        }
+        result.push({ text: before }, { text: "worker session", key: found.key, worker: true });
+        lastKey = found.key;
+      } else {
+        const key = found?.key ?? (/\brun\s*:?\s*$/i.test(before) ? lastKey : undefined);
+        result.push({ text: before }, { text: id, id: true, key });
+      }
+      result.push({ text: tail });
     }
     result.push({ text: props.text.slice(last) });
     return result;
   };
+  const chip = (value: string) => (
+    <code class="switchboard-id" title={value}>
+      {shortId(value)}
+    </code>
+  );
   return (
     <For each={parts()}>
       {(part) => (
-        <Show when={part.id} fallback={part.text}>
-          <code class="switchboard-id" title={part.text}>
-            {shortId(part.text)}
-          </code>
+        <Show when={part.key} fallback={part.id ? chip(part.text) : part.text}>
+          {(key) => (
+            <a
+              href={props.sessions!.href(key())}
+              onClick={(event) => props.sessions!.open(event, key())}
+            >
+              {part.worker ? part.text : chip(part.text)}
+            </a>
+          )}
         </Show>
       )}
     </For>
@@ -197,7 +274,11 @@ function Attachment(props: {
   );
 }
 
-export function CardEvidence(props: { card: SwitchboardCard; host: ControlUiHost }) {
+export function CardEvidence(props: {
+  card: SwitchboardCard;
+  host: ControlUiHost;
+  sessions: SessionLinks;
+}) {
   const verified = createMemo(() => new Set(props.card.report?.verified));
   const proof = () => props.card.proof ?? [];
   const files = () => props.card.attachments ?? [];
@@ -233,7 +314,7 @@ export function CardEvidence(props: { card: SwitchboardCard; host: ControlUiHost
                   <Show when={entry().note && props.host.redact(entry().note!) !== label()}>
                     <Clamp lines={2} class="switchboard-check-note">
                       <p>
-                        <Prose text={props.host.redact(entry().note!)} />
+                        <Prose text={props.host.redact(entry().note!)} sessions={props.sessions} />
                       </p>
                     </Clamp>
                   </Show>

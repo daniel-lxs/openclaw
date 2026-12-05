@@ -8,7 +8,15 @@ import type {
   SwitchboardConversation,
   SwitchboardEvent,
 } from "../src/contract.js";
-import { CardEvidence, Clamp, Prose, Section, shortId } from "./evidence.js";
+import {
+  CardEvidence,
+  Clamp,
+  Prose,
+  Section,
+  sessionLinks,
+  shortId,
+  type SessionLinks,
+} from "./evidence.js";
 import { dockCard, Questions, repliesAnswerQuestion, type Answers } from "./questions.js";
 
 export type SessionRow = ControlUiHost["sessions"]["rows"][number];
@@ -27,6 +35,7 @@ export function webUrl(value?: string): string | undefined {
 
 function SessionLink(props: {
   host: ControlUiHost;
+  links: SessionLinks;
   sessionKey: string;
   sessions: readonly SessionRow[];
   index: number;
@@ -35,15 +44,8 @@ function SessionLink(props: {
   return (
     <a
       title={props.host.redact(props.sessionKey)}
-      href={`${props.host.basePath}/chat?session=${encodeURIComponent(props.sessionKey)}`}
-      onClick={(event) => {
-        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-          return;
-        }
-        event.preventDefault();
-        const agentId = session()?.agentId;
-        props.host.sessions.open({ sessionKey: props.sessionKey, ...(agentId ? { agentId } : {}) });
-      }}
+      href={props.links.href(props.sessionKey)}
+      onClick={(event) => props.links.open(event, props.sessionKey)}
     >
       {props.host.redact(
         session()?.displayName || session()?.label || `Session ${props.index + 1}`,
@@ -110,6 +112,50 @@ function When(props: { at: number; locale: string }) {
   );
 }
 
+const toolFailure = /^\s*`?(\w+)\([^)]*\)`?\s+failed:?\s*/;
+
+function UpdateText(props: { text: string; lines: number; sessions: SessionLinks }) {
+  const failure = () => {
+    const match = toolFailure.exec(props.text);
+    const tool = match?.[1]?.replaceAll("_", " ");
+    return match && tool
+      ? {
+          label: tool.charAt(0).toUpperCase() + tool.slice(1),
+          rest: props.text.slice(match[0].length),
+        }
+      : undefined;
+  };
+  return (
+    <Show
+      when={failure()}
+      fallback={
+        <Clamp lines={props.lines}>
+          <p>
+            <Prose text={props.text} sessions={props.sessions} />
+          </p>
+        </Clamp>
+      }
+    >
+      {(found) => (
+        <div class="switchboard-failure">
+          <p>
+            <span class="switchboard-check-status" data-check="failed">
+              Failed
+            </span>{" "}
+            {found().label}
+          </p>
+          <details>
+            <summary class="switchboard-show-more">Show details</summary>
+            <p>
+              <Prose text={found().rest} sessions={props.sessions} />
+            </p>
+          </details>
+        </div>
+      )}
+    </Show>
+  );
+}
+
 function AskIcon() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none">
@@ -167,6 +213,12 @@ function CardDetail(
     }
   }
   const report = () => props.card.report;
+  const linked = sessionLinks(
+    props.host,
+    () => props.card,
+    () => props.sessions,
+    () => props.orchestrator?.agentId,
+  );
   function openComposer() {
     if (!props.orchestrator) {
       return;
@@ -193,6 +245,11 @@ function CardDetail(
     const latest = updates()[0];
     return latest && { body: latest.body, at: latest.updatedAt ?? latest.createdAt };
   });
+  const running = () =>
+    !report()?.line &&
+    props.card.workers?.some(
+      (entry) => props.sessions.find((row) => row.key === entry.sessionKey)?.hasActiveRun,
+    );
   const olderUpdates = () => (report()?.line ? updates() : updates().slice(1));
   const shownUpdates = () => (allUpdates() ? olderUpdates() : olderUpdates().slice(0, 3));
   const links = createMemo(() => {
@@ -222,7 +279,12 @@ function CardDetail(
     <article class="switchboard-detail" id="switchboard-card-detail">
       <header class="switchboard-detail-header" {...(props.grip ?? {})}>
         <div class="switchboard-detail-title">
-          <Placement column={props.card.column} />
+          <p class="switchboard-detail-status">
+            <Placement column={props.card.column} />
+            <span>
+              Updated <When at={props.card.updatedAt} locale={props.host.locale} />
+            </span>
+          </p>
           <h2 tabindex="-1" autofocus>
             {title()}
           </h2>
@@ -256,14 +318,13 @@ function CardDetail(
       <div class="switchboard-detail-body">
         <div class="switchboard-detail-main">
           <div class="switchboard-summary">
+            <Show when={running()}>
+              <p class="switchboard-muted">Worker running</p>
+            </Show>
             <Show when={lead()}>
               {(latest) => (
                 <div class="switchboard-lead">
-                  <Clamp lines={6}>
-                    <p>
-                      <Prose text={text(latest().body)} />
-                    </p>
-                  </Clamp>
+                  <UpdateText text={text(latest().body)} lines={6} sessions={linked} />
                   <When at={latest().at} locale={props.host.locale} />
                 </div>
               )}
@@ -368,7 +429,7 @@ function CardDetail(
               <Section title="What was asked">
                 <Clamp lines={4}>
                   <p>
-                    <Prose text={text(notes())} />
+                    <Prose text={text(notes())} sessions={linked} />
                   </p>
                 </Clamp>
               </Section>
@@ -387,11 +448,7 @@ function CardDetail(
                         at={entry().updatedAt ?? entry().createdAt}
                         locale={props.host.locale}
                       />
-                      <Clamp lines={3}>
-                        <p>
-                          <Prose text={text(entry().body)} />
-                        </p>
-                      </Clamp>
+                      <UpdateText text={text(entry().body)} lines={3} sessions={linked} />
                     </li>
                   )}
                 </For>
@@ -407,7 +464,7 @@ function CardDetail(
               </Show>
             </Section>
           </Show>
-          <CardEvidence card={props.card} host={props.host} />
+          <CardEvidence card={props.card} host={props.host} sessions={linked} />
           <Show when={props.card.events?.length}>
             <details class="switchboard-section switchboard-activity">
               <summary>
@@ -429,28 +486,28 @@ function CardDetail(
           </Show>
         </div>
         <aside class="switchboard-detail-side">
-          <Section title="Details">
-            <dl class="switchboard-properties">
-              <Show when={props.card.priority && props.card.priority !== "normal"}>
-                <dt>Priority</dt>
-                <dd class="switchboard-capitalize">{props.card.priority}</dd>
-              </Show>
-              <Show when={props.card.labels?.length}>
-                <dt>Labels</dt>
-                <dd class="switchboard-tags">
-                  <For each={props.card.labels ?? []}>{(label) => <span>{text(label)}</span>}</For>
-                </dd>
-              </Show>
-              <dt>Updated</dt>
-              <dd>
-                <When at={props.card.updatedAt} locale={props.host.locale} />
-              </dd>
-              <dt>Created</dt>
-              <dd>
-                <When at={props.card.createdAt} locale={props.host.locale} />
-              </dd>
-            </dl>
-          </Section>
+          <Show
+            when={
+              (props.card.priority && props.card.priority !== "normal") || props.card.labels?.length
+            }
+          >
+            <Section title="Details">
+              <dl class="switchboard-properties">
+                <Show when={props.card.priority && props.card.priority !== "normal"}>
+                  <dt>Priority</dt>
+                  <dd class="switchboard-capitalize">{props.card.priority}</dd>
+                </Show>
+                <Show when={props.card.labels?.length}>
+                  <dt>Labels</dt>
+                  <dd class="switchboard-tags">
+                    <For each={props.card.labels ?? []}>
+                      {(label) => <span>{text(label)}</span>}
+                    </For>
+                  </dd>
+                </Show>
+              </dl>
+            </Section>
+          </Show>
           <Show when={props.card.sessionKeys.length}>
             <Section title="Linked sessions" count={props.card.sessionKeys.length}>
               <ul class="switchboard-rows">
@@ -458,6 +515,7 @@ function CardDetail(
                   {(key, index) => (
                     <li>
                       <SessionLink
+                        links={linked}
                         host={props.host}
                         sessionKey={key()}
                         sessions={props.sessions}

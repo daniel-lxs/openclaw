@@ -129,7 +129,14 @@ const schemas = {
   read: obj({ cardId: cardIdField }),
   create: obj({ title: text(), ...fields }),
   update: obj({ cardId: cardIdField, title: Type.Optional(text()), ...fields }),
-  move: obj({ cardId: cardIdField, column: columnField }),
+  move: obj({
+    cardId: cardIdField,
+    column: columnField,
+    line: Type.String({
+      maxLength: 240,
+      description: "Why the card goes there, in one plain sentence for the person.",
+    }),
+  }),
   report: reportSchema,
   archive: obj({
     cardId: cardIdField,
@@ -340,9 +347,10 @@ export function createSwitchboardTools(
     make(
       "move",
       "Move Switchboard card",
-      "Put this card in the chosen column immediately. Only the orchestrator places cards.",
+      "Put this card in the chosen column immediately and say why on the card. Only the orchestrator places cards.",
       schemas.move,
-      async ({ cardId: id, column }) => mutate({ kind: "update", id, fields: { column }, by }),
+      async ({ cardId: id, column, line }) =>
+        mutate({ kind: "report", id, fields: { column, line }, by }),
     ),
     make(
       "report",
@@ -365,7 +373,7 @@ export function createSwitchboardTools(
     make(
       "comment",
       "Comment on Switchboard",
-      "Append a note to the card’s history.",
+      "Append a note to the card’s history, written for the person in plain words. Leave out tool calls and raw error text.",
       schemas.comment,
       async ({ cardId: id, body }) => mutate({ kind: "comment", id, body }),
     ),

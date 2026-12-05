@@ -239,6 +239,17 @@
   gap: 8px;
   min-width: 0;
 }
+.switchboard-detail-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.switchboard-failure details p {
+  color: var(--muted);
+}
 .switchboard-detail-title h2 {
   color: var(--text-strong);
   font-size: 20px;
@@ -355,8 +366,7 @@
 }
 .switchboard-lead time,
 .switchboard-updates time,
-.switchboard-activity time,
-.switchboard-properties time {
+.switchboard-activity time {
   color: var(--muted);
   font-size: 12px;
 }
