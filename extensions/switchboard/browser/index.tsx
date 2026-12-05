@@ -240,7 +240,11 @@ const mount: ControlUiView = (container, initial) => {
                 orchestrator={board()?.orchestrator}
                 answers={answers}
                 opener={opener}
-                close={() => navigate()}
+                close={() => {
+                  if (selected() === id) {
+                    navigate();
+                  }
+                }}
               />
             )}
           </Show>

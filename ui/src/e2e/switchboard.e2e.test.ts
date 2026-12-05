@@ -390,6 +390,34 @@ suite.define(() => {
     );
   });
 
+  it("removes a parked card from its open details and allows retry if removal fails", async () => {
+    await suite.withPage({}, async ({ page }) => {
+      const gateway = await installNativePluginMockGateway(page, {
+        nativePlugins,
+        controlUiTabs: [tab],
+        methodResponses: {
+          "switchboard.cards.list": { cards: [{ ...card, column: "Parked" }] },
+          "switchboard.cards.archive": { __mockError: { code: "UNAVAILABLE", message: "Offline" } },
+        },
+      });
+      await page.goto(suite.server.baseUrl + url + "&p.cardId=editorial");
+      const drawer = page.getByRole("dialog", { name: card.title });
+      const remove = drawer.getByRole("button", { name: "Remove from board" });
+      await drawer.waitFor();
+      expect(await remove.count()).toBe(1);
+      await remove.click();
+      await drawer.getByRole("alert").filter({ hasText: "Couldn’t remove this card." }).waitFor();
+      await gateway.setMethodResponse("switchboard.cards.archive", {});
+      await remove.click();
+      expect(
+        (await gateway.waitForRequest("switchboard.cards.archive", { after: 1 })).params,
+      ).toEqual({
+        cardId: card.id,
+      });
+      await drawer.waitFor({ state: "hidden" });
+    });
+  });
+
   it("keeps a read-only card readable when a session title is absent or evidence is unavailable", async () => {
     await suite.withPage({ locale: "en-US" }, async ({ page }) => {
       const readerCard = {
@@ -418,6 +446,7 @@ suite.define(() => {
         await drawer.getByRole("button", { name: "Use the shorter introduction" }).count(),
       ).toBe(0);
       expect(await drawer.getByRole("button", { name: "Something else" }).count()).toBe(0);
+      expect(await drawer.getByRole("button", { name: "Remove from board" }).count()).toBe(0);
       const link = drawer.locator('a[href*="chat?session="]');
       expect(
         new URL((await link.getAttribute("href"))!, page.url()).searchParams.get("session"),

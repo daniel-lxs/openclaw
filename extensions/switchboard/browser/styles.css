@@ -267,9 +267,11 @@
   gap: 2px;
 }
 .switchboard-detail-tools .btn {
-  width: 32px;
   height: 32px;
   color: var(--muted);
+}
+.switchboard-detail-tools .btn--icon {
+  width: 32px;
 }
 .switchboard-detail-tools .btn:hover {
   color: var(--text);

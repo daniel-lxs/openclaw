@@ -6,6 +6,7 @@ import {
 } from "openclaw/plugin-sdk/plugin-entry";
 import { resolveMainSessionKeyFromConfig } from "openclaw/plugin-sdk/system-event-runtime";
 import type { SwitchboardCard, SwitchboardCardList } from "./src/contract.js";
+import type { CardMutation } from "./src/operations.js";
 import { createSwitchboardStore } from "./src/store.js";
 import {
   createSwitchboardTools,
@@ -137,51 +138,60 @@ export default definePluginEntry({
       },
       { scope: "operator.read" },
     );
-    api.registerGatewayMethod(
-      "switchboard.asks.answer",
-      async ({ params, respond }) => {
-        try {
-          const answers: unknown = params.answers;
-          if (
-            !Array.isArray(answers) ||
-            !answers.length ||
-            !answers.every(
-              (item: unknown): item is { id: string; answer: string } =>
-                typeof item === "object" &&
-                item !== null &&
-                "id" in item &&
-                typeof item.id === "string" &&
-                "answer" in item &&
-                typeof item.answer === "string" &&
-                Boolean(item.answer.trim()),
-            )
-          ) {
-            throw new Error("Give each answer a question ID and some words.");
+    const changed = () => events?.emit("changed", {}, { scope: "operator.read" });
+    function registerCardMutation(
+      method: string,
+      mutation: (id: string, params: Record<string, unknown>) => CardMutation,
+    ) {
+      api.registerGatewayMethod(
+        method,
+        async ({ params, respond }) => {
+          try {
+            const id = readStringParam(params, "cardId", { required: true });
+            const card = await store.execute("mutate", mutation(id, params));
+            respond(true, { card });
+            changed();
+          } catch (error) {
+            respond(false, undefined, {
+              code: "switchboard_error",
+              message: formatErrorMessage(error),
+            });
           }
-          respond(true, {
-            card: await store.execute("mutate", {
-              kind: "answer",
-              id: readStringParam(params, "cardId", { required: true }),
-              answers,
-            }),
-          });
-          events?.emit("changed", {}, { scope: "operator.read" });
-        } catch (error) {
-          respond(false, undefined, {
-            code: "switchboard_error",
-            message: formatErrorMessage(error),
-          });
-        }
-      },
-      { scope: "operator.write" },
-    );
+        },
+        { scope: "operator.write" },
+      );
+    }
+    registerCardMutation("switchboard.cards.archive", (id) => ({
+      kind: "archive",
+      id,
+      archived: true,
+    }));
+    registerCardMutation("switchboard.asks.answer", (id, { answers }) => {
+      if (
+        !Array.isArray(answers) ||
+        !answers.length ||
+        !answers.every(
+          (item: unknown): item is { id: string; answer: string } =>
+            typeof item === "object" &&
+            item !== null &&
+            "id" in item &&
+            typeof item.id === "string" &&
+            "answer" in item &&
+            typeof item.answer === "string" &&
+            Boolean(item.answer.trim()),
+        )
+      ) {
+        throw new Error("Give each answer a question ID and some words.");
+      }
+      return { kind: "answer", id, answers };
+    });
     api.registerTool(
       (context) =>
         createSwitchboardTools(
           context,
           store,
           api.runtime,
-          () => events?.emit("changed", {}, { scope: "operator.read" }),
+          changed,
           (card, wake) => void followUp(card, wake),
         ),
       { names: SWITCHBOARD_TOOLS, optional: true },

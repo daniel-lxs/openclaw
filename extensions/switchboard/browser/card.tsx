@@ -4,7 +4,6 @@ import type { ControlUiDialogProps, ControlUiHost } from "openclaw/plugin-sdk/co
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type {
   SwitchboardCard,
-  SwitchboardColumn,
   SwitchboardConversation,
   SwitchboardEvent,
 } from "../src/contract.js";
@@ -20,14 +19,6 @@ import {
 import { dockCard, Questions, repliesAnswerQuestion, type Answers } from "./questions.js";
 
 export type SessionRow = ControlUiHost["sessions"]["rows"][number];
-
-export function Placement(props: { column: SwitchboardColumn }) {
-  return (
-    <span class="switchboard-placement" data-placement={props.column}>
-      {props.column}
-    </span>
-  );
-}
 
 export function webUrl(value?: string): string | undefined {
   return value && /^https?:\/\//i.test(value) ? value : undefined;
@@ -181,17 +172,16 @@ function CardDetail(
     grip?: Record<string, (event: PointerEvent) => void>;
   },
 ) {
-  const title = () => props.host.redact(props.card.title);
   const text = (value: string) => props.host.redact(value);
-  const [sending, setSending] = createSignal<string>();
+  const [busy, setBusy] = createSignal(false);
   const [sent, setSent] = createSignal<ReadonlySet<string>>(new Set());
   const [failure, setFailure] = createSignal("");
   const [allUpdates, setAllUpdates] = createSignal(false);
   async function reply(id: string, message: string, by: SwitchboardConversation) {
-    if (!props.writable || sending() || sent().has(id)) {
+    if (!props.writable || busy() || sent().has(id)) {
       return;
     }
-    setSending(id);
+    setBusy(true);
     setFailure("");
     const href = props.host.navigation.pageHref({
       id: "switchboard",
@@ -209,7 +199,19 @@ function CardDetail(
         props.host.redact(cause instanceof Error ? cause.message : "Couldn’t send your reply."),
       );
     } finally {
-      setSending(undefined);
+      setBusy(false);
+    }
+  }
+  async function removeCard() {
+    setBusy(true);
+    setFailure("");
+    try {
+      await props.host.request("switchboard.cards.archive", { cardId: props.card.id });
+      props.close();
+    } catch {
+      setFailure("Couldn’t remove this card. Try again.");
+    } finally {
+      setBusy(false);
     }
   }
   const report = () => props.card.report;
@@ -280,16 +282,28 @@ function CardDetail(
       <header class="switchboard-detail-header" {...(props.grip ?? {})}>
         <div class="switchboard-detail-title">
           <p class="switchboard-detail-status">
-            <Placement column={props.card.column} />
+            <span class="switchboard-placement" data-placement={props.card.column}>
+              {props.card.column}
+            </span>
             <span>
               Updated <When at={props.card.updatedAt} locale={props.host.locale} />
             </span>
           </p>
           <h2 tabindex="-1" autofocus>
-            {title()}
+            {text(props.card.title)}
           </h2>
         </div>
         <div class="switchboard-detail-tools">
+          <Show when={props.writable}>
+            <button
+              type="button"
+              class="btn btn--sm btn--ghost"
+              disabled={busy()}
+              onClick={() => void removeCard()}
+            >
+              Remove from board
+            </button>
+          </Show>
           <Show when={props.orchestrator && props.host.dock}>
             <button
               class="btn btn--icon btn--ghost switchboard-ask"
@@ -318,6 +332,13 @@ function CardDetail(
       <div class="switchboard-detail-body">
         <div class="switchboard-detail-main">
           <div class="switchboard-summary">
+            <Show when={failure()}>
+              {(message) => (
+                <p class="switchboard-error" role="alert">
+                  {message()}
+                </p>
+              )}
+            </Show>
             <Show when={running()}>
               <p class="switchboard-muted">Worker running</p>
             </Show>
@@ -383,7 +404,7 @@ function CardDetail(
                                 type="button"
                                 class="btn btn--sm"
                                 title={text(choice().reply)}
-                                disabled={Boolean(sending()) || sent().has(choice().id)}
+                                disabled={busy() || sent().has(choice().id)}
                                 onClick={() =>
                                   void reply(
                                     choice().id,
@@ -413,13 +434,6 @@ function CardDetail(
                 </Show>
                 <Show when={sent().size}>
                   <p role="status">Reply sent.</p>
-                </Show>
-                <Show when={failure()}>
-                  {(message) => (
-                    <p class="switchboard-error" role="alert">
-                      {message()}
-                    </p>
-                  )}
                 </Show>
               </div>
             </Show>
@@ -532,6 +546,11 @@ function CardDetail(
                   )}
                 </For>
               </ul>
+              <Show when={props.writable}>
+                <p class="switchboard-muted">
+                  Linked sessions stay available and work continues if you remove this card.
+                </p>
+              </Show>
             </Section>
           </Show>
           <Show when={links().length || props.card.artifacts?.length}>
