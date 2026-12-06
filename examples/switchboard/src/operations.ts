@@ -30,12 +30,20 @@ export type CardMutation =
   | { kind: "update"; id: string; fields: CardEdit; by?: SwitchboardConversation }
   | { kind: "report"; id: string; fields: ReportEdit; by: SwitchboardConversation }
   | { kind: "assign"; id: string; worker: SwitchboardWorker; by?: SwitchboardConversation }
+  | { kind: "run"; id: string; sessionKey: string; runId: string }
+  | { kind: "stopped"; id: string; sessionKey: string; runId: string; note: string; ended: boolean }
   | { kind: "heard"; id: string; revision: number }
   | { kind: "answer"; id: string; answers: { id: string; answer: string }[] }
   | { kind: "archive"; id: string; archived: boolean }
   | { kind: "comment"; id: string; body: string }
   | ({ kind: "proof"; id: string } & ProofInput)
-  | ({ kind: "result"; id?: string; sessionKey: string; note: string } & Partial<ProofInput>);
+  | ({
+      kind: "result";
+      id?: string;
+      sessionKey: string;
+      runId?: string;
+      note: string;
+    } & Partial<ProofInput>);
 export type ProofInput = {
   proof: Omit<SwitchboardProof, "id" | "createdAt">;
   file?: { fileName: string; mimeType: string; bytes: Uint8Array; copyNote?: string };

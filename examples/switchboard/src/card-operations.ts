@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { SwitchboardAttachment, SwitchboardCard } from "./contract.js";
+import type {
+  SwitchboardAttachment,
+  SwitchboardCard,
+  SwitchboardConversation,
+} from "./contract.js";
 import type { CardMutation, ProofInput, SwitchboardOperations } from "./operations.js";
 import { editReport } from "./report.js";
 
@@ -25,6 +29,15 @@ export function createCardOperations(records: {
       records.storeBytes(attachment, file.bytes);
       (card.attachments ??= []).push(attachment);
     }
+  }
+
+  function tell(card: SwitchboardCard, to: SwitchboardConversation, body: string, now: number) {
+    (card.comments ??= []).push({ id: randomUUID(), createdAt: now, body });
+    card.followUp = {
+      revision: (card.followUp?.revision ?? 0) + 1,
+      heard: card.followUp?.heard ?? 0,
+      to,
+    };
   }
 
   function linkedCard(sessionKey: string) {
@@ -98,6 +111,7 @@ export function createCardOperations(records: {
         const existing = card.workers?.find(
           (item) => item.agentId === worker.agentId && item.label === worker.label,
         );
+        const newlyAccepted = !existing?.runId ? worker.runId : undefined;
         if (card.archivedAt && !(existing && worker.runId)) {
           throw new Error("Restore the card before assigning a worker.");
         }
@@ -119,6 +133,9 @@ export function createCardOperations(records: {
           (card.workers ??= []).push(worker);
         }
         card.sessionKeys.push(existing?.sessionKey ?? worker.sessionKey);
+        if (newlyAccepted && existing?.reportedRunId !== worker.runId) {
+          (card.runs ??= {})[worker.sessionKey] = newlyAccepted;
+        }
         break;
       }
       case "archive":
@@ -139,18 +156,37 @@ export function createCardOperations(records: {
         if (!to) {
           throw new Error("Only a worker linked to this card can add to its result.");
         }
-        if (!input.proof && card.comments?.at(-1)?.body === input.note) {
+        const worker = card.workers?.find((w) => w.sessionKey === input.sessionKey);
+        const newReport = worker && input.runId && worker.reportedRunId !== input.runId;
+        if (worker && input.runId) worker.reportedRunId = input.runId;
+        const duplicate = !input.proof && card.comments?.at(-1)?.body === input.note;
+        if (!duplicate) {
+          tell(card, to, input.note, now);
+          if (input.proof) addProof(card, { proof: input.proof, file: input.file }, now);
+        } else if (!newReport && !card.runs?.[input.sessionKey]) {
           return card;
         }
-        (card.comments ??= []).push({ id: randomUUID(), createdAt: now, body: input.note });
-        if (input.proof) {
-          addProof(card, { proof: input.proof, file: input.file }, now);
+        if (!input.runId || card.runs?.[input.sessionKey] === input.runId) {
+          delete card.runs?.[input.sessionKey];
         }
-        card.followUp = {
-          revision: (card.followUp?.revision ?? 0) + 1,
-          heard: card.followUp?.heard ?? 0,
-          to,
-        };
+        break;
+      }
+      case "run":
+        if (
+          !card.linkedBy?.[input.sessionKey] ||
+          card.runs?.[input.sessionKey] === input.runId ||
+          card.workers?.some(
+            (w) => w.sessionKey === input.sessionKey && w.reportedRunId === input.runId,
+          )
+        )
+          return card;
+        (card.runs ??= {})[input.sessionKey] = input.runId;
+        break;
+      case "stopped": {
+        if (card.runs?.[input.sessionKey] !== input.runId) return card;
+        if (input.ended) delete card.runs[input.sessionKey];
+        const to = card.linkedBy?.[input.sessionKey];
+        if (to) tell(card, to, input.note, now);
         break;
       }
       case "heard":

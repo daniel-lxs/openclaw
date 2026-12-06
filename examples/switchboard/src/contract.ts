@@ -90,6 +90,7 @@ export type SwitchboardWorker = {
   sessionKey: string;
   sessionId?: string;
   runId?: string;
+  reportedRunId?: string;
   cwd?: string;
   worktree?: { id: string; branch: string; path: string; baseCommit?: string };
 };
@@ -101,6 +102,8 @@ export type SwitchboardFollowUp = {
 };
 
 export type SwitchboardCard = {
+  /** Linked worker runs still expected to report to this card. */
+  runs?: Record<string, string>;
   workers?: SwitchboardWorker[];
   linkedBy?: Record<string, SwitchboardConversation>;
   followUp?: SwitchboardFollowUp;

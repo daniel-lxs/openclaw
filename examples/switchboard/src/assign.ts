@@ -28,6 +28,7 @@ export async function assignWorker(
   context: OpenClawPluginToolContext,
   by: SwitchboardConversation,
   input: { cardId: string; agentId: string; brief: string; label?: string; cwd?: string },
+  track: (sessionKey: string, runId: string) => void,
 ) {
   const { cardId: id, brief, label } = input;
   const agentId = input.agentId.trim().toLowerCase();
@@ -114,6 +115,7 @@ export async function assignWorker(
       `Switchboard card: ${card.title}`,
       brief,
       "Call switchboard_result before your final reply. Set changesOutcome to true for your first result so the orchestrator hears it.",
+      "If this run stops, or shows no activity for 15 minutes, before you record a result, Switchboard tells the orchestrator chat. A long command can run inside this turn without a timer of your own.",
     ].join("\n\n"),
     cwd: worker.cwd,
     idempotencyKey: `switchboard:${key}`,
@@ -121,5 +123,7 @@ export async function assignWorker(
     deliver: false,
   });
   const accepted = { ...worker, sessionKey: run.sessionKey ?? worker.sessionKey, runId: run.runId };
-  return { status: "assigned", worker: accepted, card: await link(accepted) };
+  const assigned = await link(accepted);
+  track(accepted.sessionKey, run.runId);
+  return { status: "assigned", worker: accepted, card: assigned };
 }

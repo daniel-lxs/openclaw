@@ -8,6 +8,8 @@ Import the Switchboard Template to add an orchestrator with its instructions and
 
 Open Switchboard and choose the existing agent you want to take assignments. If the orchestrator can already assign work to another agent, you can start a request immediately. The receiving agent gets a separate conversation for the assignment and returns its findings to the card. Its existing instructions and conversations stay with it.
 
+If a worker stops before posting a result, Switchboard adds a note to its card and tells the conversation that assigned it. It also checks for unfinished work when the Gateway restarts. After 15 minutes without activity or a result, it tells the orchestrator and leaves the worker running.
+
 Use card titles and worker names in messages and links. Keep session keys, card IDs, Git branches and commits in tool calls and evidence unless the person asks for those details.
 
 ## Build the release archive

@@ -188,6 +188,7 @@ export function createSwitchboardTools(
   runtime: OpenClawPluginApi["runtime"],
   changed: () => void,
   followUp: (card: SwitchboardCard, wake: boolean) => void,
+  track: (sessionKey: string, runId: string) => void,
 ): AnyAgentTool[] {
   const config = context.runtimeConfig ?? context.config;
   const { agentId: chatAgentId, sessionKey } = context;
@@ -241,6 +242,7 @@ export function createSwitchboardTools(
           const card = await store.execute("mutate", {
             kind: "result",
             sessionKey,
+            runId: context.runId,
             id: cardId,
             note,
             ...(proof && (await readProof(proof))),
@@ -309,10 +311,10 @@ export function createSwitchboardTools(
     make(
       "assign",
       "Assign a Switchboard worker",
-      "Start a worker on this card with the supplied brief. Repeating the same assignment returns its worker. Use another label for a separate assignment.",
+      "Start a worker on this card with the supplied brief. Repeating the same assignment returns its worker. Use another label for a separate assignment. If a worker run stops, or shows no activity for 15 minutes, before it records a result, Switchboard tells this chat.",
       schemas.assign,
       async (input) => {
-        const receipt = await assignWorker(store, runtime, config, context, by, input);
+        const receipt = await assignWorker(store, runtime, config, context, by, input, track);
         changed();
         return jsonResult(receipt);
       },

@@ -1,7 +1,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { createPluginStateKeyedStoreV2ForTests } from "openclaw/plugin-sdk/plugin-state-test-runtime";
+import {
+  createTestPluginApi,
+  createTestPluginServiceScheduler,
+} from "openclaw/plugin-sdk/plugin-test-api";
 import { createPluginRuntimeMock } from "openclaw/plugin-sdk/plugin-test-runtime";
 import { afterEach, expect, it, vi } from "vitest";
 import type { SwitchboardCard, SwitchboardSnapshot } from "./contract.js";
@@ -10,6 +15,7 @@ import { importSwitchboardSnapshot } from "./import.js";
 import { readSwitchboardProof } from "./proof-file.js";
 import { createSwitchboardStore } from "./store.js";
 import { createSwitchboardTools, resolveOrchestratorAgentId } from "./tools.js";
+import { registerWorkerNotices } from "./worker-notices.js";
 
 const roots: string[] = [];
 function directory() {
@@ -89,6 +95,7 @@ it("only the orchestrator gets card tools in a multi-agent fleet", () => {
       runtime,
       () => {},
       () => {},
+      () => {},
     ).map((tool) => tool.name);
   expect(tools("worker", "agent:worker:a")).toEqual(["switchboard_result"]);
   expect(tools("coordinate", "agent:coordinate:subagent:one")).toEqual([]);
@@ -120,13 +127,21 @@ it("links a worker before its first result and reuses the accepted run on a repe
       },
     },
   };
+  const track = vi.fn();
   const tools = (sessionKey: string) =>
     createSwitchboardTools(
-      { agentId: sessionKey.split(":")[1], sessionKey, config, workspaceDir },
+      {
+        agentId: sessionKey.split(":")[1],
+        sessionKey,
+        runId: "accepted-run",
+        config,
+        workspaceDir,
+      },
       store,
       runtime,
       vi.fn(),
       vi.fn(),
+      track,
     );
   const { id } = await store.execute("mutate", {
     kind: "create",
@@ -148,9 +163,61 @@ it("links a worker before its first result and reuses the accepted run on a repe
   await assign.execute("first", input);
   await assign.execute("repeat", input);
   expect(runtime.subagent.run).toHaveBeenCalledTimes(1);
+  expect(track.mock.calls).toEqual([
+    [expect.stringContaining("agent:research:subagent:"), "accepted-run"],
+  ]);
   const card = await store.execute("read", { id });
   expect(card.workers).toMatchObject([{ sessionKey: card.sessionKeys[0], runId: "accepted-run" }]);
   expect(card.comments?.map((comment) => comment.body)).toEqual(["The opening is clear."]);
+  expect(Object.values(card.runs ?? {})).not.toContain("accepted-run");
+});
+
+it("wakes the assigning conversation when a worker stops without filing a result", async () => {
+  vi.stubEnv("OPENCLAW_STATE_DIR", directory());
+  const store = testStore();
+  const runtime = createPluginRuntimeMock();
+  vi.mocked(runtime.subagent.waitForRun).mockResolvedValue({ status: "error", error: "aborted" });
+  const registerService = vi.fn<OpenClawPluginApi["registerService"]>();
+  const api = createTestPluginApi({ runtime, registerService });
+  const notices = registerWorkerNotices(api, store);
+  const service = registerService.mock.calls[0]?.[0];
+  if (service?.apiVersion !== 2) throw new Error("Missing worker notice service");
+  const scheduler = createTestPluginServiceScheduler();
+  const ctx = { config: {}, stateDir: directory(), logger: api.logger, scheduler };
+  const by = { agentId: "desk", sessionKey: "agent:desk:original" };
+  const sessionKey = "agent:research:subagent:switchboard-silent";
+  try {
+    await service.start(ctx);
+    const { id } = await store.execute("mutate", {
+      kind: "create",
+      fields: { title: "Check the signoff" },
+    });
+    await store.execute("mutate", {
+      kind: "assign",
+      id,
+      by,
+      worker: { agentId: "research", sessionKey, runId: "silent-run" },
+    });
+    notices.track(sessionKey, "silent-run");
+    await vi.waitFor(
+      async () => {
+        const card = await store.execute("read", { id });
+        expect(card.followUp).toMatchObject({ to: by, heard: 1, revision: 1 });
+        expect(card.comments?.map((comment) => comment.body)).toEqual([
+          "Worker stopped before it recorded a result: aborted.",
+        ]);
+        expect(card.runs?.[sessionKey]).toBeUndefined();
+      },
+      { timeout: 10_000 },
+    );
+    expect(runtime.system.enqueueSessionEvent).toHaveBeenCalledWith(
+      expect.stringContaining("aborted"),
+      expect.objectContaining(by),
+    );
+  } finally {
+    await service.stop?.(ctx);
+    await scheduler.stop();
+  }
 });
 
 it("uses a sole agent when no system agent is set and leaves an ambiguous board unowned", () => {
