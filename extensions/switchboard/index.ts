@@ -34,7 +34,9 @@ export default definePluginEntry({
       sending.add(contextKey);
       try {
         const { agentId, sessionKey } = pending.to;
-        const text = `Worker update on “${card.title}”: ${card.comments?.at(-1)?.body}`;
+        const [headline, note] = card.comments?.at(-1)?.body.split(/\n\n(.*)/su) ?? [];
+        const update = `Worker update on “${card.title}”: ${note ?? headline}`;
+        const text = note ? `${headline}\n\n${update}` : update;
         if (!wake) {
           api.runtime.system.enqueueSystemEvent(text, { agentId, sessionKey, contextKey });
           await store.execute("mutate", { kind: "heard", id: card.id, revision: pending.revision });

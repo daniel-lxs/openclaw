@@ -263,6 +263,26 @@ export function projectChatSystemNotice(
   if (!text.trim()) {
     return pendingItems;
   }
+  // A plugin wake that leads with its own paragraph shows that line; the rest opens on tap.
+  const lead = sourceTool === "plugin" ? /^(.+)\n\n([\s\S]+)$/u.exec(text) : null;
+  if (lead) {
+    return [
+      {
+        kind: "notice",
+        key: item.key,
+        icon: "compass",
+        ...(pending ? {} : { systemEvent: "info" as const }),
+        label: lead[1].trim(),
+        startsTurn: true,
+        collapsedBody: true,
+        showTimestamp: true,
+        text: lead[2].trim(),
+        timestamp: message.timestamp,
+        ...optionalBoundaryIdentity(userTurnRunId(item.message)),
+      },
+      ...pendingItems,
+    ];
+  }
   const summary = projectSystemNoticeSummary({
     label: !noticeKind
       ? t("common.system")
