@@ -282,8 +282,10 @@
   anchor-name: --switchboard-more;
   font-size: 18px;
 }
-.switchboard-menu {
+.oc-menu.switchboard-menu {
   position-anchor: --switchboard-more;
+  background: var(--popover);
+  backdrop-filter: none;
 }
 .switchboard-close {
   font-size: 22px;
