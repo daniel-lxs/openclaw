@@ -7,6 +7,7 @@ import type {
   SwitchboardConversation,
   SwitchboardEvent,
 } from "../src/contract.js";
+import { CardMenu } from "./card-menu.js";
 import {
   CardEvidence,
   Clamp,
@@ -147,25 +148,6 @@ function UpdateText(props: { text: string; lines: number; sessions: SessionLinks
   );
 }
 
-function AskIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none">
-      <path
-        d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z"
-        stroke="currentColor"
-        stroke-width="1.7"
-        stroke-linejoin="round"
-      />
-      <path
-        d="M8.5 7.5h7M8.5 10.5h7M8.5 13h4"
-        stroke="currentColor"
-        stroke-width="1.7"
-        stroke-linecap="round"
-      />
-    </svg>
-  );
-}
-
 function CardDetail(
   props: CardProps & {
     phone: boolean;
@@ -276,7 +258,6 @@ function CardDetail(
   });
   const worker = (sessionKey: string) =>
     props.card.workers?.find((entry) => entry.sessionKey === sessionKey);
-  const askLabel = "Ask the orchestrator about this card. The whole card goes with your message.";
   return (
     <article class="switchboard-detail" id="switchboard-card-detail">
       <header class="switchboard-detail-header" {...(props.grip ?? {})}>
@@ -294,27 +275,11 @@ function CardDetail(
           </h2>
         </div>
         <div class="switchboard-detail-tools">
-          <Show when={props.writable}>
-            <button
-              type="button"
-              class="btn btn--sm btn--ghost"
-              disabled={busy()}
-              onClick={() => void removeCard()}
-            >
-              Remove from board
-            </button>
-          </Show>
-          <Show when={props.orchestrator && props.host.dock}>
-            <button
-              class="btn btn--icon btn--ghost switchboard-ask"
-              type="button"
-              aria-label={askLabel}
-              data-tip={askLabel}
-              onClick={openComposer}
-            >
-              <AskIcon />
-            </button>
-          </Show>
+          <CardMenu
+            busy={busy()}
+            ask={props.orchestrator && props.host.dock ? openComposer : undefined}
+            remove={props.writable ? () => void removeCard() : undefined}
+          />
           <button
             class="btn btn--icon btn--ghost switchboard-close"
             aria-label="Close card"
