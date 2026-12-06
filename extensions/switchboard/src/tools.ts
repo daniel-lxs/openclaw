@@ -148,7 +148,13 @@ const schemas = {
   attachment_read: obj({ attachmentId: text("Switchboard attachment ID.") }),
   result: obj({
     cardId: Type.Optional(text("Switchboard card ID, needed only when you work on several cards.")),
-    note: text("What changed in your result, in one or two plain sentences."),
+    headline: Type.Optional(
+      Type.String({
+        description:
+          "One short line, up to 80 characters, the person reads first: what is done, or what they need to do. For example: 'Done: 3 PRs are ready to merge' or 'Needs you: release the held CI on the fourth PR'.",
+      }),
+    ),
+    note: text("The full update: what changed in your result and why."),
     changesOutcome: Type.Boolean({
       description:
         "True when this changes the outcome you reported, such as a different result, a new problem, or something the person must decide. False for extra detail, a re-check, or proof of what you already reported.",
@@ -224,12 +230,17 @@ export function createSwitchboardTools(
         "Update your Switchboard result",
         "Record your result on your assigned card, correct an earlier result, or add proof. Switchboard tells the orchestrator about changes.",
         schemas.result,
-        async ({ proof, cardId, note, changesOutcome }) => {
+        async ({ proof, cardId, headline, note, changesOutcome }) => {
+          const line = (headline?.trim() || note.trim().split(/(?<=[.!?])\s/u, 1)[0] || "").replace(
+            /\s+/gu,
+            " ",
+          );
+          const lead = line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
           const card = await store.execute("mutate", {
             kind: "result",
             sessionKey,
             id: cardId,
-            note,
+            note: `${lead}\n\n${note}`,
             ...(proof && (await readProof(proof))),
           });
           changed();

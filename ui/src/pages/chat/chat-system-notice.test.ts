@@ -288,6 +288,28 @@ describe("visible system status contract", () => {
   });
 });
 
+it("shows a plugin wake's lead line and keeps the full update behind it", () => {
+  const items = render(
+    [
+      {
+        ...baseMessage,
+        content:
+          "Needs you: release the held CI\n\nWorker update on “Pick PRs”: Start with the backup fix.",
+        provenance: { kind: "internal_system", sourceTool: "plugin" },
+      },
+    ],
+    [],
+  );
+  expect(items).toMatchObject([
+    {
+      kind: "notice",
+      label: "Needs you: release the held CI",
+      collapsedBody: true,
+      text: "Worker update on “Pick PRs”: Start with the backup fix.",
+    },
+  ]);
+});
+
 describe("plugin steering notices", () => {
   it.each([
     [{ pluginId: "release-helper", pluginName: "Release Helper" }, "Release Helper"],
