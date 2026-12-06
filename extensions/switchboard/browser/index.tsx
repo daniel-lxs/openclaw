@@ -212,7 +212,7 @@ const mount: ControlUiView = (container, initial) => {
         SWITCHBOARD_COLUMNS.map((column) => [column, []]),
       );
       for (const card of cards() ?? []) {
-        grouped.get(card.column)!.push(card);
+        grouped.get(card.column)!.unshift(card);
       }
       return grouped;
     });
