@@ -99,7 +99,7 @@ export async function assignWorker(
     message: [
       `Switchboard card: ${card.title}`,
       brief,
-      "Record your result on this card with switchboard_result before your final reply.",
+      "Record your result on this card with switchboard_result before your final reply. Start it with a headline: one short line that says what is done or what the person needs to do.",
     ].join("\n\n"),
     cwd: worker.cwd,
     idempotencyKey: `switchboard:${key}`,

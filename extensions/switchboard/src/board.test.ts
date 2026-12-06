@@ -89,8 +89,7 @@ it("links a worker before its first result and reuses the accepted run on a repe
         expect(toolsAlsoAllow).toEqual(["switchboard_result"]);
         const result = tools(sessionKey).find((tool) => tool.name === "switchboard_result")!;
         await result.execute("result", {
-          headline: "Done: the opening reads well",
-          note: "The opening is clear.",
+          note: "The opening is clear, and the second paragraph now carries every argument the brief asked for. The third needs a source.",
           changesOutcome: false,
         });
         return { sessionKey, runId: "accepted-run" };
@@ -106,7 +105,7 @@ it("links a worker before its first result and reuses the accepted run on a repe
       { sessionKey: card.sessionKeys[0], runId: "accepted-run" },
     ]);
     expect(card.comments?.map((comment) => comment.body)).toEqual([
-      "Done: the opening reads well\n\nThe opening is clear.",
+      "The opening is clear, and the second paragraph now carries every argument the b…\n\nThe opening is clear, and the second paragraph now carries every argument the brief asked for. The third needs a source.",
     ]);
   } finally {
     await store.close();
