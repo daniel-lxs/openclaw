@@ -351,8 +351,7 @@
   line-height: 1.55;
 }
 .switchboard-lead time,
-.switchboard-updates time,
-.switchboard-activity time {
+.switchboard-updates time {
   color: var(--muted);
   font-size: 12px;
 }
@@ -541,37 +540,6 @@
   max-height: 20rem;
   overflow: auto;
   white-space: pre-wrap;
-}
-.switchboard-activity summary {
-  list-style: none;
-  cursor: pointer;
-}
-.switchboard-activity summary::-webkit-details-marker {
-  display: none;
-}
-.switchboard-activity summary h3::after {
-  width: 6px;
-  height: 6px;
-  margin-left: 2px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  content: "";
-  transform: translateY(-2px) rotate(45deg);
-}
-.switchboard-activity[open] summary h3::after {
-  transform: translateY(1px) rotate(-135deg);
-}
-.switchboard-activity ol {
-  display: grid;
-  gap: 8px;
-}
-.switchboard-activity li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-.switchboard-activity time {
-  flex-shrink: 0;
 }
 .switchboard-overlay {
   position: absolute;

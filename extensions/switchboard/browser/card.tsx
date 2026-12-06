@@ -2,11 +2,7 @@
 import { Portal } from "@solidjs/web";
 import type { ControlUiDialogProps, ControlUiHost } from "openclaw/plugin-sdk/control-ui";
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
-import type {
-  SwitchboardCard,
-  SwitchboardConversation,
-  SwitchboardEvent,
-} from "../src/contract.js";
+import type { SwitchboardCard, SwitchboardConversation } from "../src/contract.js";
 import { CardMenu } from "./card-menu.js";
 import {
   CardEvidence,
@@ -47,22 +43,6 @@ function SessionLink(props: {
       )}
     </a>
   );
-}
-
-function activityLabel(event: SwitchboardEvent): string {
-  if (event.kind === "placed" && event.column) {
-    return event.fromColumn
-      ? `Orchestrator moved the card from ${event.fromColumn} to ${event.column}`
-      : `Orchestrator placed the card in ${event.column}`;
-  }
-  if (event.kind === "moved") {
-    if (event.fromStatus && event.toStatus) {
-      return `Worker queue changed from ${event.fromStatus} to ${event.toStatus}`;
-    }
-    return event.toStatus ? `Worker queue changed to ${event.toStatus}` : "Worker queue updated";
-  }
-  const name = event.kind.replaceAll("_", " ");
-  return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 type CardProps = {
@@ -443,25 +423,6 @@ function CardDetail(
             </Section>
           </Show>
           <CardEvidence card={props.card} host={props.host} sessions={linked} />
-          <Show when={props.card.events?.length}>
-            <details class="switchboard-section switchboard-activity">
-              <summary>
-                <h3>
-                  Activity<span>{props.card.events!.length}</span>
-                </h3>
-              </summary>
-              <ol>
-                <For each={props.card.events?.toReversed() ?? []} keyed={(entry) => entry.id}>
-                  {(entry) => (
-                    <li>
-                      <span>{text(activityLabel(entry()))}</span>
-                      <When at={entry().at} locale={props.host.locale} />
-                    </li>
-                  )}
-                </For>
-              </ol>
-            </details>
-          </Show>
         </div>
         <aside class="switchboard-detail-side">
           <Show
