@@ -34,8 +34,10 @@ export function createSwitchboardStore(state: State) {
         {
           writeStores: writes ? [0, 1, 2] : [],
           ...(type === "list" ? { missingValue: [] as SwitchboardOperations[K]["output"] } : {}),
+          ...(type === "attachment" ? { missingValue: null } : {}),
         },
       );
+      if (receipt.value === null) throw new Error("Switchboard attachment not found.");
       return receipt.value;
     },
   };

@@ -56,5 +56,5 @@ export type SwitchboardOperations = {
   read: { input: { id: string }; output: SwitchboardCard };
   mutate: { input: CardMutation; output: SwitchboardCard };
   delete: { input: { id: string }; output: { deleted: boolean } };
-  attachment: { input: { id: string }; output: SwitchboardAttachmentPayload };
+  attachment: { input: { id: string }; output: SwitchboardAttachmentPayload | null };
 };

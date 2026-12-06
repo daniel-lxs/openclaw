@@ -82,7 +82,7 @@ export function boardOperation(command: Command, tx: Transaction) {
       const stored = tx.lookup(ATTACHMENTS, id) as
         | { cardId: string; contentBase64: string }
         | undefined;
-      if (!stored) throw new Error("Switchboard attachment not found.");
+      if (!stored) return null;
       const attachment: SwitchboardAttachment | undefined = read(stored.cardId).attachments?.find(
         (item) => item.id === id,
       );
