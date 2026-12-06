@@ -1,0 +1,34 @@
+{
+  "name": "@daniel-lxs/switchboard",
+  "version": "2026.11.12",
+  "license": "MIT",
+  "repository": {"type": "git", "url": "git+https://github.com/daniel-lxs/openclaw.git", "directory": "examples/switchboard"},
+  "files": ["dist", "openclaw.plugin.json", "README.md", "LICENSE"],
+  "description": "An orchestrator-owned task board for OpenClaw",
+  "type": "module",
+  "dependencies": {
+    "@openclaw/fs-safe": "0.28.2",
+    "typebox": "1.4.3"
+  },
+  "devDependencies": {
+    "@openclaw/plugin-sdk": "workspace:*",
+    "@solidjs/compiler": "2.0.0-rc.18",
+    "@solidjs/web": "2.0.0-rc.18",
+    "solid-js": "2.0.0-rc.18",
+    "esbuild": "0.28.2",
+    "openclaw": "workspace:*"
+  },
+  "peerDependencies": {"openclaw": ">=2026.12.3"},
+  "peerDependenciesMeta": {"openclaw": {"optional": true}},
+  "openclaw": {
+    "extensions": ["./index.ts"],
+    "controlUi": "./browser/index.tsx",
+    "assetScripts": {
+      "build": "node scripts/build-ui.mjs",
+      "copy": "node scripts/build-ui.mjs --copy",
+      "buildOutputs": ["dist/openclaw.plugin.json"]
+    },
+    "compat": {"pluginApi": ">=2026.12.3"},
+    "build": {"openclawVersion": "2026.12.3", "workerEntries": ["./board-operation-api.ts"]}
+  }
+}

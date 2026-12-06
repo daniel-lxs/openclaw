@@ -1,0 +1,83 @@
+{
+  "id": "daniel-lxs-switchboard",
+  "name": "Switchboard",
+  "description": "Your orchestrator’s task board, decisions, and proof.",
+  "categories": [
+    "productivity"
+  ],
+  "enabledByDefault": false,
+  "activation": {
+    "onStartup": true
+  },
+  "uiCapabilities": [
+    "page",
+    "navigation"
+  ],
+  "catalog": {
+    "sidebar": true
+  },
+  "contracts": {
+    "tools": [
+      "switchboard_assign",
+      "switchboard_create",
+      "switchboard_read",
+      "switchboard_list",
+      "switchboard_update",
+      "switchboard_move",
+      "switchboard_report",
+      "switchboard_archive",
+      "switchboard_delete",
+      "switchboard_comment",
+      "switchboard_proof",
+      "switchboard_attachment_read",
+      "switchboard_result"
+    ]
+  },
+  "toolMetadata": {
+    "switchboard_assign": {
+      "optional": true,
+      "sideEffecting": true
+    },
+    "switchboard_create": {
+      "optional": true
+    },
+    "switchboard_read": {
+      "optional": true
+    },
+    "switchboard_list": {
+      "optional": true
+    },
+    "switchboard_update": {
+      "optional": true
+    },
+    "switchboard_move": {
+      "optional": true
+    },
+    "switchboard_report": {
+      "optional": true
+    },
+    "switchboard_archive": {
+      "optional": true
+    },
+    "switchboard_delete": {
+      "optional": true
+    },
+    "switchboard_comment": {
+      "optional": true
+    },
+    "switchboard_proof": {
+      "optional": true
+    },
+    "switchboard_attachment_read": {
+      "optional": true
+    },
+    "switchboard_result": {
+      "optional": true
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
