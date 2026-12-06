@@ -231,10 +231,17 @@ export function createSwitchboardTools(
         "Record your result on your assigned card, correct an earlier result, or add proof. Switchboard tells the orchestrator about changes.",
         schemas.result,
         async ({ proof, cardId, headline, note, changesOutcome }) => {
-          const line = (headline?.trim() || note.trim().split(/(?<=[.!?])\s/u, 1)[0] || "").replace(
-            /\s+/gu,
-            " ",
-          );
+          const words = note
+            .replace(
+              /\b(?:[a-z]+_)?(?=[0-9a-f-]*\d)(?=[0-9a-f-]*[a-f])[0-9a-f][0-9a-f-]{6,}\b/giu,
+              "",
+            )
+            .replace(/\s+([:;,.])/gu, "$1");
+          const line = (
+            headline?.trim() ||
+            words.trim().split(/(?<=[.!?])\s/u, 1)[0] ||
+            ""
+          ).replace(/\s+/gu, " ");
           const lead = line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
           const card = await store.execute("mutate", {
             kind: "result",
