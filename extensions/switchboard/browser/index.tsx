@@ -9,7 +9,7 @@ import {
   type SwitchboardCardList,
   type SwitchboardColumn,
 } from "../src/contract.js";
-import { CardPane, CardSheet, type SessionRow } from "./card.js";
+import { CardPane, CardSheet, workerRunning, type SessionRow } from "./card.js";
 import { createAnswers, dockCard, openQuestions, Questions } from "./questions.js";
 import "./styles.css";
 
@@ -31,6 +31,13 @@ const emptyColumn: Record<SwitchboardColumn, string> = {
   Stalled: "Nothing is stuck.",
   Done: "Nothing finished yet.",
 };
+
+function updatedAt(at: number, locale: string) {
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString(locale, { timeStyle: "short" })
+    : date.toLocaleDateString(locale, { month: "short", day: "numeric" });
+}
 
 function openingColumn(cards: readonly SwitchboardCard[]) {
   const filled = (column: SwitchboardColumn) => cards.some((card) => card.column === column);
@@ -415,6 +422,14 @@ const mount: ControlUiView = (container, initial) => {
                                   {host.redact(card().title)}
                                 </a>
                               </h3>
+                              <p class="switchboard-card-state">
+                                {[
+                                  workerRunning(card(), sessions()) && "Worker running",
+                                  `Updated ${updatedAt(card().updatedAt, host.locale)}`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </p>
                               <Show when={!openQuestions(card(), answers).length && summary()}>
                                 {(line) => <p>{line()}</p>}
                               </Show>

@@ -188,6 +188,9 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.switchboard-card > .switchboard-card-state {
+  font-size: 12px;
+}
 .switchboard-placement {
   display: inline-flex;
   color: var(--muted);

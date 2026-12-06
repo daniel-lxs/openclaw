@@ -20,6 +20,9 @@ import { dockCard, Questions, repliesAnswerQuestion, type Answers } from "./ques
 
 export type SessionRow = ControlUiHost["sessions"]["rows"][number];
 
+export const workerRunning = (card: SwitchboardCard, sessions: readonly SessionRow[]) =>
+  card.workers?.some((entry) => sessions.find((row) => row.key === entry.sessionKey)?.hasActiveRun);
+
 export function webUrl(value?: string): string | undefined {
   return value && /^https?:\/\//i.test(value) ? value : undefined;
 }
@@ -247,11 +250,7 @@ function CardDetail(
     const latest = updates()[0];
     return latest && { body: latest.body, at: latest.updatedAt ?? latest.createdAt };
   });
-  const running = () =>
-    !report()?.line &&
-    props.card.workers?.some(
-      (entry) => props.sessions.find((row) => row.key === entry.sessionKey)?.hasActiveRun,
-    );
+  const running = () => !report()?.line && workerRunning(props.card, props.sessions);
   const olderUpdates = () => (report()?.line ? updates() : updates().slice(1));
   const shownUpdates = () => (allUpdates() ? olderUpdates() : olderUpdates().slice(0, 3));
   const links = createMemo(() => {
