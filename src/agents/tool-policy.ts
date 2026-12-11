@@ -9,6 +9,7 @@ import { toolPolicyNames } from "./tool-operation-identity.js";
 import {
   attachToolAllowlistIntersection,
   expandToolGroups,
+  isExactToolAllowlist,
   normalizeToolList,
   normalizeToolPolicyName,
   readToolAllowlistIntersection,
@@ -16,7 +17,10 @@ import {
 export {
   attachToolAllowlistIntersection,
   couldNormalizeToolNamePrefixToAllowedTool,
+  exactToolAllowlist,
+  exactToolAllowlistNames,
   expandToolGroups,
+  isExactToolAllowlist,
   normalizeToolList,
   normalizeToolPolicyName,
   readToolAllowlistIntersection,
@@ -67,8 +71,8 @@ const SHIPPED_CORE_POLICY_RENAMES = new Map<string, string>([
 
 /** Expands shipped policy names into their current tool families. */
 export function expandShippedCoreToolPolicyNames(list: string[] | undefined): string[] | undefined {
-  if (!list) {
-    return undefined;
+  if (!list || isExactToolAllowlist(list)) {
+    return list;
   }
   const expandNames = (entries: string[]) =>
     uniqueStrings(
@@ -216,6 +220,9 @@ export function expandPolicyWithPluginGroups(
 ): ToolPolicyLike | undefined {
   if (!policy) {
     return undefined;
+  }
+  if (isExactToolAllowlist(policy.allow)) {
+    return { allow: policy.allow, deny: expandPluginGroups(policy.deny, groups, "deny") };
   }
   const allow = expandPluginGroups(policy.allow, groups, "allow");
   const restrictions = policy.allow && readToolAllowlistIntersection(policy.allow);

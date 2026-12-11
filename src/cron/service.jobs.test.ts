@@ -221,8 +221,12 @@ it("preserves explicit empty caps and leaves transport-only jobs capless", () =>
   expect(createTestJob().payload.toolsAllow).toBeUndefined();
 });
 
-it.each([undefined, { toolsAllow: ["read", "cron"], toolsAllowIsDefault: true }] satisfies Array<
-  Pick<AgentPayload, "toolsAllow" | "toolsAllowIsDefault"> | undefined
+it.each([
+  undefined,
+  { toolsAllow: ["read", "cron"], toolsAllowIsDefault: true },
+  { toolsAllow: ["write"], toolsAllowExact: true },
+] satisfies Array<
+  Pick<AgentPayload, "toolsAllow" | "toolsAllowIsDefault" | "toolsAllowExact"> | undefined
 >)("preserves declarative tool authority %j", (cap) => {
   const expected = structuredClone(cap);
   const current = agentJob(
@@ -236,6 +240,18 @@ it.each([undefined, { toolsAllow: ["read", "cron"], toolsAllowIsDefault: true }]
   );
   expect(current.payload.toolsAllow).toEqual(expected?.toolsAllow);
   expect(current.payload.toolsAllowIsDefault).toBe(expected?.toolsAllowIsDefault);
+  expect("toolsAllowExact" in current.payload && current.payload.toolsAllowExact).toBe(
+    expected?.toolsAllowExact ?? false,
+  );
+});
+
+it("requires a new tool list to declare an exact job as a system event", () => {
+  const current = fixtureJob({
+    payload: agentPayload({ toolsAllow: ["write"], toolsAllowExact: true }),
+  });
+  expect(() => applyDeclarativeJobSpec(current, input(), convergence)).toThrow(
+    'payload.kind="systemEvent" requires toolsAllow',
+  );
 });
 
 it("adopts explicit authority when a declaration becomes tool-bearing", () => {

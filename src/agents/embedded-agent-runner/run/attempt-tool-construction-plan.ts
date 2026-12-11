@@ -14,6 +14,7 @@ import {
   expandPolicyWithPluginGroups,
   expandShippedCoreToolPolicyNames,
   expandToolGroups,
+  isExactToolAllowlist,
   normalizeToolList,
   normalizeToolPolicyName,
   readToolAllowlistIntersection,
@@ -96,6 +97,9 @@ export function applyEmbeddedToolEntryCap<E, T extends { name: string }>(
     if (!restriction.length || !current.length) {
       return [];
     }
+    if (isExactToolAllowlist(restriction)) {
+      return filterToolEntries(current, toolOf, withTool, createRuntimeToolMatcher(restriction));
+    }
     if (hasWildcardToolAllowlist(restriction)) {
       return current;
     }
@@ -126,6 +130,9 @@ export function mergeForcedEmbeddedAttemptToolsAllow(
     ...(params.forceToolNames ?? []),
   ];
   const merge = (allow: readonly string[]) => {
+    if (isExactToolAllowlist(allow)) {
+      return [...allow];
+    }
     const normalized = new Set(allow.map(normalizeToolPolicyName));
     return [
       ...allow,

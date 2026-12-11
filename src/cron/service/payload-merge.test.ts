@@ -80,8 +80,39 @@ const mergeCases = [
     agent,
     { ...agent, ...defaultTools },
   ],
+  [
+    "keeps exact mode when the same tools are echoed without it",
+    { ...agent, toolsAllow: ["exec", "skills_read"], toolsAllowExact: true },
+    { kind: "agentTurn", toolsAllow: ["skills_read", "exec", "exec"] },
+    { ...agent, toolsAllow: ["skills_read", "exec", "exec"], toolsAllowExact: true },
+  ],
+  [
+    "drops exact mode when other tools are sent without it",
+    { ...agent, toolsAllow: ["exec"], toolsAllowExact: true },
+    { kind: "agentTurn", toolsAllow: ["exec", "web_fetch"] },
+    { ...agent, toolsAllow: ["exec", "web_fetch"] },
+  ],
 ] satisfies MergeCase[];
 
 it.each(mergeCases)("%s", (_label, existing, patch, expected) => {
   expect(mergeCronPayload(structuredClone(existing), structuredClone(patch))).toEqual(expected);
+});
+
+it("requires a new tool list to move an exact grant to another payload kind", () => {
+  const exact = { ...agent, toolsAllow: ["write"], toolsAllowExact: true } satisfies CronPayload;
+  expect(() => mergeCronPayload(exact, { kind: "systemEvent", text: "now" })).toThrow(
+    'payload.kind="systemEvent" requires toolsAllow',
+  );
+  expect(mergeCronPayload(exact, { kind: "systemEvent", text: "now", toolsAllow: [] })).toEqual({
+    kind: "systemEvent",
+    text: "now",
+    toolsAllow: [],
+  });
+});
+
+it.each([true, false])("requires a tool list when switching exact mode to %s", (exact) => {
+  const saved = { ...agent, toolsAllow: ["write"], toolsAllowExact: !exact };
+  expect(() => mergeCronPayload(saved, { kind: "agentTurn", toolsAllowExact: exact })).toThrow(
+    "requires toolsAllow",
+  );
 });
