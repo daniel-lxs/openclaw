@@ -80,22 +80,19 @@ edited or the job is recreated. Agent-created script payloads, condition trigger
 whose creator captured Codex app authority store the creating turn's tools instead: scripts
 reach MCP only through servers their list names, and app authority is bound to that list.
 
-A Gateway client can set `payload.toolsAllowExact: true` next to a finite
-`payload.toolsAllow` on an `agentTurn` job to read each entry as one tool name.
-Each run, including the job's condition script, then admits only tools with
-exactly those names: wildcards, tool groups, plugin ids, aliases, and related
-tools such as `apply_patch` for `write` match nothing, so installing a plugin
-never widens the list. Sending the same names again without the flag, copying the
-job, or a declaration that omits the list keeps it; sending other names without
-it, or clearing the list, clears it. To switch exact mode on or off, send the
-complete tool list with the flag. To change an exact automation to another
-payload kind, supply a replacement `toolsAllow`. Only `agentTurn` supports exact names.
+To allow only named tools, set `payload.toolsAllowExact: true` and a finite
+`payload.toolsAllow` on an `agentTurn` job. The run and its condition script
+match literal tool names. For example, allowing `write` grants only `write`.
+Aliases, wildcards, group names and plugin IDs do not expand.
 
-If you downgrade to a Gateway that predates exact grants, it quarantines these
-automations and cannot claim their pending continuations. After upgrading again,
-restore or recreate quarantined automations with their approved tool lists.
-Knowledge uses exact grants for scribes supplied by plugins. Without the flag, a plugin id in the list still means every tool that
-plugin provides.
+Copying a job, editing its schedule or sending the same tool names preserves
+exact mode. To switch modes, send the complete list and the flag. Sending a
+different list without the flag restores ordinary matching. Changing the
+payload kind requires a replacement `toolsAllow`.
+
+A Gateway that predates exact grants quarantines these jobs and cannot claim
+their pending continuations. After upgrading again, restore or recreate
+quarantined automations with their approved tool lists.
 
 When authoring a finite `payload.toolsAllow` for Codex Gateway shell access, use
 the canonical capabilities `exec` and `process` (CLI: `--tools exec,process`).
