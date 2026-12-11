@@ -61,6 +61,7 @@ export function cronCommandPayloadSchema<
     outputMaxBytes: Type.Optional(Type.Integer({ minimum: 1 })),
     toolsAllow: Type.Optional(params.toolsAllow),
     toolsAllowIsDefault: Type.Optional(Type.Boolean()),
+    toolsAllowExact: Type.Optional(Type.Literal(false)),
   });
 }
 
@@ -76,5 +77,6 @@ export function cronScriptPayloadSchema<
     toolBudget: Type.Optional(Type.Integer({ minimum: 1 })),
     toolsAllow: Type.Optional(params.toolsAllow),
     toolsAllowIsDefault: Type.Optional(Type.Boolean()),
+    toolsAllowExact: Type.Optional(Type.Literal(false)),
   });
 }

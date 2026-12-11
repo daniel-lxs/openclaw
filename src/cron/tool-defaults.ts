@@ -15,3 +15,24 @@ export function resolveCronToolDefaults(params: {
   }
   return [...new Set([...toolsAllow, ...defaultTools])];
 }
+
+export function literalCronToolNames(tools: readonly string[]): string[] {
+  return tools
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => name && !name.includes("*") && !name.startsWith("group:"));
+}
+
+export function readExactCronTools(payload: {
+  kind?: unknown;
+  toolsAllowExact?: unknown;
+  toolsAllow?: unknown;
+}): string[] | undefined {
+  if (payload.kind !== "agentTurn" || payload.toolsAllowExact !== true) {
+    return undefined;
+  }
+  const tools = payload.toolsAllow;
+  if (!Array.isArray(tools) || !tools.every((name): name is string => typeof name === "string")) {
+    throw new TypeError("An exact tool grant requires a toolsAllow list. Use [] for no tools.");
+  }
+  return literalCronToolNames(tools);
+}

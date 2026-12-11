@@ -6,6 +6,7 @@ import {
 import { isRuntimeToolAllowed } from "../agents/tool-policy-match.js";
 import { exactToolAllowlist } from "../agents/tool-policy-shared.js";
 import { createAccountCronScheduledToolPolicy } from "./scheduled-tool-policy.js";
+import { assertCronScriptToolScopes } from "./script-activation.js";
 import { cronJobNeedsCreatorReauthorization, resolveCronRunToolsAllow } from "./tools-allow.js";
 
 describe("cron job creator reauthorization detection", () => {
@@ -150,4 +151,19 @@ it("resolves an exact cap to its concrete names before the default shortcut", ()
     scheduledToolPolicy: { version: 1, mode: "trusted" },
   });
   expect(toolsAllow).toEqual(exactToolAllowlist(["write"]));
+});
+
+it("admits a session reader to a condition with only literal session-read tools", () => {
+  const tools = resolveCronRunToolsAllow({
+    payload: {
+      kind: "agentTurn",
+      message: "Read sessions.",
+      toolsAllow: ["sessions_list"],
+      toolsAllowExact: true,
+    },
+  });
+  expect(() =>
+    assertCronScriptToolScopes({ scopes: ["operator.sessions.read"] }, tools),
+  ).not.toThrow();
+  expect(() => assertCronScriptToolScopes({ scopes: [] }, tools)).toThrow();
 });

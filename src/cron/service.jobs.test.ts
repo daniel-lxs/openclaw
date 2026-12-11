@@ -245,6 +245,30 @@ it.each([
   );
 });
 
+it("refuses a new exact automation with an omitted list", () => {
+  expect(() =>
+    createTestJob(agentInput({ payload: agentPayload({ toolsAllowExact: true }) })),
+  ).toThrow("toolsAllow list");
+});
+
+it("converges a creator-prepared list without expanding the saved literal grant", () => {
+  const current = fixtureJob({
+    payload: agentPayload({ toolsAllow: ["read"], toolsAllowExact: true }),
+  });
+  const declaration = agentInput({
+    payload: agentPayload({ toolsAllow: ["read", "write", "apply_patch"] }),
+    delivery: { mode: "none" },
+  });
+  applyDeclarativeJobSpec(current, { ...declaration, toolsAllowIfExact: ["write"] }, convergence);
+  expect(current.payload).toMatchObject({ toolsAllow: ["write"], toolsAllowExact: true });
+  applyDeclarativeJobSpec(
+    current,
+    { ...declaration, toolsAllowIfExact: null, payload: agentPayload({ toolsAllow: ["*"] }) },
+    convergence,
+  );
+  expect(current.payload.toolsAllow).toEqual(["write"]);
+});
+
 it("requires a new tool list to declare an exact job as a system event", () => {
   const current = fixtureJob({
     payload: agentPayload({ toolsAllow: ["write"], toolsAllowExact: true }),

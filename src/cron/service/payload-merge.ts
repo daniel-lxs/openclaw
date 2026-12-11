@@ -1,5 +1,4 @@
 // Cron payload merge rules applied when cron.update patches an existing job.
-import { isDeepStrictEqual } from "node:util";
 import type { CronPayload, CronPayloadPatch } from "../types.js";
 
 type CronPayloadToolAllow = Pick<CronPayload, "toolsAllow" | "toolsAllowIsDefault">;
@@ -43,42 +42,54 @@ export function applyCronToolsAllowExact(
   previous: CronPayload,
   requested: Pick<CronPayloadPatch, "toolsAllow"> & { toolsAllowExact?: boolean },
   next: CronPayload,
+  toolsAllowIfExact?: string[] | null,
 ): void {
   const wasExact = previous.kind === "agentTurn" && previous.toolsAllowExact === true;
   const { toolsAllow, toolsAllowExact } = requested;
   if (next.kind !== "agentTurn") {
-    if (wasExact && toolsAllow === undefined) {
+    if (wasExact && (toolsAllowExact !== false || !Array.isArray(toolsAllow))) {
       throw new TypeError(
-        `payload.kind="${next.kind}" requires toolsAllow when replacing an exact tool list`,
+        `payload.kind="${next.kind}" requires toolsAllowExact: false and a toolsAllow list to replace an exact grant`,
       );
     }
+    delete next.toolsAllowExact;
     return;
   }
-  const keepExact =
-    wasExact &&
-    (toolsAllow === undefined ||
-      (Array.isArray(toolsAllow) &&
-        isDeepStrictEqual(new Set(toolsAllow), new Set(previous.toolsAllow))));
-  if (
-    !Array.isArray(toolsAllow) &&
-    toolsAllowExact !== undefined &&
-    toolsAllowExact !== keepExact
-  ) {
+  if (!Array.isArray(toolsAllow) && toolsAllowExact !== undefined && toolsAllowExact !== wasExact) {
     throw new TypeError(
       "Changing toolsAllowExact requires toolsAllow. Include the complete tool list.",
     );
   }
-  if (toolsAllowExact ?? keepExact) {
+  if (toolsAllowExact ?? wasExact) {
     next.toolsAllowExact = true;
+    delete next.toolsAllowIsDefault;
+    if (toolsAllow === null) {
+      next.toolsAllow = [];
+    } else if (
+      Array.isArray(toolsAllow) &&
+      toolsAllowExact === undefined &&
+      toolsAllowIfExact !== undefined
+    ) {
+      const literal = toolsAllowIfExact ?? previous.toolsAllow ?? [];
+      const selected = new Set(literal.map((name) => name.trim().toLowerCase()));
+      next.toolsAllow =
+        toolsAllowIfExact === null && toolsAllow.includes("*")
+          ? [...literal]
+          : toolsAllow.filter((name) => selected.has(name.trim().toLowerCase()));
+    }
   } else {
     delete next.toolsAllowExact;
   }
 }
 
-export function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronPayload {
+export function mergeCronPayload(
+  existing: CronPayload,
+  patch: CronPayloadPatch,
+  toolsAllowIfExact?: string[] | null,
+): CronPayload {
   const sameKind = patch.kind === existing.kind;
   const next = mergePayloadFields(sameKind ? existing : buildPayloadFromPatch(patch), patch);
-  applyCronToolsAllowExact(existing, patch, next);
+  applyCronToolsAllowExact(existing, patch, next, toolsAllowIfExact);
   if (!sameKind && patch.toolsAllow === undefined && Array.isArray(existing.toolsAllow)) {
     next.toolsAllow = [...existing.toolsAllow];
     if (existing.toolsAllowIsDefault === true) {

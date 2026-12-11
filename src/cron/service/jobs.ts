@@ -15,6 +15,7 @@ import {
   assertCanonicalCronDeliveryMode,
   hasCanonicalCronDeliveryMode,
 } from "../store/delivery-codec.js";
+import { readExactCronTools } from "../tool-defaults.js";
 import { applyDefaultCronToolsAllow, cronJobUsesToolRuntime } from "../tools-allow.js";
 import type {
   CronJobCreate,
@@ -212,6 +213,7 @@ export function createJob(
   },
 ): CronStoredJob {
   const now = state.deps.nowMs();
+  readExactCronTools(input.payload);
   const id = normalizeOptionalString(input.id) ?? crypto.randomUUID();
   const schedule = normalizeJobSchedule(input.schedule, { kind: "create", nowMs: now });
   const deleteAfterRun =
@@ -296,6 +298,11 @@ export function createJob(
   };
   // New trusted jobs are explicit by construction. Agent-runtime callers are
   // required to arrive with a creator cap before the service can apply this default.
+  if (job.payload.toolsAllowExact) {
+    delete job.payload.toolsAllowIsDefault;
+  } else {
+    delete job.payload.toolsAllowExact;
+  }
   if (!job.requiresOperatorSource) {
     applyDefaultCronToolsAllow(job);
   }
@@ -423,7 +430,7 @@ export function applyJobPatch(
     job.wakeMode = patch.wakeMode;
   }
   if (patch.payload) {
-    job.payload = mergeCronPayload(job.payload, patch.payload);
+    job.payload = mergeCronPayload(job.payload, patch.payload, patch.toolsAllowIfExact);
     if (job.requiresOperatorSource && job.payload.kind !== "script") {
       throw new TypeError(
         "Create a new automation to change a script copy to another payload kind.",
@@ -628,7 +635,7 @@ export function applyDeclarativeJobSpec(
   } else {
     delete job.trigger;
   }
-  applyCronToolsAllowExact(previousPayload, input.payload, job.payload);
+  applyCronToolsAllowExact(previousPayload, input.payload, job.payload, input.toolsAllowIfExact);
   if (cronJobUsesToolRuntime(job) && job.payload.toolsAllow === undefined) {
     if (previousPayload.toolsAllow !== undefined) {
       // Omitted declaration fields preserve explicit authority already stored

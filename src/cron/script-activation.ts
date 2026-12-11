@@ -1,5 +1,6 @@
 import type { AdmittedRunOperatorAuthority } from "../agents/admitted-run-context.js";
 import { isRuntimeToolAllowed } from "../agents/tool-policy-match.js";
+import { exactToolAllowlistNames } from "../agents/tool-policy-shared.js";
 import { operatorRefusalText } from "../gateway/operator-refusal.js";
 import { operatorScopeSatisfied } from "../shared/operator-scope-compat.js";
 import { createTrustedCronScheduledToolPolicy } from "./scheduled-tool-policy.js";
@@ -10,12 +11,14 @@ export function assertCronScriptToolScopes(
   authority: Pick<AdmittedRunOperatorAuthority, "scopes">,
   toolsAllow: readonly string[] | undefined,
 ) {
+  if (operatorScopeSatisfied("operator.write", authority.scopes)) {
+    return;
+  }
+  const names = toolsAllow && exactToolAllowlistNames(toolsAllow);
   if (
-    !operatorScopeSatisfied("operator.write", authority.scopes) &&
-    (toolsAllow === undefined ||
-      toolsAllow.some((name) => !SESSION_READ_TOOLS.has(name)) ||
-      (toolsAllow.length > 0 &&
-        !operatorScopeSatisfied("operator.sessions.read", authority.scopes)))
+    names === undefined ||
+    names.some((name) => !SESSION_READ_TOOLS.has(name)) ||
+    (names.length > 0 && !operatorScopeSatisfied("operator.sessions.read", authority.scopes))
   ) {
     throw new TypeError(operatorRefusalText("role-denies", "authorize this script's tools"));
   }

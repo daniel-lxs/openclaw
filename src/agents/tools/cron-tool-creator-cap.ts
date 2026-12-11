@@ -3,7 +3,7 @@ import {
   cronUpdateNeedsCurrentJobForStreamAuthority,
   cronUpdateRequiresStreamExecAuthority,
 } from "../../cron/stream-exec-authority.js";
-import { resolveCronToolDefaults } from "../../cron/tool-defaults.js";
+import { readExactCronTools, resolveCronToolDefaults } from "../../cron/tool-defaults.js";
 import { isRecord } from "../../utils.js";
 import { readCronScheduledToolProjection } from "../exec-tool-target-pinning.js";
 import { toolPolicyNames } from "../tool-operation-identity.js";
@@ -252,6 +252,10 @@ function classifyExplicitToolsAllow(
   if (!Array.isArray(payload.toolsAllow)) {
     return "resolved";
   }
+  const literal = readExactCronTools(payload);
+  if (literal) {
+    return literal.length ? "finite" : "empty";
+  }
   const values = payload.toolsAllow.filter((entry): entry is string => typeof entry === "string");
   if (values.length === 0) {
     return "empty";
@@ -275,10 +279,14 @@ function explicitFiniteToolsNeedResolution(
   if (!Array.isArray(toolsAllow)) {
     return false;
   }
+  const creatorTools = normalizeCronCreatorToolsAllow(creatorToolAllowlist ?? []);
+  const literal = payload && readExactCronTools(payload);
+  if (literal) {
+    const available = new Set(creatorTools.map((tool) => tool.name));
+    return literal.some((name) => !available.has(name));
+  }
   const creatorNames = new Set(
-    normalizeCronCreatorToolsAllow(creatorToolAllowlist ?? []).flatMap((tool) =>
-      tool.aliasName ? [tool.name, tool.aliasName] : [tool.name],
-    ),
+    creatorTools.flatMap((tool) => (tool.aliasName ? [tool.name, tool.aliasName] : [tool.name])),
   );
   return expandToolGroups(
     toolsAllow.filter((entry): entry is string => typeof entry === "string"),
@@ -301,7 +309,11 @@ export function applyCronToolDefaults(
     Array.isArray(toolsAllow) &&
     toolsAllow.every((entry) => typeof entry === "string")
   ) {
-    payload.toolsAllow = resolveCronToolDefaults({ toolsAllow, defaultTools, mode });
+    payload.toolsAllow = resolveCronToolDefaults({
+      toolsAllow,
+      defaultTools,
+      mode: payload.toolsAllowExact === true ? "exact" : mode,
+    });
   }
 }
 
@@ -350,11 +362,19 @@ function capCronJobToolsAllow(params: {
     return;
   }
 
+  if (params.payload.toolsAllowExact === false && !Array.isArray(params.payload.toolsAllow)) {
+    return;
+  }
   const creatorToolsAllow = normalizeCronCreatorToolsAllow(params.creatorToolAllowlist);
   const requestedRaw = writesToolsAllow ? params.payload.toolsAllow : params.defaultToolsAllow;
-  const requestedToolsAllow = Array.isArray(requestedRaw)
-    ? normalizeToolList(requestedRaw.filter((entry): entry is string => typeof entry === "string"))
-    : ["*"];
+  const literal = readExactCronTools(params.payload);
+  const requestedToolsAllow =
+    literal ??
+    (Array.isArray(requestedRaw)
+      ? normalizeToolList(
+          requestedRaw.filter((entry): entry is string => typeof entry === "string"),
+        )
+      : ["*"]);
   if (requestedToolsAllow.includes("*")) {
     // A default agent turn gets what its owner conversation gets, like operator jobs.
     // Scripts reach MCP only through servers their list names, and Codex app
@@ -372,20 +392,24 @@ function capCronJobToolsAllow(params: {
     }
     return;
   }
-  const pluginGroups = buildPluginToolGroups({
-    tools: creatorToolsAllow,
-    toolMeta: (tool) =>
-      tool.pluginId
-        ? { pluginId: tool.pluginId, ownerUnverified: tool.ownerUnverified }
-        : undefined,
-  });
+  const pluginGroups = literal
+    ? undefined
+    : buildPluginToolGroups({
+        tools: creatorToolsAllow,
+        toolMeta: (tool) =>
+          tool.pluginId
+            ? { pluginId: tool.pluginId, ownerUnverified: tool.ownerUnverified }
+            : undefined,
+      });
   const selected = new Set(
     requestedToolsAllow.flatMap((entry) => {
-      const matches = createToolPolicyMatcher(
-        expandPolicyWithPluginGroups({ allow: [entry] }, pluginGroups),
-      );
+      const matches = pluginGroups
+        ? createToolPolicyMatcher(expandPolicyWithPluginGroups({ allow: [entry] }, pluginGroups))
+        : (name: string) => name === entry;
       const tools = creatorToolsAllow.filter(
-        (tool) => matches(tool.name) || (tool.aliasName !== undefined && matches(tool.aliasName)),
+        (tool) =>
+          matches(tool.name) ||
+          (!literal && tool.aliasName !== undefined && matches(tool.aliasName)),
       );
       if (tools.length === 0) {
         throw new Error(
@@ -401,6 +425,37 @@ function capCronJobToolsAllow(params: {
     .filter((tool) => selected.has(tool))
     .map((tool) => tool.name);
   delete params.payload.toolsAllowIsDefault;
+}
+
+export function retainCronLiteralSelection(
+  change: { payload?: unknown; toolsAllowIfExact?: string[] | null },
+  authoredPayload: unknown,
+): void {
+  delete change.toolsAllowIfExact;
+  const payload = isRecord(change.payload) ? change.payload : undefined;
+  if (
+    payload?.kind !== "agentTurn" ||
+    payload.toolsAllowExact !== undefined ||
+    !Array.isArray(payload.toolsAllow)
+  ) {
+    return;
+  }
+  const requested = isRecord(authoredPayload) ? authoredPayload.toolsAllow : undefined;
+  if (requested === undefined) {
+    change.toolsAllowIfExact = null;
+    return;
+  }
+  const literal = (Array.isArray(requested) ? requested : []).filter(
+    (name): name is string => typeof name === "string",
+  );
+  const selected = new Set(literal.map((name) => name.trim().toLowerCase()));
+  if (
+    payload.toolsAllow.some(
+      (name) => typeof name === "string" && !selected.has(name.trim().toLowerCase()),
+    )
+  ) {
+    change.toolsAllowIfExact = literal;
+  }
 }
 
 export function capCronJobToolsAllowOnCreate(

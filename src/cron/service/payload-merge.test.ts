@@ -83,14 +83,14 @@ const mergeCases = [
   [
     "keeps exact mode when the same tools are echoed without it",
     { ...agent, toolsAllow: ["exec", "skills_read"], toolsAllowExact: true },
-    { kind: "agentTurn", toolsAllow: ["skills_read", "exec", "exec"] },
-    { ...agent, toolsAllow: ["skills_read", "exec", "exec"], toolsAllowExact: true },
+    { kind: "agentTurn", toolsAllow: ["skills_read", "EXEC", "exec"] },
+    { ...agent, toolsAllow: ["skills_read", "EXEC", "exec"], toolsAllowExact: true },
   ],
   [
-    "drops exact mode when other tools are sent without it",
+    "keeps exact mode when a different list is sent without the flag",
     { ...agent, toolsAllow: ["exec"], toolsAllowExact: true },
     { kind: "agentTurn", toolsAllow: ["exec", "web_fetch"] },
-    { ...agent, toolsAllow: ["exec", "web_fetch"] },
+    { ...agent, toolsAllow: ["exec", "web_fetch"], toolsAllowExact: true },
   ],
 ] satisfies MergeCase[];
 
@@ -103,10 +103,32 @@ it("requires a new tool list to move an exact grant to another payload kind", ()
   expect(() => mergeCronPayload(exact, { kind: "systemEvent", text: "now" })).toThrow(
     'payload.kind="systemEvent" requires toolsAllow',
   );
-  expect(mergeCronPayload(exact, { kind: "systemEvent", text: "now", toolsAllow: [] })).toEqual({
+  expect(() =>
+    mergeCronPayload(exact, { kind: "systemEvent", text: "now", toolsAllow: ["write"] }),
+  ).toThrow("toolsAllowExact: false");
+  expect(
+    mergeCronPayload(exact, {
+      kind: "systemEvent",
+      text: "now",
+      toolsAllowExact: false,
+      toolsAllow: [],
+    }),
+  ).toEqual({
     kind: "systemEvent",
     text: "now",
     toolsAllow: [],
+  });
+});
+
+it("only restores ordinary matching when a complete list opts out", () => {
+  const exact = { ...agent, toolsAllow: ["read"], toolsAllowExact: true } satisfies CronPayload;
+  expect(
+    mergeCronPayload(exact, { kind: "agentTurn", toolsAllow: ["write"], toolsAllowExact: false }),
+  ).toEqual({ ...agent, toolsAllow: ["write"] });
+  expect(mergeCronPayload(exact, { kind: "agentTurn", toolsAllow: null })).toEqual({
+    ...agent,
+    toolsAllow: [],
+    toolsAllowExact: true,
   });
 });
 

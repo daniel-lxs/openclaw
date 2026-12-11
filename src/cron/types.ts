@@ -567,6 +567,7 @@ export type CronJobCreate = Omit<
 > & {
   /** Save a paused script copy with the authenticated creator's permissions. */
   activationPending?: true;
+  toolsAllowIfExact?: string[] | null;
   /** Internal callers can reserve a durable id before creation; public cron.add omits this. */
   id?: string;
   state?: CronJobStateInput;
@@ -596,6 +597,7 @@ export type CronJobPatch = Partial<
     | "trigger"
   >
 > & {
+  toolsAllowIfExact?: string[] | null;
   displayName?: string | null;
   pacing?: CronPacing | null;
   activeHours?: CronActiveHours | null;

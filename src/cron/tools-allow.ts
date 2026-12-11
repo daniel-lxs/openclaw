@@ -6,6 +6,7 @@ import {
   normalizeCronScheduledToolCallerOrigin,
   resolveCronScheduledToolPolicy,
 } from "./scheduled-tool-policy.js";
+import { literalCronToolNames } from "./tool-defaults.js";
 import type { CronJob, CronStoredJob } from "./types.js";
 
 type CronToolRuntimeSpec = Pick<CronJob, "payload" | "trigger">;
@@ -48,11 +49,7 @@ export function resolveCronRunToolsAllow(
   >,
 ): string[] | undefined {
   if (job.payload.kind === "agentTurn" && job.payload.toolsAllowExact === true) {
-    return exactToolAllowlist(
-      (job.payload.toolsAllow ?? [])
-        .map((name) => name.trim().toLowerCase())
-        .filter((name) => name && !name.includes("*") && !name.startsWith("group:")),
-    );
+    return exactToolAllowlist(literalCronToolNames(job.payload.toolsAllow ?? []));
   }
   if (
     job.payload.kind === "agentTurn" &&

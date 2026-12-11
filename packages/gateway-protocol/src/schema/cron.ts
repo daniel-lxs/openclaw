@@ -211,6 +211,7 @@ const CronActiveHoursSchema = closedObject({
 const CronSystemEventPayloadSchema = closedObject({
   kind: Type.Literal("systemEvent"),
   text: NonEmptyString,
+  toolsAllowExact: Type.Optional(Type.Literal(false)),
   toolsAllow: Type.Optional(Type.Array(Type.String())),
   toolsAllowIsDefault: Type.Optional(Type.Boolean()),
 });
@@ -247,6 +248,7 @@ const CronPayloadPatchSchema = Type.Union([
     kind: Type.Literal("systemEvent"),
     text: Type.Optional(NonEmptyString),
     toolsAllow: Type.Optional(Type.Union([Type.Array(Type.String()), Type.Null()])),
+    toolsAllowExact: Type.Optional(Type.Literal(false)),
     toolsAllowIsDefault: Type.Optional(Type.Boolean()),
   }),
   cronAgentTurnPayloadSchema({
@@ -652,6 +654,7 @@ export const CronAddParamsSchema = closedObject({
   sessionTarget: CronSessionTargetSchema,
   wakeMode: CronWakeModeSchema,
   payload: CronPayloadSchema,
+  toolsAllowIfExact: Type.Optional(Type.Union([Type.Array(Type.String()), Type.Null()])),
   delivery: Type.Optional(CronDeliverySchema),
   failureAlert: Type.Optional(Type.Union([Type.Literal(false), CronFailureAlertSchema])),
 });
@@ -699,6 +702,7 @@ const CronJobPatchSchema = closedObject({
   sessionTarget: Type.Optional(CronSessionTargetSchema),
   wakeMode: Type.Optional(CronWakeModeSchema),
   payload: Type.Optional(CronPayloadPatchSchema),
+  toolsAllowIfExact: Type.Optional(Type.Union([Type.Array(Type.String()), Type.Null()])),
   delivery: Type.Optional(CronDeliveryPatchSchema),
   failureAlert: Type.Optional(
     Type.Union([Type.Literal(false), CronFailureAlertPatchSchema, Type.Null()]),

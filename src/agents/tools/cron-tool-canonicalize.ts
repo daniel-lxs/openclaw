@@ -16,6 +16,7 @@ const CRON_FLAT_PAYLOAD_KEYS = [
   "model",
   "fallbacks",
   "toolsAllow",
+  "toolsAllowExact",
   "thinking",
   "timeoutSeconds",
   "toolBudget",

@@ -85,10 +85,14 @@ To allow only named tools, set `payload.toolsAllowExact: true` and a finite
 match literal tool names. For example, allowing `write` grants only `write`.
 Aliases, wildcards, group names and plugin IDs do not expand.
 
-Copying a job, editing its schedule or sending the same tool names preserves
-exact mode. To switch modes, send the complete list and the flag. Sending a
-different list without the flag restores ordinary matching. Changing the
-payload kind requires a replacement `toolsAllow`.
+Copying the job or editing its schedule or tool list keeps exact matching.
+An exact job can change its tool names without granting related tools or
+configured defaults. To switch to ordinary matching, send
+`toolsAllowExact: false` and the complete `toolsAllow` list in the same write.
+Use the same explicit switch when moving an exact job to another payload kind.
+An empty list grants no tools. Clients that expand a list before sending an edit
+can send the original selection in `toolsAllowIfExact` on the job or patch.
+Cron uses it only to narrow a saved exact grant. It is never stored on the job.
 
 A Gateway that predates exact grants quarantines these jobs and cannot claim
 their pending continuations. After upgrading again, restore or recreate

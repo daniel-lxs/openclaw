@@ -26,6 +26,40 @@ function job(toolsAllow: string[] | undefined = ["execute_code"]) {
   };
 }
 
+it("publishes only the literal tools the creator selected", async () => {
+  setRuntimeConfigSnapshot({ cron: { defaultTools: ["read"] } });
+  const request = job(["write"]);
+  await executeCron(
+    { action: "add", job: { ...request, payload: { ...request.payload, toolsAllowExact: true } } },
+    { ...creator, creatorToolAllowlist: ["read", "write", "apply_patch"] },
+  );
+  expect(readGatewayCall().params?.payload).toMatchObject({
+    toolsAllow: ["write"],
+    toolsAllowExact: true,
+  });
+});
+
+it.each(["add", "update"] as const)(
+  "preserves the literal selection when %s may edit a saved grant",
+  async (action) => {
+    setRuntimeConfigSnapshot({ cron: { defaultTools: ["read"] } });
+    await executeCron(
+      {
+        action,
+        id: "routine",
+        job: { ...job(["write"]), ...(action === "add" ? { declarationKey: "routine" } : {}) },
+      },
+      { ...creator, creatorToolAllowlist: ["read", "write", "apply_patch"] },
+    );
+    const call = readGatewayCall();
+    const write = action === "add" ? call.params : call.params?.patch;
+    expect(write).toMatchObject({
+      toolsAllowIfExact: ["write"],
+      payload: { toolsAllow: ["read", "write", "apply_patch"] },
+    });
+  },
+);
+
 it.each(["add", "update"] as const)(
   "adds configured tools before the %s request reaches publication",
   async (action) => {

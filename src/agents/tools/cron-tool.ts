@@ -54,6 +54,7 @@ import {
 } from "./cron-tool-creation-plan.js";
 import {
   applyCronToolDefaults,
+  retainCronLiteralSelection,
   assertInheritedCronToolCaptureReady,
   capCronJobToolsAllowOnCreate,
   cronCreateRequiresCreatorAuthority,
@@ -477,6 +478,9 @@ export function createCronTool(opts?: CronToolOptions): AnyAgentTool {
                 creatorToolAllowlist,
                 resolvedAuthority?.holdsRuntimeAuthority,
               );
+              if (job.declarationKey) {
+                retainCronLiteralSelection(job, canonicalJob.payload);
+              }
               assertInheritedCronToolCaptureReady(job, creatorToolAllowlistCaptureRef);
               const sessionTarget = normalizeLowercaseStringOrEmpty(job.sessionTarget);
               if (!("sessionKey" in job) && callerSessionKey && sessionTarget !== "isolated") {
@@ -614,6 +618,7 @@ export function createCronTool(opts?: CronToolOptions): AnyAgentTool {
                     id,
                     expectedConfigRevision,
                     patch,
+                    authoredPayload: canonicalPatch.payload,
                     assertCommandEdit,
                     creatorToolAllowlist: creatorOptions?.creatorToolAllowlist,
                     creatorToolAllowlistCaptureRef: creatorOptions?.creatorToolAllowlistCaptureRef,

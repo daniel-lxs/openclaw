@@ -294,6 +294,12 @@ function createCronPayloadSchema(params: {
           Type.Boolean({ description: "Allow untrusted external content in prompt" }),
         ),
         fallbacks: nullableStringArraySchema("Fallback models, or null to clear"),
+        toolsAllowExact: Type.Optional(
+          Type.Boolean({
+            description:
+              "Match only literal tool names on an agentTurn. List edits keep the saved mode. To switch modes, include the complete toolsAllow list.",
+          }),
+        ),
         toolsAllow: nullableStringArraySchema(
           'Tool policy override. Omit on add or set null on update to use the default: plain agentTurn jobs store ["*"] and inherit their owner conversation policy; scripts, triggers, and captured app authority store creator tools. This normalization is expected, not a reason to edit or recreate the job. [] disables all tools; omit on update to preserve the existing policy.',
         ),

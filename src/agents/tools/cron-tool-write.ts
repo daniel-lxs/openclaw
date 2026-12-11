@@ -37,6 +37,7 @@ import {
   INCOMPLETE_CRON_CREATOR_AUTHORITY_MESSAGE,
   isCronCreatorToolCaptureComplete,
   planCronJobUpdatePatch,
+  retainCronLiteralSelection,
   resolveCronCreatorExecToolTarget,
 } from "./cron-tool-creator-cap.js";
 import type {
@@ -434,6 +435,7 @@ export async function updateCronJobFromAgentTool(params: {
   id: string;
   expectedConfigRevision?: string;
   patch: Record<string, unknown>;
+  authoredPayload?: unknown;
   /** Refuses a command or on-exit edit this turn may not make; defaults to refusing every one. */
   assertCommandEdit?: (patch: Record<string, unknown>) => void;
   creatorToolAllowlist: readonly CronCreatorToolAllowlistEntry[] | undefined;
@@ -469,6 +471,7 @@ export async function updateCronJobFromAgentTool(params: {
         params.creatorAuthorityUnavailableReason === undefined,
       resolveCreatorToolAuthority,
     });
+    retainCronLiteralSelection(prepared.patch, params.authoredPayload ?? params.patch.payload);
     if (callerIncludedPayloadPatch) {
       // Kind-less caller payloads inherit the stored kind above. Recheck those
       // edits, but not a toolsAllow cap synthesized internally.
